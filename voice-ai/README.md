@@ -56,3 +56,6 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Sean sits high (typical relaxed male talk is ~100-130 Hz), swings more and lifts at the end ~1 in 3 phrases: the "upbeat / acting" sound. Speed is not the problem.
 - LLM still writes "?" despite the rule. Moved the no-question-mark rule to the top of the prompt.
 - Biggest lever: re-record the clone sample calm and low-key; the clone copies the energy of the sample.
+
+## Retell billing (Dec 12, 4:55 PM)
+- Auto-recharge on (Errol approved): refills to $35 when balance drops below $10 (Retell minimum floor is $10). First top-up on save brought balance from $3.43 to $35.43.
