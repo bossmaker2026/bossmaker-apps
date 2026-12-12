@@ -18,3 +18,9 @@ Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI u
 - Voice speed 1.08
 - Response wait 300 ms (was 0; Errol: answering a smidgen too quick)
 - Prompt: Setter Desk call flow (see retell-speed-to-lead-prompt.md)
+
+## AI disclosure decision (Dec 12, 2026)
+- Errol's call: Sean does not announce he's an AI up front. He answers honestly the moment anyone asks, never denies it or hints he's human.
+- Sean discloses up front if the lead says they're in Maine or California (state laws as of Dec 2026). Errol will exclude those states from ads.
+- Outbound AI-voice calls still need prior consent (TCPA): the /apply consent line must cover AI / artificial-voice calls before any live calling.
+- Have a lawyer sign off before launch.
