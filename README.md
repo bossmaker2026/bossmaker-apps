@@ -26,3 +26,4 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 ## Status
 
 - Repo created Dec 12, 2026. App folders are added as each app's latest source is supplied.
+- setter-desk: v2.0.4 (live on setter.thebossmaker.com, deployed Dec 12, 2026).

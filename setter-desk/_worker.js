@@ -1,0 +1,1180 @@
+// Boss Maker Setter Desk <-> HighLevel bridge (Cloudflare Pages, "advanced mode" _worker.js).
+//
+// Serves the Setter Desk (index.html + video) and a small /api/* that reads HighLevel with a
+// Private Integration token kept in an encrypted Pages secret. The token never reaches the browser.
+// What it writes to HighLevel: contact Notes, the "Setter:" custom fields, messages through the guarded
+// send (v1.7.4), one fixed tag (v1.7.9) that starts the recovery email workflow, and callback tasks (v1.8.3).
+// v1.8.4 adds a read-only POST /api/firstcalls: when the setter first called each new lead (Speed SLA).
+// v1.8.5 adds a read-only GET /api/report: every v2 applicant, their answers and calls, show rate by investment answer,
+// and per-day counts for the STA sheet.
+// v1.8.6 adds the triage lane ('triage' / 'triagebk' rows from tag app-v2-nurture-not-now) and
+// POST /api/contact/:id/triage (one outcome tag + a note). Qualified rows now use the exact application time.
+// v1.9.4 adds POST /api/contact/:id/priority: adds or removes the tag setter-priority (the desk's Priority flag).
+// v2.0.0 adds the shared called-log (/api/touches, /api/whoami) that the Closing Desk reads and writes too.
+//
+// Settings (Pages > Settings > Variables and Secrets):
+//   GHL_TOKEN       (secret)  Private Integration "Setter Desk bridge", sub-account "The Boss Maker"
+//                             scopes: View Contacts, Edit Contacts, View Calendars, View Calendar Events,
+//                                     View Conversations, View Conversation Messages, View Custom Fields
+//   GHL_LOCATION_ID           WvkHlM6U3y7H35pOKYLg
+//   CALENDAR_IDS              R3zVS21uFquMEHFNPLtq,v1Mitiui8YH5T4mnQ8kY   (Consultation Call v2.0, Consultation Call)
+//   ALLOWED_EMAILS            comma list allowed to use the API (e.g. errol.henry@gmail.com,drae_e@yahoo.com)
+//   DB              (binding) D1 database "bm-setter-store": the shared store (queue, scorecards, config).
+//                             Optional: without it the desk falls back to "this device only".
+//
+// The whole project must sit behind Cloudflare Access. Access adds Cf-Access-Authenticated-User-Email.
+
+const GHL = 'https://services.leadconnectorhq.com';
+const DAY = 24 * 60 * 60 * 1000;
+const QUALIFIED_TAG = 'app-v2-qualified';
+const PARTIAL_TAG = 'app-partial';
+const SUBMITTED_TAG = 'app-v2-submitted';
+const QUALIFIED_DAYS = 14;   // qualified applicants who haven't booked, applied in the last N days
+const PARTIAL_DAYS = 3;
+const REPLY_DAYS = 3;
+const CONFIRM_HOURS = 48;
+const NOSHOW_DAYS = 3;
+// v1.7.9: recovery call lane. Old leads (applied before Sendblue went live, Oct 29) are tagged recovery-nov.
+const RECOVERY_TAG = 'recovery-nov';
+const CANCELLED_TAG = 'appt-cancelled-by-reapply';      // the ones whose call our system cancelled
+const FOLLOWUP_TAG = 'setter-email-followup';           // added by the desk button; starts the email workflow in HighLevel
+const OPENER_TAG = 'setter-opener-sent';                // lead was already emailed by hand; WF9 skips email 1
+const OPENER_SINCE = Date.parse('2026-11-06T00:00:00-05:00');
+// a recovery lead with any of these tags is left out of the call lane
+const RECOVERY_SKIP = [FOLLOWUP_TAG, 'setter-email-followup-done', 'human-conversation', 'app-v2-not-a-fit', 'setter-skip'];
+// v1.8.6: triage lane. "Not in a position" applicants get a short text check from the setter before a call.
+const NOTNOW_TAG = 'app-v2-nurture-not-now';
+const TRIAGE_DAYS = 7;
+const TRIAGE_SINCE = Date.parse('2026-11-06T00:00:00-05:00'); // triage started with the post-fix cohort; earlier leads were already called
+const TRIAGE_TAGS = { pass: 'app-v2-triage-pass', notyet: 'app-v2-triage-notyet', notfit: 'app-v2-triage-notfit' };
+// v1.9.1: Andrae's own 10-minute phone calendar (override with var QUICK_CALENDAR_ID)
+const QUICK_CALENDAR_DEFAULT = 'kruKvmstZ3AIUSvjwau4';
+const TRIAGE_LABEL = { pass: 'Pass (send the booking link)', notyet: 'Not yet (stays in nurture)', notfit: 'Not a fit' };
+
+// When they applied. "Most Recent Application Date" is a date-only field ("2026-11-10"): read as midnight UTC it
+// lands the evening before in Eastern time. If the contact was created that same Eastern day, use the exact
+// creation time; otherwise (a re-applicant) use noon Eastern that day.
+function appliedAtOf(c, f) {
+  let raw = String(pick(f, ['most recent application date']) || '').trim();
+  // contacts/search returns date fields as a timestamp at midnight UTC (e.g. 1762732800000): that's the plain date
+  if (/^\d{10,13}$/.test(raw)) {
+    const ms = Number(raw) * (raw.length === 10 ? 1000 : 1);
+    if (ms % DAY === 0) raw = new Date(ms).toISOString().slice(0, 10);
+  } else if (/^\d{4}-\d{2}-\d{2}T00:00:00(\.000)?Z$/.test(raw)) raw = raw.slice(0, 10);
+  const created = Date.parse(c.dateAdded || '') || 0;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const etDay = created ? new Date(created).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : '';
+    return etDay === raw ? created : Date.parse(raw + 'T12:00:00-05:00');
+  }
+  return Date.parse(raw) || created || 0;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+
+    const user = (request.headers.get('Cf-Access-Authenticated-User-Email') || '').toLowerCase();
+    const allowed = (env.ALLOWED_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+    if (!user || (allowed.length && !allowed.includes(user))) {
+      return json({ error: 'Not signed in. Open the desk through its login page.' }, 401);
+    }
+    const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+    if (parts[1] === 'store') {
+      try { return await store(request, env, url, parts, user); }
+      catch (e) { return json({ error: e.message || String(e) }, e.status || 500); }
+    }
+    if (parts[1] === 'touches' || parts[1] === 'whoami') {
+      try { return await touches(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
+    }
+    if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
+
+    try {
+      if (request.method === 'GET' && parts[1] === 'queue' && parts.length === 2) {
+        return json(await buildQueue(env));
+      }
+      if (request.method === 'GET' && parts[1] === 'followups' && parts.length === 2) {
+        return json(await followups(env));
+      }
+      if (request.method === 'GET' && parts[1] === 'report' && parts.length === 2) {
+        return json(await report(env, url));
+      }
+      if (request.method === 'GET' && parts[1] === 'missedcalls' && parts.length === 2) {
+        return json(await missedCalls(env, url));
+      }
+      if (request.method === 'POST' && parts[1] === 'firstcalls' && parts.length === 2) {
+        const body = await request.json().catch(() => ({}));
+        return json(await firstCalls(env, body.items || []));
+      }
+      if (request.method === 'GET' && parts[1] === 'contact' && parts[2] && parts.length === 3) {
+        return json(await getContact(env, parts[2]));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'note') {
+        const body = await request.json().catch(() => ({}));
+        const text = String(body.body || '').trim();
+        if (!text) return json({ error: 'Note is empty.' }, 400);
+        if (text.length > 8000) return json({ error: 'Note is too long.' }, 400);
+        const r = await ghl(env, `/contacts/${enc(parts[2])}/notes`, '2021-07-28', {
+          method: 'POST',
+          body: JSON.stringify({ body: text }),
+        });
+        return json({ ok: true, id: (r.note && r.note.id) || '', by: user });
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'send') {
+        const body = await request.json().catch(() => ({}));
+        return json(await guardedSend(env, parts[2], body, user));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'fields') {
+        const body = await request.json().catch(() => ({}));
+        return json(await saveSetterFields(env, parts[2], body.fields || {}));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'callback' && parts.length === 4) {
+        const body = await request.json().catch(() => ({}));
+        return json(await scheduleCallback(env, parts[2], body, user));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'callback' && parts[4] === 'done') {
+        const body = await request.json().catch(() => ({}));
+        return json(await finishCallback(env, parts[2], body, user));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'triage' && parts.length === 4) {
+        const body = await request.json().catch(() => ({}));
+        return json(await triageOutcome(env, parts[2], body, user));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'priority' && parts.length === 4) {
+        const body = await request.json().catch(() => ({}));
+        return json(await setPriority(env, parts[2], body, user));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'followup') {
+        const body = await request.json().catch(() => ({}));
+        return json(await startFollowup(env, parts[2], body, user));
+      }
+      return json({ error: 'Not found' }, 404);
+    } catch (e) {
+      return json({ error: e.message || String(e) }, e.status || 502);
+    }
+  },
+};
+
+// ---------- shared store (Cloudflare D1, binding DB) ----------
+// The desk's own save points (queue rows, scorecards, shift checklist, role-plays, booking link, stage)
+// land here, so the queue and scorecards follow Andrae to any browser and Errol sees the same thing.
+//   GET /api/store/<coll>/<id>                       -> {exists, data}
+//   PUT /api/store/<coll>/<id>   body: JSON object   -> {ok}
+//   GET /api/store/<coll>?order=<field>&dir=desc&limit=200 -> {docs:[{id,data}]}
+const STORE_COLLS = new Set(['config', 'leads', 'shifts', 'scorecards', 'roleplays']);
+const STORE_ID = /^[A-Za-z0-9._:@+-]{1,200}$/;
+const STORE_MAX = 100000;
+let storeReady = false;
+async function store(request, env, url, parts, user) {
+  if (!env.DB) return json({ error: 'Shared store not connected (no DB binding).' }, 503);
+  if (!storeReady) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+    storeReady = true;
+  }
+  const coll = parts[2] || '', id = parts[3] || '';
+  if (!STORE_COLLS.has(coll) || parts.length > 4) return json({ error: 'Not found' }, 404);
+  if (id && !STORE_ID.test(id)) return json({ error: 'Bad id' }, 400);
+
+  if (request.method === 'GET' && id) {
+    const r = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind(coll, id).first();
+    return json(r ? { exists: true, data: JSON.parse(r.data) } : { exists: false });
+  }
+  if (request.method === 'PUT' && id) {
+    const text = await request.text();
+    if (text.length > STORE_MAX) return json({ error: 'Too large' }, 413);
+    let obj; try { obj = JSON.parse(text); } catch (e) { return json({ error: 'Not JSON' }, 400); }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return json({ error: 'Not an object' }, 400);
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind(coll, id, JSON.stringify(obj), new Date().toISOString(), user).run();
+    return json({ ok: true });
+  }
+  if (request.method === 'GET' && !id) {
+    const order = url.searchParams.get('order') || '';
+    const dir = url.searchParams.get('dir') === 'asc' ? 'ASC' : 'DESC';
+    const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '200', 10) || 200));
+    let stmt;
+    if (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(order)) {
+      stmt = env.DB.prepare(`SELECT id, data FROM docs WHERE coll = ? ORDER BY json_extract(data, ?) ${dir} LIMIT ?`).bind(coll, '$.' + order, limit);
+    } else {
+      stmt = env.DB.prepare(`SELECT id, data FROM docs WHERE coll = ? ORDER BY updated_at ${dir} LIMIT ?`).bind(coll, limit);
+    }
+    const { results } = await stmt.all();
+    return json({ docs: (results || []).map(r => ({ id: r.id, data: JSON.parse(r.data) })) });
+  }
+  return json({ error: 'Method not allowed' }, 405);
+}
+
+// ---------- queue ----------
+async function buildQueue(env) {
+  const now = Date.now();
+  const defs = await customFieldNames(env);
+  const ids = (env.CALENDAR_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  // v2.0.3: the page drops leads this list no longer carries, so say when a HighLevel read failed
+  // (complete: false) and the page then drops nothing on that pull.
+  let complete = true;
+  const miss = () => { complete = false; return []; };
+
+  const [qualified, partial, recovery, notNow, convs, ...cals] = await Promise.all([
+    searchByTag(env, QUALIFIED_TAG),
+    searchByTag(env, PARTIAL_TAG).catch(miss),
+    searchByTag(env, RECOVERY_TAG).catch(miss),
+    searchByTag(env, NOTNOW_TAG).catch(miss),
+    unreadInbound(env).catch(miss),
+    ...ids.map(calendarId => events(env, calendarId, now - NOSHOW_DAYS * DAY, now + QUALIFIED_DAYS * DAY)),
+  ]);
+  const appts = cals.flat();
+
+  const items = [];
+  const known = new Map(); // contactId -> {name, phone, ...}
+  for (const c of [...qualified, ...partial, ...recovery]) known.set(c.id, c);
+
+  // contacts with a live (not cancelled) appointment from yesterday on: they're booked
+  const booked = new Set();
+  for (const a of appts) {
+    const st = String(a.appointmentStatus || a.status || '').toLowerCase();
+    if (st === 'cancelled' || st === 'invalid') continue;
+    if (Date.parse(a.startTime) >= now - DAY) booked.add(a.contactId);
+  }
+
+  // 1. Qualified, didn't book
+  for (const c of qualified) {
+    const f = fieldsOf(c, defs);
+    const applied = appliedAtOf(c, f);
+    if (!applied || now - applied > QUALIFIED_DAYS * DAY) continue;
+    if (booked.has(c.id)) continue;
+    items.push(row('qnb', c, f, new Date(applied).toISOString(), {}));
+  }
+
+  // 2. Partial applicants (tagged by WF7)
+  for (const c of partial) {
+    const tags = (c.tags || []).map(t => String(t).toLowerCase());
+    if (tags.includes(SUBMITTED_TAG)) continue;
+    const added = Date.parse(c.dateAdded || '') || 0;
+    if (!added || now - added > PARTIAL_DAYS * DAY) continue;
+    items.push(row('partial', c, fieldsOf(c, defs), new Date(added).toISOString(), {}));
+  }
+
+  // 2b. Recovery calls (v1.7.9): old leads to phone. Left out: booked, DND, no phone, already in the
+  //     email follow-up, already talking to a person, not a fit, or tagged setter-skip.
+  const inQnb = new Set(items.filter(x => x.lane === 'qnb').map(x => x.contactId));
+  for (const c of recovery) {
+    const tags = (c.tags || []).map(t => String(t).toLowerCase());
+    if (booked.has(c.id) || inQnb.has(c.id) || c.dnd || !c.phone) continue;
+    if (tags.some(t => RECOVERY_SKIP.includes(t) || t.indexOf('purchased') === 0)) continue;
+    const f = fieldsOf(c, defs);
+    const applied = Date.parse(pick(f, ['most recent application date']) || '') || Date.parse(c.dateAdded || '') || now;
+    items.push(row(tags.includes(CANCELLED_TAG) ? 'recovc' : 'recov', c, f, new Date(applied).toISOString(), {}));
+  }
+
+  // 2c. v1.8.6 triage: "not in a position" applicants from the last 7 days who haven't been triaged.
+  //     Booked a call anyway -> 'triagebk' (triage before the call; the call stays). Otherwise -> 'triage'.
+  for (const c of notNow) {
+    const tags = (c.tags || []).map(t => String(t).toLowerCase());
+    if (tags.some(t => Object.values(TRIAGE_TAGS).includes(t) || t.indexOf('purchased') === 0) || c.dnd) continue;
+    const f = fieldsOf(c, defs);
+    const applied = appliedAtOf(c, f);
+    if (!applied || applied < TRIAGE_SINCE || now - applied > TRIAGE_DAYS * DAY) continue;
+    items.push(row(booked.has(c.id) ? 'triagebk' : 'triage', c, f, new Date(applied).toISOString(), {}));
+  }
+
+  // 3. Calls in the next 48 hours to confirm, and fresh no-shows
+  const needContact = new Set();
+  const apptRows = [];
+  for (const a of appts) {
+    const st = String(a.appointmentStatus || a.status || '').toLowerCase();
+    const start = Date.parse(a.startTime);
+    if (!a.contactId || isNaN(start)) continue;
+    let lane = '';
+    if (start > now && start - now <= CONFIRM_HOURS * 3600 * 1000 && st !== 'cancelled' && st !== 'invalid' && st !== 'noshow') lane = 'confirm';
+    if (st === 'noshow' && now - start <= NOSHOW_DAYS * DAY) lane = 'noshow';
+    // v1.7.7: the call time has passed (45-min call + 15 min) and nobody marked Showed / No-show / Cancelled
+    if (!lane && start + 60 * 60 * 1000 < now && now - start <= NOSHOW_DAYS * DAY &&
+        !['showed', 'noshow', 'cancelled', 'invalid'].includes(st)) lane = 'unmarked';
+    // v1.7.5: booked within the last hour (and the call is still ahead) -> "Just booked — confirm now"
+    const booked = Date.parse(a.dateAdded || a.createdAt || '') || 0;
+    if (start > now && booked && now - booked <= 60 * 60 * 1000 && st !== 'cancelled' && st !== 'invalid' && st !== 'noshow') lane = 'justbooked';
+    if (!lane) continue;
+    apptRows.push({ lane, a, start, st, booked });
+    if (!known.has(a.contactId)) needContact.add(a.contactId);
+  }
+
+  // 3b. v1.9.1: 10-minute calls booked on Andrae's own calendar ("Quick Call with Andrae"). He calls them at the
+  //     booked time. Upcoming ones (7 days) and ones whose time passed in the last 24 hours without an outcome.
+  const quickId = String(env.QUICK_CALENDAR_ID || QUICK_CALENDAR_DEFAULT).trim();
+  const quick = quickId && !ids.includes(quickId) ? await events(env, quickId, now - DAY, now + 8 * DAY).catch(miss) : [];
+  for (const a of quick) {
+    const st = String(a.appointmentStatus || a.status || '').toLowerCase();
+    const start = Date.parse(a.startTime);
+    if (!a.contactId || isNaN(start) || ['cancelled', 'invalid', 'noshow', 'showed'].includes(st)) continue;
+    if (start < now - DAY) continue;
+    apptRows.push({ lane: 'quickcall', a, start, st, booked: Date.parse(a.dateAdded || a.createdAt || '') || 0 });
+    if (!known.has(a.contactId)) needContact.add(a.contactId);
+  }
+
+  // 4. Unread inbound replies
+  for (const cv of convs) if (cv.contactId && !known.has(cv.contactId)) needContact.add(cv.contactId);
+
+  // fetch the few contacts we don't have yet (capped to stay well inside the subrequest limit)
+  const toFetch = [...needContact].slice(0, 25);
+  const fetched = await Promise.all(toFetch.map(id => ghl(env, `/contacts/${enc(id)}`, '2021-07-28').then(r => r.contact || r).catch(() => null)));
+  for (const c of fetched) if (c && c.id) known.set(c.id, c);
+
+  for (const r of apptRows) {
+    const c = known.get(r.a.contactId) || { id: r.a.contactId, contactName: r.a.title || '' };
+    items.push(row(r.lane, c, fieldsOf(c, defs), new Date(r.start).toISOString(), {
+      apptId: r.a.id, apptStatus: r.st, calendarId: r.a.calendarId || '',
+      bookedAt: r.booked ? new Date(r.booked).toISOString() : '',
+    }));
+  }
+  for (const cv of convs) {
+    const c = known.get(cv.contactId) || { id: cv.contactId, contactName: cv.fullName || cv.contactName || '', phone: cv.phone || '' };
+    const when = Number(cv.lastMessageDate) || Date.parse(cv.dateUpdated || '') || now;
+    items.push(row('reply', c, fieldsOf(c, defs), new Date(when).toISOString(), {
+      message: String(cv.lastMessageBody || '').slice(0, 300), messageType: cv.lastMessageType || '',
+    }));
+  }
+
+  return { at: new Date(now).toISOString(), complete, items };
+}
+
+function row(lane, c, f, eventAt, extra) {
+  const tags = (c.tags || []).map(t => String(t));
+  return {
+    lane,
+    contactId: c.id,
+    name: [c.firstName, c.lastName].filter(Boolean).join(' ') || c.contactName || c.name || '',
+    phone: c.phone || '',
+    email: c.email || '',
+    timezone: c.timezone || '',
+    dnd: !!c.dnd,
+    tags,
+    eventAt,
+    app: appSummary(f),
+    ...extra,
+  };
+}
+
+// The application answers the Setter Desk can pre-fill (same field-name matching as the Closing Desk).
+function appSummary(f) {
+  return {
+    background: pick(f, ['app background', 'background']) || pick(f, ['industry']),
+    helpType: pick(f, ['help type']),
+    startTiming: pick(f, ['start timing', 'decide and get started']),
+    commitment: pick(f, ['investment readiness', 'commitment']),
+    decisionMakers: pick(f, ['decision maker']),
+    canAttend: pick(f, ['can attend', 'attend 45']),
+    smsConsent: pick(f, ['sms optin', 'sms opt in', 'consent sms', 'consent: sms']),
+    utmContent: pick(f, ['utm content', 'utm_content', 'ad hook']),
+    utmSource: pick(f, ['utm source']),
+    utmMedium: pick(f, ['utm medium']),
+    utmCampaign: pick(f, ['utm campaign']),
+    origin: originOf(f),
+    applications: pick(f, ['application count']),
+    noShows: pick(f, ['no show count']),
+  };
+}
+
+// v1.9.3: one plain line saying where the lead came from, read from the contact's Utm fields.
+// Cold email is recognised by utm_source=coldemail or a campaign starting "cold-" (the training page's
+// Apply button rewrites the source to "webinar" but keeps the campaign).
+function originOf(f) {
+  const src = norm(pick(f, ['utm source']));
+  const camp = String(pick(f, ['utm campaign']) || '').trim();
+  const content = String(pick(f, ['utm content', 'utm_content']) || '').trim();
+  const lc = camp.toLowerCase();
+  if (src === 'coldemail' || lc.indexOf('cold-') === 0) {
+    return 'Cold email' + (camp ? ' (' + camp + ')' : '') + (src === 'webinar' ? ', watched the training first' : ', straight to the application');
+  }
+  if (content.toLowerCase().indexOf('partner-') === 0) return 'Partner link (' + content + ')';
+  if (src === 'fb ad') return 'Meta ad' + (content ? ' (' + content + ')' : '');
+  if (src === 'webinar') return 'Expendable training' + (camp && lc !== 'expendable' ? ' (campaign ' + camp + ')' : '');
+  if (src) return pick(f, ['utm source']) + (camp ? ' (' + camp + ')' : '');
+  return '';
+}
+
+async function searchByTag(env, tag) {
+  const data = await ghl(env, '/contacts/search', '2021-07-28', {
+    method: 'POST',
+    body: JSON.stringify({
+      locationId: env.GHL_LOCATION_ID,
+      pageLimit: 100,
+      filters: [{ field: 'tags', operator: 'contains', value: tag }],
+      sort: [{ field: 'dateAdded', direction: 'desc' }],
+    }),
+  });
+  return data.contacts || [];
+}
+
+async function unreadInbound(env) {
+  const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, status: 'unread', limit: '50', sortBy: 'last_message_date', sort: 'desc' });
+  const data = await ghl(env, `/conversations/search?${q}`, '2021-04-15');
+  const cutoff = Date.now() - REPLY_DAYS * DAY;
+  return (data.conversations || []).filter(cv =>
+    String(cv.lastMessageDirection || '').toLowerCase() === 'inbound' &&
+    (Number(cv.lastMessageDate) || Date.parse(cv.dateUpdated || '') || 0) >= cutoff);
+}
+
+async function events(env, calendarId, start, end) {
+  const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, calendarId, startTime: String(start), endTime: String(end) });
+  const data = await ghl(env, `/calendars/events?${q}`, '2021-04-15');
+  return (data.events || []).map(e => ({ ...e, calendarId: e.calendarId || calendarId }));
+}
+
+// ---------- v1.8.5: read-only funnel report ----------
+// GET /api/report?from=YYYY-MM-DD&to=YYYY-MM-DD   (Eastern dates; default from 2026-10-17 to 14 days ahead)
+// Every v2 applicant (tag app-v2-submitted) with their application answers and consultation calls, plus:
+//   byInvestment: first-call outcome grouped by the investment answer (does the answer predict a show?)
+//   days: per Eastern date, applications / qualified (by application date) and bookings / showed / no-show /
+//         cancelled (by call date, first calls only; "Follow-up" titles are counted separately)
+//   contactsTotal: HighLevel total contact count (sheet column L)
+// Reads HighLevel only. Writes nothing. Test and staff contacts are left out.
+const REPORT_START = '2026-10-17';
+const REPORT_EXCLUDE = /test|errol\.henry|hello@thebossmaker\.com|@thebossmaker\.slack\.com|andrae solomon|^jane\b/i;
+async function report(env, url) {
+  const day = s => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s : '');
+  const etDate = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const fromDay = day(url.searchParams.get('from')) || REPORT_START;
+  const toDay = day(url.searchParams.get('to')) || etDate(Date.now() + 14 * DAY);
+  const from = Date.parse(fromDay + 'T00:00:00-05:00');
+  const to = Date.parse(toDay + 'T23:59:59-05:00');
+  if (!(to > from)) return { error: 'Bad date range.' };
+  if (to - from > 200 * DAY) return { error: 'Pick a range of 200 days or less.' };
+
+  const defs = await customFieldNames(env);
+  const ids = (env.CALENDAR_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const windows = [];
+  for (let s = from; s < to; s += 30 * DAY) windows.push([s, Math.min(to, s + 30 * DAY)]);
+  const [applicants, total, ...evs] = await Promise.all([
+    searchAllByTag(env, SUBMITTED_TAG),
+    contactsTotal(env).catch(() => null),
+    ...ids.flatMap(cal => windows.map(([a, b]) => events(env, cal, a, b).catch(() => []))),
+  ]);
+
+  // appointments, one per id
+  const appts = new Map();
+  for (const e of evs.flat()) {
+    if (!e || !e.id || appts.has(e.id) || !e.contactId) continue;
+    const start = Date.parse(e.startTime);
+    if (isNaN(start)) continue;
+    const st = String(e.appointmentStatus || e.status || '').toLowerCase().replace(/[^a-z]/g, '');
+    const title = String(e.title || '');
+    appts.set(e.id, {
+      id: e.id, contactId: e.contactId, start, date: etDate(start), title,
+      status: st === 'noshow' ? 'noshow' : st || 'unknown',
+      followup: /^follow-?up/i.test(title.trim()),
+      created: Date.parse(e.dateAdded || e.createdAt || '') || 0,
+    });
+  }
+  const byContact = new Map();
+  for (const a of appts.values()) {
+    if (!byContact.has(a.contactId)) byContact.set(a.contactId, []);
+    byContact.get(a.contactId).push(a);
+  }
+  for (const list of byContact.values()) list.sort((x, y) => x.start - y.start);
+
+  const people = [];
+  const seen = new Set();
+  for (const c of applicants) {
+    if (!c || !c.id || seen.has(c.id)) continue;
+    seen.add(c.id);
+    const name = [c.firstName, c.lastName].filter(Boolean).join(' ') || c.contactName || '';
+    if (REPORT_EXCLUDE.test(name) || REPORT_EXCLUDE.test(c.email || '')) continue;
+    const f = fieldsOf(c, defs);
+    // A date-only field is that Eastern day, not midnight UTC (which is the evening before in ET). See appliedAtOf.
+    const applied = appliedAtOf(c, f);
+    const tags = (c.tags || []).map(t => String(t).toLowerCase());
+    const calls = (byContact.get(c.id) || []).map(a => ({ date: a.date, start: new Date(a.start).toISOString(), status: a.status, followup: a.followup, title: a.title }));
+    const firstCall = calls.find(a => !a.followup && a.status !== 'cancelled' && a.status !== 'invalid') || null;
+    people.push({
+      contactId: c.id, name, appliedAt: applied ? new Date(applied).toISOString() : '', appliedDate: applied ? etDate(applied) : '',
+      app: appSummary(f),
+      investment: investmentGroup(appSummary(f).commitment),
+      qualified: tags.includes(QUALIFIED_TAG),
+      nurture: tags.filter(t => t.indexOf('nurture') !== -1),
+      firstCall: firstCall ? { date: firstCall.date, status: firstCall.status } : null,
+      calls,
+    });
+  }
+  people.sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
+
+  // does the investment answer predict a show? first (non-follow-up, not cancelled) call per applicant
+  const now = Date.now();
+  const byInvestment = {};
+  for (const p of people) {
+    if (p.appliedAt && Date.parse(p.appliedAt) < from) continue;
+    const g = byInvestment[p.investment] || (byInvestment[p.investment] = { applicants: 0, booked: 0, showed: 0, noshow: 0, upcoming: 0, unmarked: 0, names: { showed: [], noshow: [], upcoming: [], unmarked: [] } });
+    g.applicants++;
+    if (!p.firstCall) continue;
+    g.booked++;
+    const k = p.firstCall.status === 'showed' ? 'showed' : p.firstCall.status === 'noshow' ? 'noshow'
+      : (Date.parse(p.firstCall.date + 'T23:59:59-05:00') > now ? 'upcoming' : 'unmarked');
+    g[k]++; g.names[k].push(p.name);
+  }
+
+  // per Eastern day
+  const days = {};
+  const d = k => days[k] || (days[k] = { applications: 0, qualified: 0, bookings: 0, showed: 0, noshow: 0, cancelled: 0, unmarked: 0, followups: 0 });
+  for (const p of people) {
+    if (!p.appliedDate || Date.parse(p.appliedAt) < from || Date.parse(p.appliedAt) > to) continue;
+    d(p.appliedDate).applications++;
+    if (p.qualified) d(p.appliedDate).qualified++;
+  }
+  const nameOf = new Map(applicants.map(c => [c.id, [c.firstName, c.lastName].filter(Boolean).join(' ') || c.contactName || '']));
+  for (const a of appts.values()) {
+    if (a.start < from || a.start > to) continue;
+    if (REPORT_EXCLUDE.test(nameOf.get(a.contactId) || a.title)) continue;
+    const r = d(a.date);
+    if (a.followup) { if (a.status !== 'cancelled' && a.status !== 'invalid') r.followups++; continue; }
+    if (a.status === 'cancelled') { r.cancelled++; continue; }
+    if (a.status === 'invalid') continue;
+    r.bookings++;
+    if (a.status === 'showed') r.showed++;
+    else if (a.status === 'noshow') r.noshow++;
+    else if (a.start < now) r.unmarked++;
+  }
+
+  return {
+    at: new Date(now).toISOString(), from: fromDay, to: toDay, contactsTotal: total,
+    byInvestment, days, applicants: people,
+  };
+}
+
+function investmentGroup(answer) {
+  const s = String(answer || '').toLowerCase();
+  if (!s) return 'no answer';
+  if (s.indexOf('not in a position') !== -1) return 'not in a position';
+  if (s.indexOf('committed') !== -1) return 'committed';
+  if (s.indexOf('figure out') !== -1) return 'figure it out';
+  return 'other';
+}
+
+async function searchAllByTag(env, tag) {
+  const out = [];
+  for (let page = 1; page <= 20; page++) {
+    const data = await ghl(env, '/contacts/search', '2021-07-28', {
+      method: 'POST',
+      body: JSON.stringify({
+        locationId: env.GHL_LOCATION_ID, page, pageLimit: 100,
+        filters: [{ field: 'tags', operator: 'contains', value: tag }],
+        sort: [{ field: 'dateAdded', direction: 'desc' }],
+      }),
+    });
+    const list = data.contacts || [];
+    out.push(...list);
+    if (list.length < 100) break;
+  }
+  return out;
+}
+
+async function contactsTotal(env) {
+  const data = await ghl(env, '/contacts/search', '2021-07-28', {
+    method: 'POST', body: JSON.stringify({ locationId: env.GHL_LOCATION_ID, page: 1, pageLimit: 1 }),
+  });
+  return typeof data.total === 'number' ? data.total : null;
+}
+
+// ---------- v1.8.4: first outbound call after a time (Speed SLA) ----------
+// POST /api/firstcalls  body {items:[{contactId, since}]}  (up to 8 per request)
+//   -> {items:[{contactId, firstCallAt, calls, error}]}
+// A call is any outbound conversation message whose type mentions CALL (HighLevel calls and Sendblue
+// calls both log there). Read-only. Looks back through up to 300 messages.
+const FIRSTCALL_MAX = 8;
+async function firstCalls(env, list) {
+  const items = (Array.isArray(list) ? list : []).slice(0, FIRSTCALL_MAX)
+    // v1.8.6: texts:true (triage rows) also counts an outbound text that wasn't sent by a workflow
+    .map(x => ({ contactId: String((x && x.contactId) || ''), since: Date.parse((x && x.since) || '') || 0, texts: !!(x && x.texts) }))
+    .filter(x => /^[A-Za-z0-9]{6,40}$/.test(x.contactId));
+  const out = await Promise.all(items.map(async x => {
+    try {
+      const convs = await ghl(env, `/conversations/search?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, contactId: x.contactId, limit: '5' })}`, '2021-04-15');
+      const conv = (convs.conversations || [])[0];
+      if (!conv || !conv.id) return { contactId: x.contactId, firstCallAt: '', calls: 0 };
+      let first = 0, calls = 0, last = '', pages = 0;
+      while (pages < 3) {
+        const q = new URLSearchParams({ limit: '100' });
+        if (last) q.set('lastMessageId', last);
+        const m = await ghl(env, `/conversations/${enc(conv.id)}/messages?${q}`, '2021-04-15');
+        const box = (m && m.messages) || {};
+        const msgs = Array.isArray(box) ? box : (box.messages || []);
+        pages++;
+        let older = false;
+        for (const msg of msgs) {
+          const at = Date.parse(msg.dateAdded || '') || 0;
+          if (at && at < x.since) { older = true; continue; }
+          const type = String(msg.messageType || msg.type || '').toUpperCase();
+          const isCall = type.indexOf('CALL') !== -1;
+          const isHumanText = x.texts && type.indexOf('SMS') !== -1 && String(msg.source || '').toLowerCase() !== 'workflow';
+          if (!isCall && !isHumanText) continue;
+          if (String(msg.direction || '').toLowerCase() !== 'outbound') continue;
+          calls++;
+          if (!first || at < first) first = at;
+        }
+        if (older || !box.nextPage || !msgs.length) break;
+        last = box.lastMessageId || (msgs[msgs.length - 1] || {}).id || '';
+        if (!last) break;
+      }
+      return { contactId: x.contactId, firstCallAt: first ? new Date(first).toISOString() : '', calls };
+    } catch (e) {
+      return { contactId: x.contactId, firstCallAt: '', calls: 0, error: e.message || String(e) };
+    }
+  }));
+  return { at: new Date().toISOString(), items: out };
+}
+
+// ---------- v1.9.0: inbound calls nobody answered (missed-call alarm on the Desk) ----------
+// GET /api/missedcalls?minutes=180   (10 to 4320; default 180)
+//   -> {at, items:[{id, contactId, name, phone, at, status, missed, calledBack}], seen:[...]}
+// Reads the conversations with activity in the window and looks for inbound CALL messages. A call counts as
+// missed when its status says so (missed / no-answer / busy / failed / canceled / voicemail) or its duration is 0.
+// missed:null = HighLevel gave no status or duration we recognise (the Desk shows it quietly, no alarm).
+// calledBack = an outbound call was logged on that conversation after the inbound one. Read-only.
+// `seen` lists the raw type/status/duration of the first few inbound calls so the field names can be checked live.
+const MISSED_CONVS = 12;
+function callFacts(msg) {
+  const meta = (msg && msg.meta) || {}, call = meta.call || meta.callDetails || {};
+  const status = String(call.status || msg.callStatus || meta.callStatus || msg.status || '').toLowerCase();
+  const rawDur = call.duration != null ? call.duration : (msg.callDuration != null ? msg.callDuration : (meta.callDuration != null ? meta.callDuration : meta.duration));
+  const dur = rawDur == null || rawDur === '' || isNaN(Number(rawDur)) ? null : Number(rawDur);
+  let missed = null;
+  if (/miss|no[-_ ]?answer|busy|fail|cancel|voicemail|unanswered/.test(status)) missed = true;
+  else if (dur != null) missed = dur <= 0;
+  else if (/complet|answered|connected/.test(status)) missed = false;
+  return { status, dur, missed };
+}
+async function missedCalls(env, url) {
+  const minutes = Math.max(10, Math.min(4320, Number(url.searchParams.get('minutes')) || 180));
+  const cutoff = Date.now() - minutes * 60000;
+  const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, limit: '30', sortBy: 'last_message_date', sort: 'desc' });
+  const data = await ghl(env, `/conversations/search?${q}`, '2021-04-15');
+  const convs = (data.conversations || [])
+    .filter(cv => (Number(cv.lastMessageDate) || Date.parse(cv.dateUpdated || '') || 0) >= cutoff)
+    .slice(0, minutes > 180 ? 30 : MISSED_CONVS); // the wide pull (night / weekend) runs only every 15 minutes
+  const items = [], seen = [];
+  await Promise.all(convs.map(async cv => {
+    try {
+      const m = await ghl(env, `/conversations/${enc(cv.id)}/messages?limit=30`, '2021-04-15');
+      const box = (m && m.messages) || {};
+      const msgs = (Array.isArray(box) ? box : (box.messages || []))
+        .map(x => ({ x, at: Date.parse(x.dateAdded || '') || 0, type: String(x.messageType || x.type || '').toUpperCase(), dir: String(x.direction || '').toLowerCase() }))
+        .filter(o => o.at && o.type.indexOf('CALL') !== -1);
+      const lastOut = msgs.filter(o => o.dir === 'outbound').reduce((a, o) => Math.max(a, o.at), 0);
+      for (const o of msgs) {
+        if (o.dir !== 'inbound' || o.at < cutoff) continue;
+        const f = callFacts(o.x);
+        if (seen.length < 6) seen.push({ type: o.type, status: f.status, dur: f.dur, keys: Object.keys(o.x).slice(0, 24), metaKeys: Object.keys(o.x.meta || {}).slice(0, 12) });
+        if (f.missed === false) continue;
+        items.push({
+          id: String(o.x.id || (cv.id + ':' + o.at)), contactId: cv.contactId || '',
+          name: cv.fullName || cv.contactName || '', phone: cv.phone || '',
+          at: new Date(o.at).toISOString(), status: f.status, missed: f.missed, calledBack: lastOut > o.at,
+        });
+      }
+    } catch (e) { /* one unreadable conversation shouldn't hide the rest */ }
+  }));
+  items.sort((a, b) => (a.at < b.at ? 1 : -1));
+  return { at: new Date().toISOString(), minutes, items, seen };
+}
+
+// ---------- one contact: application, notes, recent messages ----------
+async function getContact(env, contactId) {
+  const [ctx, notes] = await Promise.all([
+    sendContext(env, contactId),
+    ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28').catch(() => ({ notes: [] })),
+  ]);
+  const contact = ctx.contact;
+  const f = ctx.fields;
+  const messages = ctx.raw
+    .slice().sort((a, b) => String(b.dateAdded).localeCompare(String(a.dateAdded))).slice(0, 12)
+    .map(x => ({
+      direction: x.direction || '',
+      type: x.messageType || x.type || '',
+      via: x.conversationProviderId ? 'iMessage' : '',
+      at: x.dateAdded || '',
+      text: stripHtml(String(x.body || x.subject || '')).slice(0, 600),
+    })).filter(x => x.text);
+  const send = evaluate(env, ctx);
+
+  const noteList = (notes.notes || [])
+    .map(n => ({ text: stripHtml(n.body || ''), at: n.dateAdded || '' }))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, 6);
+
+  return {
+    id: contact.id,
+    name: [contact.firstName, contact.lastName].filter(Boolean).join(' ') || contact.contactName || '',
+    phone: contact.phone || '',
+    email: contact.email || '',
+    timezone: contact.timezone || '',
+    dnd: !!contact.dnd,
+    tags: contact.tags || [],
+    app: appSummary(f),
+    fields: f,
+    notes: noteList,
+    messages,
+    send,
+  };
+}
+
+// ---------- guarded sending: iMessage (Sendblue), HighLevel SMS, email ----------
+// Every rule from the Sendblue SOP is enforced here, server-side. The browser shows the same checks, but this is the gate.
+const TEXT_MAX = 120;          // characters per text
+const SPLIT_GAP_MS = 6000;     // second part ~6 s after the first
+const MAX_UNANSWERED = 5;      // follow-ups with no reply, automation's included
+const OPT_OUT_LINE = 'Reply STOP to opt out.';
+const STOP_WORDS = /^\s*(stop|stopall|unsubscribe|cancel|end|quit|opt ?out)\s*[.!]*\s*$/i;
+const LINK_RE = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|me|ly|link|app|us|info)\b)/i;
+const PRICE_RE = /(\$\s?\d|\b\d{1,3},\d{3}\b|\b9\s?8\d{2}\b|\bprice|\bpricing|\bcost|\bdeposit|payment plan|\bpay in full|\bdiscount|\bcoupon|bossmaker25|\bper month\b|\binstall?ments?\b)/i;
+
+async function sendContext(env, contactId) {
+  const [c, defs, convs] = await Promise.all([
+    ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28'),
+    customFieldNames(env),
+    ghl(env, `/conversations/search?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, contactId, limit: '5' })}`, '2021-04-15').catch(() => ({ conversations: [] })),
+  ]);
+  const contact = c.contact || c;
+  const conv = (convs.conversations || [])[0];
+  let raw = [];
+  if (conv && conv.id) {
+    const m = await ghl(env, `/conversations/${enc(conv.id)}/messages?limit=60`, '2021-04-15').catch(() => null);
+    const list = (m && m.messages && (m.messages.messages || m.messages)) || [];
+    raw = Array.isArray(list) ? list : [];
+  }
+  return { contact, fields: fieldsOf(contact, defs), conversationId: conv ? conv.id : '', raw };
+}
+
+function msgKind(m) {
+  const t = String(m.messageType || m.type || '').toUpperCase();
+  if (t.indexOf('EMAIL') !== -1) return 'email';
+  if (t.indexOf('SMS') !== -1 || t === '1' || t === '2') return 'text';
+  return 'other';
+}
+
+function evaluate(env, ctx) {
+  const { contact, fields, raw } = ctx;
+  const texts = raw.filter(m => msgKind(m) === 'text').sort((a, b) => String(a.dateAdded).localeCompare(String(b.dateAdded)));
+  const inbound = texts.filter(m => String(m.direction).toLowerCase() === 'inbound');
+  const hasReplied = inbound.length > 0;
+  const lastIn = inbound.length ? inbound[inbound.length - 1].dateAdded : '';
+  const outSinceReply = texts.filter(m => String(m.direction).toLowerCase() === 'outbound' && (!lastIn || String(m.dateAdded) > String(lastIn))).length;
+  const optedOut = inbound.some(m => STOP_WORDS.test(stripHtml(String(m.body || ''))));
+  const providerMsg = texts.slice().reverse().find(m => m.conversationProviderId);
+  const providerId = env.IMESSAGE_PROVIDER_ID || (providerMsg ? providerMsg.conversationProviderId : '');
+  const sendblueThread = texts.some(m => m.conversationProviderId && (!env.IMESSAGE_PROVIDER_ID || m.conversationProviderId === env.IMESSAGE_PROVIDER_ID));
+  const hlSmsSent = texts.some(m => String(m.direction).toLowerCase() === 'outbound' && !m.conversationProviderId);
+  const consent = String(pick(fields, ['sms optin']) || '').trim() !== '';
+  const dnd = !!contact.dnd;
+  const ds = contact.dndSettings || {};
+  const dndSms = dnd || (ds.SMS && ds.SMS.status === 'active');
+  const dndEmail = dnd || (ds.Email && ds.Email.status === 'active');
+  const tz = contact.timezone || '';
+  let localHour = null;
+  try { localHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: tz || 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date())); } catch { localHour = null; }
+  const inWindow = localHour !== null && localHour >= 8 && localHour < 21;
+  return {
+    hasReplied, outSinceReply, optedOut, sendblueThread, providerId: providerId || '', hlSmsSent, consent,
+    dnd, dndSms: !!dndSms, dndEmail: !!dndEmail, timezone: tz, tzAssumed: !tz, localHour, inWindow,
+    email: contact.email || '', phone: contact.phone || '',
+    smsEnabled: String(env.ENABLE_HL_SMS || '').toLowerCase() === 'yes',
+  };
+}
+
+// Returns a list of reasons the message can't be sent (empty = OK).
+function rules(channel, info, parts, subject) {
+  const why = [];
+  const all = parts.join(' ') + ' ' + (subject || '');
+  if (PRICE_RE.test(all)) why.push('Mentions a price, plan, deposit or discount. The setter never quotes money.');
+  if (channel === 'email') {
+    if (!info.email) why.push('No email address on this contact.');
+    if (info.dndEmail) why.push('Contact is on DND for email.');
+    if (!String(subject || '').trim()) why.push('Email needs a subject.');
+    return why;
+  }
+  if (info.dndSms || info.dnd) why.push('Contact is on DND — no texts.');
+  if (info.optedOut) why.push('They texted STOP. No more texts on this channel.');
+  if (!info.inWindow) why.push(`Outside 8 AM–9 PM their time (it's ${info.localHour}:00 there${info.tzAssumed ? ', time zone unknown — assumed Eastern' : ''}).`);
+  if (!parts.length || !parts[0].trim()) why.push('Message is empty.');
+  if (parts.length > 2) why.push('More than two parts. Shorten it.');
+  parts.forEach((p, i) => { if (p.length > TEXT_MAX) why.push(`Part ${i + 1} is ${p.length} characters (max ${TEXT_MAX}).`); });
+  if (!info.hasReplied && parts.some(p => LINK_RE.test(p))) why.push('Link before they replied. Ask a question first; send the link after they answer.');
+  if (info.outSinceReply >= MAX_UNANSWERED) why.push(`${info.outSinceReply} texts already sent with no reply (max ${MAX_UNANSWERED}).`);
+  if (channel === 'imessage') {
+    if (!info.sendblueThread || !info.providerId) why.push('No Sendblue thread with this contact. WF4 starts Sendblue threads; don\'t start one from the desk.');
+    else if (!info.hasReplied) why.push('They haven\'t replied yet. WF4 is still working this lead; wait for a reply before texting.');
+  }
+  if (channel === 'sms') {
+    if (!info.smsEnabled) why.push('HighLevel SMS sending is switched off until it has been tested.');
+    if (!info.consent) why.push('No SMS consent (SMS Optin empty). Use iMessage or email.');
+  }
+  return why;
+}
+
+async function guardedSend(env, contactId, body, user) {
+  const channel = String(body.channel || '');
+  if (!['imessage', 'sms', 'email'].includes(channel)) return { ok: false, blocked: ['Unknown channel.'] };
+  const parts = (Array.isArray(body.parts) ? body.parts : [body.message]).map(p => String(p || '').trim()).filter(Boolean);
+  const subject = String(body.subject || '').trim();
+  const ctx = await sendContext(env, contactId);
+  const info = evaluate(env, ctx);
+  // HighLevel SMS: the first SMS to this person must end with the opt-out line.
+  let appended = false;
+  if (channel === 'sms' && !info.hlSmsSent && parts.length) {
+    const last = parts.length - 1;
+    if (parts[last].indexOf(OPT_OUT_LINE) === -1) {
+      if ((parts[last] + ' ' + OPT_OUT_LINE).length <= TEXT_MAX) parts[last] = parts[last] + ' ' + OPT_OUT_LINE;
+      else if (parts.length < 2) parts.push(OPT_OUT_LINE);
+      else return { ok: false, blocked: ['First SMS must end with "' + OPT_OUT_LINE + '" and there is no room. Shorten it.'], info };
+      appended = true;
+    }
+  }
+  const blocked = rules(channel, info, parts, subject);
+  if (blocked.length) return { ok: false, blocked, info };
+
+  const sent = [];
+  if (channel === 'email') {
+    const html = parts.join('\n\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+    const r = await ghl(env, '/conversations/messages', '2021-04-15', {
+      method: 'POST', body: JSON.stringify({ type: 'Email', contactId, subject, html, message: parts.join('\n\n') }),
+    });
+    sent.push(r.messageId || r.id || '');
+  } else {
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) await new Promise(res => setTimeout(res, SPLIT_GAP_MS));
+      const msg = { type: 'SMS', contactId, message: parts[i] };
+      if (channel === 'imessage') msg.conversationProviderId = info.providerId;
+      if (channel === 'sms' && env.SMS_FROM_NUMBER) msg.fromNumber = env.SMS_FROM_NUMBER;
+      const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify(msg) });
+      sent.push(r.messageId || r.id || '');
+    }
+  }
+  return { ok: true, channel, sent, parts, appendedOptOut: appended, by: user };
+}
+
+// ---------- v1.7.9: start the recovery email follow-up ----------
+// The desk never sends these emails. It adds one fixed tag; a HighLevel workflow triggered by that tag
+// sends them and stops on any reply or booking. Only recovery leads, only after two unanswered calls.
+async function startFollowup(env, contactId, body, user) {
+  const c = await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28');
+  const contact = c.contact || c;
+  const tags = (contact.tags || []).map(t => String(t).toLowerCase());
+  if (tags.includes(FOLLOWUP_TAG)) return { ok: true, already: true };
+  const ds = contact.dndSettings || {};
+  const why = [];
+  if (!tags.includes(RECOVERY_TAG)) why.push('Not a recovery lead (no recovery-nov tag). The email follow-up is only for old leads.');
+  if ((Number(body.calls) || 0) < 2) why.push('Log two unanswered calls first.');
+  if (!contact.email) why.push('No email address on this contact.');
+  if (contact.dnd || (ds.Email && ds.Email.status === 'active')) why.push('Contact is on DND for email.');
+  if (tags.includes('human-conversation')) why.push('They are already talking to a person. Reply in that conversation instead.');
+  if (why.length) return { ok: false, blocked: why };
+  // Did someone already email this lead by hand since the follow-up system started (Nov 6, 2026)?
+  // Then WF9 skips email 1: the opener tag has to be on the contact before the follow-up tag lands.
+  let openerSent = tags.includes(OPENER_TAG);
+  if (!openerSent) {
+    const ctx = await sendContext(env, contactId).catch(() => null);
+    openerSent = !!ctx && ctx.raw.some(m => msgKind(m) === 'email' &&
+      String(m.direction).toLowerCase() === 'outbound' && Date.parse(m.dateAdded) >= OPENER_SINCE);
+    if (openerSent) {
+      await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', {
+        method: 'POST', body: JSON.stringify({ tags: [OPENER_TAG] }),
+      });
+    }
+  }
+  await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', {
+    method: 'POST', body: JSON.stringify({ tags: [FOLLOWUP_TAG] }),
+  });
+  await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', {
+    method: 'POST',
+    body: JSON.stringify({ body: `Setter Desk: email follow-up started by ${user} after ${Number(body.calls) || 2} unanswered calls.` }),
+  }).catch(() => null);
+  return { ok: true, tag: FOLLOWUP_TAG, skipsEmail1: openerSent, by: user };
+}
+
+// ---------- v1.8.3: scheduled callback ----------
+// The setter agreed a time to call back. The desk hides the row until then; here a HighLevel task (due at that
+// time) and a note go on the contact, so Errol and the HighLevel task list see it too. Sends nothing to the lead.
+const CALLBACK_MAX_DAYS = 60;
+async function scheduleCallback(env, contactId, body, user) {
+  const due = Date.parse(body.dueAt || '');
+  if (isNaN(due)) return { ok: false, blocked: ['Pick a date and time.'] };
+  if (due < Date.now() - 5 * 60 * 1000) return { ok: false, blocked: ['That time has already passed.'] };
+  if (due > Date.now() + CALLBACK_MAX_DAYS * DAY) return { ok: false, blocked: [`Pick a time within ${CALLBACK_MAX_DAYS} days.`] };
+  const why = String(body.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const when = new Date(due).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
+  const title = ('Setter callback' + (why ? ': ' + why : '')).slice(0, 120);
+  const r = await ghl(env, `/contacts/${enc(contactId)}/tasks`, '2021-07-28', {
+    method: 'POST',
+    body: JSON.stringify({ title, body: `Scheduled from the Setter Desk by ${user}. Call back ${when}.${why ? '\n' + why : ''}`, dueDate: new Date(due).toISOString(), completed: false }),
+  });
+  const task = r.task || r;
+  await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', {
+    method: 'POST', body: JSON.stringify({ body: `Setter Desk: callback booked for ${when}${why ? ' — ' + why : ''}.` }),
+  }).catch(() => null);
+  return { ok: true, taskId: (task && task.id) || '', dueAt: new Date(due).toISOString(), by: user };
+}
+// ---------- v1.8.6: triage outcome ----------
+// POST /api/contact/:id/triage  body {outcome: 'pass'|'notyet'|'notfit', note?}
+// Adds one tag (app-v2-triage-pass / -notyet / -notfit) and a note. Sends nothing to the lead, and leaves the
+// application's own nurture tags alone. The tag takes the lead out of the triage lane.
+async function triageOutcome(env, contactId, body, user) {
+  const outcome = String(body.outcome || '');
+  const tag = TRIAGE_TAGS[outcome];
+  if (!tag) return { ok: false, blocked: ['Pick Pass, Not yet or Not a fit.'] };
+  const why = String(body.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: [tag] }) });
+  await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', {
+    method: 'POST', body: JSON.stringify({ body: `Setter Desk triage: ${TRIAGE_LABEL[outcome]}, by ${user}${why ? '. ' + why : ''}.` }),
+  }).catch(() => null);
+  return { ok: true, outcome, tag, at: new Date().toISOString(), by: user };
+}
+// ---------- v1.9.4: priority flag ----------
+// POST /api/contact/:id/priority  body {on: true|false}
+// Adds or removes the one tag setter-priority, so the setter's priority leads can be seen and filtered in
+// HighLevel too. No note, no message, and no other tag is touched.
+const PRIORITY_TAG = 'setter-priority';
+async function setPriority(env, contactId, body, user) {
+  const on = !!(body && body.on);
+  await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', {
+    method: on ? 'POST' : 'DELETE', body: JSON.stringify({ tags: [PRIORITY_TAG] }),
+  });
+  return { ok: true, on, tag: PRIORITY_TAG, at: new Date().toISOString(), by: user };
+}
+
+async function finishCallback(env, contactId, body, user) {
+  const taskId = String(body.taskId || '');
+  if (!/^[A-Za-z0-9]{6,40}$/.test(taskId)) return { ok: true, skipped: 'no task' };
+  await ghl(env, `/contacts/${enc(contactId)}/tasks/${enc(taskId)}/completed`, '2021-07-28', {
+    method: 'PUT', body: JSON.stringify({ completed: true }),
+  });
+  return { ok: true, by: user };
+}
+
+// ---------- v1.7.9: where each lead is in the email follow-up ----------
+// WF9 adds followup-email-1 / -2 / -3 after each email and setter-email-followup-done at the end.
+// A reply (tag human-conversation, or an unread inbound message) or a live booking outranks the email stage.
+async function followups(env) {
+  const now = Date.now();
+  const ids = (env.CALENDAR_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const [list, convs, ...cals] = await Promise.all([
+    searchByTag(env, FOLLOWUP_TAG),
+    unreadInbound(env).catch(() => []),
+    ...ids.map(calendarId => events(env, calendarId, now - DAY, now + 30 * DAY).catch(() => [])),
+  ]);
+  const booked = new Set();
+  for (const a of cals.flat()) {
+    const st = String(a.appointmentStatus || a.status || '').toLowerCase();
+    if (['cancelled', 'invalid', 'noshow'].includes(st)) continue;
+    if (a.contactId && Date.parse(a.startTime) >= now - DAY) booked.add(a.contactId);
+  }
+  const replied = new Set(convs.map(cv => cv.contactId));
+  const items = list.map(c => {
+    const tags = (c.tags || []).map(t => String(t).toLowerCase());
+    let stage = 'start';
+    if (tags.includes('followup-email-1')) stage = 'e1';
+    if (tags.includes('followup-email-2')) stage = 'e2';
+    if (tags.includes('followup-email-3')) stage = 'e3';
+    if (tags.includes('setter-email-followup-done')) stage = 'done';
+    if (tags.includes('human-conversation') || replied.has(c.id)) stage = 'replied';
+    if (booked.has(c.id)) stage = 'booked';
+    return {
+      contactId: c.id,
+      name: [c.firstName, c.lastName].filter(Boolean).join(' ') || c.contactName || '',
+      phone: c.phone || '', email: c.email || '', stage,
+    };
+  });
+  return { at: new Date(now).toISOString(), items };
+}
+
+// ---------- hand-off fields -> "Setter: ..." custom fields on the contact ----------
+// Only names in this list can be written, and only these fields: the desk can't touch App: answers or anything else.
+const SETTER_FIELDS = {
+  'Setter: Lead Source': 'TEXT',
+  'Setter: What Changed': 'TEXT',
+  'Setter: Professional Situation': 'TEXT',
+  'Setter: Desired Business': 'TEXT',
+  'Setter: Primary Obstacle': 'TEXT',
+  'Setter: Goals': 'TEXT',
+  'Setter: Why Now': 'TEXT',
+  'Setter: Timeline': 'TEXT',
+  'Setter: Time Available': 'TEXT',
+  'Setter: Decision Makers': 'TEXT',
+  'Setter: DM Can Join': 'TEXT',
+  'Setter: DM Support': 'TEXT',
+  'Setter: Restrictions': 'LARGE_TEXT',
+  'Setter: Main Objection': 'LARGE_TEXT',
+  'Setter: Call Notes': 'LARGE_TEXT',
+  'Setter: Next Action': 'TEXT',
+  'Setter: Booking State': 'TEXT',
+  'Setter: Confirmation': 'TEXT',
+  'Setter: Confirmed Appointment': 'TEXT',
+  'Setter: Triage': 'TEXT',
+  'Setter: Price Asked': 'NUMERICAL',
+};
+
+async function saveSetterFields(env, contactId, fields) {
+  const wanted = Object.keys(fields).filter(k => Object.prototype.hasOwnProperty.call(SETTER_FIELDS, k));
+  if (!wanted.length) return { ok: true, saved: 0, created: [] };
+  let defs = await customFieldNames(env);
+  const byName = {};
+  for (const id of Object.keys(defs)) byName[defs[id]] = id;
+  const created = [];
+  for (const name of wanted) {
+    if (byName[name]) continue;
+    const r = await ghl(env, `/locations/${enc(env.GHL_LOCATION_ID)}/customFields`, '2021-07-28', {
+      method: 'POST',
+      body: JSON.stringify({ name, dataType: SETTER_FIELDS[name], model: 'contact' }),
+    });
+    const f = r.customField || r;
+    if (f && f.id) { byName[name] = f.id; created.push(name); }
+  }
+  if (created.length) fieldCache = null;
+  const customFields = wanted.filter(n => byName[n]).map(n => {
+    let v = fields[n];
+    if (SETTER_FIELDS[n] === 'NUMERICAL') v = Number(v) || 0;
+    else v = String(v == null ? '' : v).slice(0, 5000);
+    return { id: byName[n], field_value: v };
+  });
+  await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', {
+    method: 'PUT',
+    body: JSON.stringify({ customFields }),
+  });
+  return { ok: true, saved: customFields.length, created };
+}
+
+// ---------- helpers ----------
+let fieldCache = null;
+async function customFieldNames(env) {
+  if (fieldCache && Date.now() - fieldCache.at < 10 * 60 * 1000) return fieldCache.map;
+  const data = await ghl(env, `/locations/${enc(env.GHL_LOCATION_ID)}/customFields`, '2021-07-28');
+  const map = {};
+  for (const f of data.customFields || []) map[f.id] = f.name;
+  fieldCache = { at: Date.now(), map };
+  return map;
+}
+
+function fieldsOf(contact, defs) {
+  const out = {};
+  for (const f of contact.customFields || contact.customField || []) {
+    const name = defs[f.id] || f.id;
+    const raw = f.value !== undefined ? f.value : f.fieldValue;
+    const v = Array.isArray(raw) ? raw.join(', ') : raw;
+    if (v !== undefined && v !== null && String(v).trim() !== '') out[name] = String(v);
+  }
+  return out;
+}
+
+function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function pick(fields, words) {
+  const keys = Object.keys(fields || {});
+  for (const w0 of words) {
+    const w = norm(w0);
+    for (const k of keys) if (norm(k).indexOf(w) !== -1) return fields[k];
+  }
+  return '';
+}
+
+async function ghl(env, path, version, init = {}) {
+  const res = await fetch(GHL + path, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${env.GHL_TOKEN}`,
+      Version: version,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+  if (!res.ok) {
+    const where = path.split('?')[0].replace(/\/[A-Za-z0-9]{15,}/g, '/:id');
+    const err = new Error(`HighLevel ${res.status} on ${(init.method || 'GET')} ${where}: ${data.message || data.error || text.slice(0, 200)}`);
+    err.status = res.status === 401 || res.status === 403 ? 502 : res.status;
+    throw err;
+  }
+  return data;
+}
+
+function stripHtml(s) {
+  return s
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function enc(s) { return encodeURIComponent(s); }
+
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+
+// ---------- shared called-log (both desks; D1 collection "touches", one doc per HighLevel contact) ----------
+// Dec 11, 2026 (Errol): the closer and the setter must see each other's calls so the same person is not
+// contacted twice. Either desk's "Mark called" writes here; both desks read it. Needs the DB binding
+// (D1 bm-setter-store, the same database on both Pages projects). Nothing here talks to HighLevel.
+// Kept identical to desk-shared\touches-worker.js (the Closing Desk bridge carries the same block).
+//   GET  /api/whoami                 -> { name }   a first-name guess from the Access sign-in, for the "who" label
+//   GET  /api/touches                -> { touches: { <contactId>: { name, count, last, log:[newest first, max 5] } } }  (last 14 days)
+//   POST /api/touches/<contactId>    body { outcome: noanswer|spoke|voicemail, who, desk: setter|closing, name }
+//                                    -> { ok, touch, previous }   previous = the last call before this one, if any
+const TOUCH_OUTCOMES = new Set(['noanswer', 'spoke', 'voicemail']);
+const TOUCH_DESKS = new Set(['setter', 'closing']);
+const TOUCH_KEEP_DAYS = 14;
+const TOUCH_ID = /^[A-Za-z0-9]{6,60}$/;
+let touchReady = false;
+function touchGuessName(email) {
+  const local = String(email || '').split('@')[0].split(/[._+-]/)[0].replace(/[^a-z]/gi, '');
+  if (!local || /^(hello|info|admin|team|sales|support|office)$/i.test(local)) return '';
+  return local.charAt(0).toUpperCase() + local.slice(1).toLowerCase();
+}
+function touchView(d) {
+  const log = Array.isArray(d.log) ? d.log : [];
+  return { name: d.name || '', count: log.length, last: log[0] || null, log: log.slice(0, 5) };
+}
+async function touches(request, env, parts, user) {
+  if (parts[1] === 'whoami') return json({ name: touchGuessName(user) });
+  if (!env.DB) return json({ error: 'Shared store not connected (no DB binding).' }, 503);
+  if (!touchReady) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+    touchReady = true;
+  }
+  if (request.method === 'GET' && parts.length === 2) {
+    const since = new Date(Date.now() - TOUCH_KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const { results } = await env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? AND updated_at >= ? ORDER BY updated_at DESC LIMIT 500').bind('touches', since).all();
+    const out = {};
+    for (const r of results || []) { try { out[r.id] = touchView(JSON.parse(r.data)); } catch (e) { /* skip a bad row */ } }
+    return json({ at: new Date().toISOString(), touches: out });
+  }
+  if (request.method === 'POST' && parts[2] && parts.length === 3) {
+    const id = parts[2];
+    if (!TOUCH_ID.test(id)) return json({ error: 'Bad contact id.' }, 400);
+    const body = await request.json().catch(() => ({}));
+    const outcome = String(body.outcome || '').toLowerCase();
+    const desk = String(body.desk || '').toLowerCase();
+    if (!TOUCH_OUTCOMES.has(outcome)) return json({ error: 'Outcome must be noanswer, spoke or voicemail.' }, 400);
+    if (!TOUCH_DESKS.has(desk)) return json({ error: 'Desk must be setter or closing.' }, 400);
+    const who = String(body.who || '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 30) || touchGuessName(user) || (desk === 'closing' ? 'Closer' : 'Setter');
+    const row = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind('touches', id).first();
+    let doc = { contactId: id, name: '', log: [] };
+    if (row) { try { const d = JSON.parse(row.data); if (d && Array.isArray(d.log)) doc = d; } catch (e) { /* start fresh */ } }
+    const previous = doc.log[0] || null;
+    const now = new Date().toISOString();
+    doc.contactId = id;
+    doc.name = String(body.name || doc.name || '').slice(0, 120);
+    doc.log.unshift({ at: now, who, desk, outcome });
+    doc.log = doc.log.slice(0, 20);
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind('touches', id, JSON.stringify(doc), now, user).run();
+    return json({ ok: true, touch: touchView(doc), previous });
+  }
+  return json({ error: 'Not found' }, 404);
+}
