@@ -173,7 +173,9 @@
     panel.appendChild(list);
     if (myEmail() === ERROL) {
       var inp = el('input', { value: T.data.room || '', placeholder: 'https://meet.google.com/abc-defg-hij', style: 'flex:1;min-width:0;background:#0e141b;color:#e8edf2;border:1px solid #31404f;border-radius:8px;padding:6px 9px;font:inherit' });
-      panel.appendChild(el('div', { cls: 'bmt-cmp' }, el('div', { cls: 'bmt-note', text: 'Team video room (one Google Meet link everyone joins)' }), el('div', { cls: 'bmt-row' }, inp, el('button', { cls: 'bmt-b', onclick: function () { post('/api/inbox/room', { url: inp.value }).then(function () { T.err = ''; load(); }, function (e) { T.err = e.message; draw(); }); } }, 'Save'))));
+      panel.appendChild(el('div', { cls: 'bmt-cmp' }, el('div', { cls: 'bmt-note', text: 'Team video room (one Google Meet link everyone joins)' }),
+        T.saved && Date.now() - T.saved < 8000 ? el('div', { style: 'color:#5fc48b;font-size:13px;font-weight:600', text: '✓ Saved. Video calls now open this room.' }) : T.data.room ? el('div', { cls: 'bmt-note', text: 'Current room: ' + T.data.room }) : null,
+        el('div', { cls: 'bmt-row' }, inp, el('button', { cls: 'bmt-b', onclick: function () { post('/api/inbox/room', { url: inp.value.trim().split('?')[0] }).then(function () { T.err = ''; T.saved = Date.now(); load(); }, function (e) { T.err = e.message; T.saved = 0; draw(); }); } }, 'Save'))));
     }
     if (window.Notification && Notification.permission === 'default') panel.appendChild(el('div', { cls: 'bmt-cmp' }, el('button', { cls: 'bmt-b', onclick: function () { Notification.requestPermission().then(function () { draw(); }); } }, 'Turn on call alerts for this computer')));
     if (T.err) panel.appendChild(el('div', { cls: 'bmt-err', style: 'padding:8px 14px', text: T.err }));
