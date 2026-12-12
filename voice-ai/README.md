@@ -43,3 +43,16 @@ Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI u
 - Errol uploaded his own clone ("Shawn") and set it on Sean.
 - Too fast and upbeat: speed 1.08 -> 0.92, voice temperature 1.00 -> 0.60 (calmer), prompt now asks for calm, unhurried, low-key delivery.
 - 4:30 PM: upward intonation on questions. Fix: questions written with periods, not question marks (flat delivery); temperature 0.60 -> 0.40. Speed 0.92 and reply timing unchanged.
+
+## Recording analysis (test_1234.mp3, 98 s, Dec 12 4:37 PM call; measured, not listened)
+Speakers split by pitch and matched to the Retell transcript; one short sample, so treat as directional.
+| | Sean (Errol clone) | Marcus (client AI) |
+|---|---|---|
+| Median pitch | 167 Hz | 104 Hz |
+| Pitch swing inside a phrase | 8.0 semitones | 5.7 semitones |
+| Phrases ending on a rise | 29% | 12% |
+| Phrases ending flat | 36% | 53% |
+| Speaking rate | 5.7 syllables/s | 5.8 syllables/s |
+- Sean sits high (typical relaxed male talk is ~100-130 Hz), swings more and lifts at the end ~1 in 3 phrases: the "upbeat / acting" sound. Speed is not the problem.
+- LLM still writes "?" despite the rule. Moved the no-question-mark rule to the top of the prompt.
+- Biggest lever: re-record the clone sample calm and low-key; the clone copies the energy of the sample.
