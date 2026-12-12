@@ -77,3 +77,5 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Voice: ElevenLabs Flash V2.5 (less dramatic than V4 Turbo, faster, $0.04/min), speed 1.00, temperature 0.24.
 - 5:45 PM: speed 1.00 -> 0.96 (Errol: a bit fast). Interruption sensitivity 0.65 -> 0.45 (still cut off mid-word, e.g. "No" then "No worries"). After-silence message was a canned "Hello, how can I help you today?" (said at 0:10 of the Priya test); now dynamic from the prompt, after 4.2 s of silence instead of 10 s.
 - 5:50 PM: speed 0.96 -> 0.94, response wait 300 -> 450 ms (Errol: a smidgen slower, pauses a bit quick).
+- 5:52 PM (Greg round, booked, time zone right): added honest "how did you get my number" line, exact guarantee wording from the site (no money-back promise), and a 3-item prep list after booking.
+- OPEN ISSUE: the /apply consent line says "By submitting". Partial applicants never submitted, so calling them with an AI voice may not be covered. Needs a lawyer's view / consent capture at the phone field.
