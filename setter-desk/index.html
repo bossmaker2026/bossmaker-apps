@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.2.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.3.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.3.0 (Dec 12, 2026): Video calls now happen right inside the desk (no Google Meet needed): the other person's desk rings, Answer opens a small video window with Mute, Camera off, Bigger and Hang up. Messages can be deleted (the sender, or Errol).
   v2.2.0 (Dec 12, 2026): Search box over the lead queue: name, phone (any format) or email, across every lane. Press / to jump to it, Esc to clear.
   v2.1.0 (Dec 12, 2026): Team tab on the right edge: message Errol or the closer, send voice notes, start a Google Meet video call (their desk rings), and see Errol's agenda for the day at the top of the desk. Desk activity is logged for Command Center.
   v2.0.5 (Dec 12, 2026): The queue scrolls inside its own box again, so the page stays one screen tall and the filters stay put. A refresh still keeps your place, now inside the box.
@@ -3557,5 +3558,5 @@ window.bmSyncHL=bmSyncHL;
   setInterval(function(){hook();mount();if(inp&&inp.value)apply()},2000); /* other layers re-wrap qRender; keep the search on top */
 })();
 </script>
-<script src="team-inbox.js?v=2.1.1" data-desk="setter"></script>
+<script src="team-inbox.js?v=2.3.0" data-desk="setter"></script>
 </body></html>

@@ -37,7 +37,7 @@
   }
   function post(path, body) { return api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); }
   function when(iso) { var d = new Date(iso), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
-  function nameOf(email) { if (email === 'team') return 'Whole team'; var p = T.data && T.data.team.find(function (t) { return t.email === email; }); return p ? p.name : email; }
+  function nameOf(email) { if (email === 'team') return 'Whole team'; if (email === myEmail()) return 'Notes to self'; var p = T.data && T.data.team.find(function (t) { return t.email === email; }); return p ? p.name : email === ERROL ? 'Errol' : email.split('@')[0]; }
   function myEmail() { return T.data ? T.data.me.email : ''; }
   function other(m) { return m.to_addr === 'team' ? 'team' : m.from_addr === myEmail() ? m.to_addr : m.from_addr; }
   function unreadFrom(w) { return (T.data ? T.data.messages : []).filter(function (m) { return !m.read_at && m.from_addr !== myEmail() && other(m) === w && m.kind !== 'ring'; }).length; }
@@ -53,9 +53,15 @@
     '.bmt-p .n{flex:1;min-width:0}.bmt-p .s{font-size:12px;color:#93a1b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bmt-badge{background:#ef7a6d;color:#0c1016;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:700}' +
     '.bmt-thread{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px}.bmt-m{max-width:85%;padding:8px 11px;border-radius:10px;background:#18212c;border:1px solid #253140;white-space:pre-wrap;word-wrap:break-word}' +
     '.bmt-m.mine{align-self:flex-end;background:#17283a;border-color:#3a5878}.bmt-m .t{font-size:11px;color:#6b7a8a;margin-top:3px}.bmt-m.agenda{max-width:100%;border-color:#6b5524;background:#1d1809}.bmt-m.call{background:transparent;border-style:dashed;color:#93a1b0;font-size:13px}' +
+    '.bmt-m{position:relative}.bmt-del{position:absolute;top:2px;right:4px;display:none;border:0;background:transparent;color:#93a1b0;font-size:13px;font-weight:700;padding:0 4px;cursor:pointer}.bmt-m:hover .bmt-del,.bmt-del[data-sure]{display:block}.bmt-del[data-sure]{color:#ef7a6d}' +
     '.bmt-m audio{width:240px;max-width:100%;margin-top:2px}.bmt-cmp{border-top:1px solid #253140;padding:10px 12px;display:flex;flex-direction:column;gap:8px}.bmt-cmp textarea{width:100%;min-height:62px;resize:vertical;background:#0e141b;color:#e8edf2;border:1px solid #31404f;border-radius:8px;padding:8px 10px;font:inherit}' +
     '.bmt-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bmt-sp{flex:1}.bmt-note{font-size:12px;color:#93a1b0}.bmt-err{font-size:12px;color:#ef7a6d}.bmt-rec{display:inline-block;width:9px;height:9px;border-radius:50%;background:#ef7a6d;animation:bmtp 1s infinite}@keyframes bmtp{50%{opacity:.3}}' +
     '.bmt-ring{position:fixed;left:50%;top:74px;transform:translateX(-50%);z-index:9999;background:#17283a;border:1px solid #8fbcea;color:#e8edf2;border-radius:12px;padding:14px 18px;display:flex;gap:12px;align-items:center;box-shadow:0 14px 40px rgba(0,0,0,.55);font:15px/1.4 Inter,-apple-system,"Segoe UI",sans-serif}' +
+    '.bmv{position:fixed;right:18px;bottom:18px;z-index:9998;width:380px;max-width:calc(100vw - 36px);background:#0b1016;border:1px solid #31404f;border-radius:12px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.6);font:14px/1.4 Inter,-apple-system,"Segoe UI",sans-serif;color:#e8edf2}' +
+    '.bmv.big{width:min(960px,calc(100vw - 36px))}.bmv-vid{position:relative;background:#000;aspect-ratio:16/9}.bmv-vid video:first-child{width:100%;height:100%;object-fit:cover;display:block}' +
+    '.bmv-vid video+video{position:absolute;right:8px;bottom:8px;width:28%;border-radius:8px;border:1px solid #31404f;object-fit:cover;background:#111}' +
+    '.bmv-st{position:absolute;left:0;right:0;top:40%;text-align:center;color:#c5d2df;padding:0 16px}.bmv-st:empty{display:none}.bmv-bar{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap}' +
+    '.bmv .bmt-b{border:1px solid #31404f;background:#18212c;color:#e8edf2;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12.5px;cursor:pointer}.bmv .bmt-b.r{border-color:#6b3530;color:#ef7a6d}.bmv .bmt-sp{flex:1}' +
     '.bmt-agenda{position:sticky;top:0;z-index:30;background:#1d1809;border-bottom:1px solid #6b5524;color:#f0d28a;padding:10px 16px;font:14px/1.45 Inter,-apple-system,"Segoe UI",sans-serif;display:flex;gap:12px;align-items:flex-start}.bmt-agenda .x{white-space:pre-wrap;flex:1;color:#f3e6c2}' +
     '.bmt-agenda button{background:transparent;border:1px solid #6b5524;color:#f0d28a;border-radius:8px;padding:4px 10px;cursor:pointer;font:600 12px Inter,sans-serif}';
   document.head.appendChild(el('style', { text: css }));
@@ -70,7 +76,7 @@
       T.loadedOnce = true; ring(); agenda(); draw(true);
     }, function (e) { T.err = e.message; draw(true); });
   }
-  function schedule() { clearTimeout(timer); timer = setTimeout(function () { load().then(schedule, schedule); }, document.visibilityState === 'hidden' ? 30000 : (T.calling ? 4000 : 12000)); }
+  function schedule() { clearTimeout(timer); timer = setTimeout(function () { load().then(schedule, schedule); }, document.visibilityState === 'hidden' ? 30000 : (T.calling || T.video ? 4000 : 12000)); }
   function mount() { if (document.body && !tab.parentNode) document.body.appendChild(tab); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { mount(); load().then(schedule, schedule); }); else { mount(); load().then(schedule, schedule); }
 
@@ -88,29 +94,102 @@
     if (!r || r.id === seen) { if (ringBox) { ringBox.remove(); ringBox = null; clearInterval(ringSound); } return; }
     if (ringBox && lastRingId === r.id) return;
     lastRingId = r.id; if (ringBox) ringBox.remove();
-    var done = function (ans) { try { localStorage.setItem(LS_SEEN, r.id); } catch (e) { } clearInterval(ringSound); if (ringBox) ringBox.remove(); ringBox = null; post('/api/inbox/answer', { id: r.id, answer: ans }).catch(function () { }); T.track('team.ring.' + ans, r.from_addr); };
-    ringBox = el('div', { cls: 'bmt-ring' }, el('div', null, el('b', { text: r.from_name + ' is calling you' }), el('div', { cls: 'bmt-note', text: 'Google Meet video call' + (r.body ? ' · ' + r.body : '') })),
-      el('button', { cls: 'bmt-b p', onclick: function () { window.open(r.meet, '_blank', 'noopener'); done('joined'); } }, 'Join'),
+    var rtc = /^rtc:/.test(r.meet || '');
+    var done = function (ans) { try { localStorage.setItem(LS_SEEN, r.id); } catch (e) { } clearInterval(ringSound); if (ringBox) ringBox.remove(); ringBox = null; if (rtc) { if (ans !== 'joined') post('/api/inbox/rtc/' + r.meet.slice(4), { state: 'declined' }).catch(function () { }); } else post('/api/inbox/answer', { id: r.id, answer: ans }).catch(function () { }); T.track('team.ring.' + ans, r.from_addr); };
+    ringBox = el('div', { cls: 'bmt-ring' }, el('div', null, el('b', { text: r.from_name + ' is calling you' }), el('div', { cls: 'bmt-note', text: 'Video call' + (r.body ? ' · ' + r.body : '') })),
+      el('button', { cls: 'bmt-b p', onclick: function () { done('joined'); if (rtc) answer(r); else window.open(r.meet, '_blank', 'noopener'); } }, 'Answer'),
       el('button', { cls: 'bmt-b', onclick: function () { done('declined'); T.open = true; T.sel = r.from_addr; draw(); } }, 'Message instead'),
       el('button', { cls: 'bmt-b r', onclick: function () { done('declined'); } }, 'Decline'));
     document.body.appendChild(ringBox); chime(3); clearInterval(ringSound); ringSound = setInterval(function () { chime(3); }, 3500);
     setTimeout(function () { clearInterval(ringSound); }, 60000);
     try { if (window.Notification && Notification.permission === 'granted') new Notification(r.from_name + ' is calling you', { body: 'Open the desk to join the Google Meet call.' }); } catch (e) { }
   }
-  function call(to) {
-    var room = T.data && T.data.room;
-    if (!room) { T.err = 'No team video room yet. ' + (myEmail() === ERROL ? 'Paste your Google Meet link under "Team video room" below.' : 'Ask Errol to set the team video room.'); draw(); return; }
-    window.open(room, '_blank', 'noopener');
-    post('/api/inbox', { to: to, kind: 'ring', meet: room, desk: DESK }).then(function (j) {
-      T.calling = { id: j.id, to: to, at: Date.now() }; load(); schedule();
-      setTimeout(function () { // no answer in 90 s: leave word
-        if (!T.calling || T.calling.id !== j.id) return;
-        var m = T.data.messages.find(function (x) { return x.id === j.id; });
-        if (!m || !m.answer) { post('/api/inbox', { to: to, kind: 'missed', body: 'Missed video call from ' + T.data.me.name + '.', desk: DESK }).catch(function () { }); T.note = nameOf(to) + " didn't pick up. Leave a voice note or a message."; T.open = true; T.sel = to; }
-        T.calling = null; load();
-      }, 90000);
-    }, function (e) { T.err = e.message; draw(); });
+  // ---------- in-app video calls (WebRTC, browser to browser; set up through the desk server) ----------
+  var ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  var V = T.video = null;
+  function gathered(pc) { // wait for every network route, so one offer/answer exchange is enough
+    return new Promise(function (res) { if (pc.iceGatheringState === 'complete') return res(); var t = setTimeout(res, 3000); pc.addEventListener('icegatheringstatechange', function () { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
   }
+  function media() {
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: { width: { ideal: 1280 }, height: { ideal: 720 } } })
+      .catch(function () { return navigator.mediaDevices.getUserMedia({ audio: true }); });
+  }
+  function callWindow(name) {
+    var remote = el('video', { autoplay: '', playsinline: '' }), local = el('video', { autoplay: '', playsinline: '', muted: '' });
+    local.muted = true;
+    var status = el('div', { cls: 'bmv-st', text: 'Calling ' + name + '…' });
+    var mic = el('button', { cls: 'bmt-b', onclick: function () { var t = V && V.stream && V.stream.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; mic.textContent = t.enabled ? 'Mute' : 'Unmute'; } }, 'Mute');
+    var cam = el('button', { cls: 'bmt-b', onclick: function () { var t = V && V.stream && V.stream.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; cam.textContent = t.enabled ? 'Camera off' : 'Camera on'; } }, 'Camera off');
+    var big = el('button', { cls: 'bmt-b', onclick: function () { box.classList.toggle('big'); big.textContent = box.classList.contains('big') ? 'Smaller' : 'Bigger'; } }, 'Bigger');
+    var box = el('div', { cls: 'bmv' }, el('div', { cls: 'bmv-vid' }, remote, local, status), el('div', { cls: 'bmv-bar' }, el('b', { text: name }), el('span', { cls: 'bmt-sp' }), mic, cam, big, el('button', { cls: 'bmt-b r', onclick: function () { hangup(true); } }, 'Hang up')));
+    document.body.appendChild(box);
+    return { box: box, remote: remote, local: local, status: status };
+  }
+  function startPc(win) {
+    var pc = new RTCPeerConnection({ iceServers: ICE });
+    pc.ontrack = function (e) { if (win.remote.srcObject !== e.streams[0]) win.remote.srcObject = e.streams[0]; };
+    pc.onconnectionstatechange = function () {
+      if (!V) return;
+      if (pc.connectionState === 'connected') { win.status.textContent = ''; V.since = V.since || Date.now(); T.track('team.videocall.connected', V.with); }
+      if (pc.connectionState === 'failed') { win.status.textContent = "Couldn't connect. One side's network blocks direct calls. Try again, or send a voice note."; T.track('team.videocall.failed', V.with); }
+      if (pc.connectionState === 'disconnected') win.status.textContent = 'Connection dropped. Reconnecting…';
+    };
+    return pc;
+  }
+  function watch(id) { // both sides: notice when the other one hangs up or declines
+    clearInterval(V && V.poll);
+    V.poll = setInterval(function () {
+      if (!V || V.id !== id) return;
+      api('/api/inbox/rtc/' + id).then(function (j) {
+        if (!V || V.id !== id) return;
+        if (V.role === 'caller' && j.answer && !V.answered) { V.answered = true; V.win.status.textContent = 'Connecting…'; V.pc.setRemoteDescription({ type: 'answer', sdp: j.answer }).catch(function (e) { V.win.status.textContent = 'Could not connect: ' + e.message; }); }
+        if (j.state === 'declined') hangup(false, nameOf(V.with) + ' declined. Leave a voice note or a message.');
+        else if (j.state === 'missed') hangup(false, nameOf(V.with) + " didn't pick up. Leave a voice note or a message.");
+        else if (j.state === 'ended') hangup(false, 'Call ended.');
+      }, function () { });
+    }, 1500);
+  }
+  function hangup(mine, msg) {
+    if (!V) return; var v = V; V = T.video = null;
+    clearInterval(v.poll); clearTimeout(v.ringTimer);
+    if (mine) post('/api/inbox/rtc/' + v.id, { state: v.role === 'caller' && !v.answered ? 'missed' : 'ended' }).catch(function () { });
+    try { v.pc.close(); } catch (e) { } if (v.stream) v.stream.getTracks().forEach(function (t) { t.stop(); });
+    if (v.win) v.win.box.remove();
+    if (v.since) T.track('team.videocall.ended', v.with, { seconds: Math.round((Date.now() - v.since) / 1000) });
+    if (msg) { T.note = msg; T.open = true; T.sel = v.with; } T.calling = null; load(); draw();
+  }
+  function call(to) {
+    if (V) { T.err = 'You are already on a call.'; draw(); return; }
+    if (!window.RTCPeerConnection || !navigator.mediaDevices) { T.err = 'This browser cannot make video calls. Use Chrome.'; draw(); return; }
+    var win = callWindow(nameOf(to));
+    V = T.video = { role: 'caller', with: to, win: win };
+    media().then(function (stream) {
+      if (!V) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      V.stream = stream; win.local.srcObject = stream;
+      var pc = V.pc = startPc(win); stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      return pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return gathered(pc); }).then(function () {
+        return post('/api/inbox/rtc', { to: to, offer: pc.localDescription.sdp, desk: DESK });
+      }).then(function (j) {
+        if (!V) return; V.id = j.id; T.calling = { id: j.ringId, to: to }; win.status.textContent = 'Ringing ' + nameOf(to) + '…'; watch(j.id);
+        V.ringTimer = setTimeout(function () { if (V && V.id === j.id && !V.answered) { post('/api/inbox', { to: to, kind: 'missed', body: 'Missed video call from ' + (T.data ? T.data.me.name : '') + '.', desk: DESK }).catch(function () { }); hangup(true, nameOf(to) + " didn't pick up. Leave a voice note or a message."); } }, 60000);
+      });
+    }).catch(function (e) { hangup(false); T.err = 'Could not start the call: ' + (e && e.name === 'NotAllowedError' ? 'camera and microphone are blocked for this site.' : (e && e.message || e)); draw(); });
+  }
+  function answer(r) {
+    var id = String(r.meet || '').slice(4);
+    if (V) { T.err = 'You are already on a call.'; draw(); return; }
+    var win = callWindow(r.from_name); win.status.textContent = 'Connecting…';
+    V = T.video = { role: 'callee', with: r.from_addr, win: win, id: id, answered: true };
+    Promise.all([media(), api('/api/inbox/rtc/' + id)]).then(function (x) {
+      var stream = x[0], j = x[1]; if (!V) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      if (j.state !== 'ringing') { hangup(false, 'That call already ended.'); return; }
+      V.stream = stream; win.local.srcObject = stream;
+      var pc = V.pc = startPc(win); stream.getTracks().forEach(function (t) { pc.addTrack(t, stream); });
+      return pc.setRemoteDescription({ type: 'offer', sdp: j.offer }).then(function () { return pc.createAnswer(); }).then(function (a) { return pc.setLocalDescription(a); })
+        .then(function () { return gathered(pc); }).then(function () { return post('/api/inbox/rtc/' + id, { answer: pc.localDescription.sdp }); }).then(function () { watch(id); });
+    }).catch(function (e) { hangup(true); T.err = 'Could not join: ' + (e && e.name === 'NotAllowedError' ? 'camera and microphone are blocked for this site.' : (e && e.message || e)); draw(); });
+  }
+  window.addEventListener('beforeunload', function () { if (V && V.id) { try { navigator.sendBeacon('/api/inbox/rtc/' + V.id, new Blob([JSON.stringify({ state: 'ended' })], { type: 'application/json' })); } catch (e) { } } });
 
   // ---------- agenda (setter desk) ----------
   function agenda() {
@@ -159,6 +238,7 @@
     if (!T.data) { panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), el('button', { cls: 'bmt-b', onclick: function () { T.open = false; draw(); } }, 'Close'))); panel.appendChild(el('div', { style: 'padding:14px', cls: T.err ? 'bmt-err' : 'bmt-note', text: T.err || 'Loading…' })); return; }
     if (T.sel) return thread(keepTxt);
     var people = T.data.team.filter(function (t) { return t.email !== myEmail(); });
+    if (T.data.messages.some(function (m) { return m.from_addr === myEmail() && m.to_addr === myEmail(); })) people.push({ email: myEmail(), name: 'Notes to self', online: false });
     if (!people.some(function (p) { return p.email === ERROL; }) && myEmail() !== ERROL) people.unshift({ email: ERROL, name: 'Errol', online: false });
     panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), el('button', { cls: 'bmt-b', onclick: function () { T.open = false; draw(); } }, 'Close')));
     var list = el('div', { cls: 'bmt-list' });
@@ -168,15 +248,9 @@
         el('span', { cls: 'bmt-dot' + (p.online ? ' on' : ''), title: p.online ? 'On a desk now' : (p.last_seen ? 'Last seen ' + when(p.last_seen) : '') }),
         el('div', { cls: 'n' }, el('b', { text: p.name }), el('div', { cls: 's', text: last ? (last.kind === 'voice' ? '🎙 Voice note' : last.kind === 'ring' ? 'Video call' : last.body) : (p.desk ? 'Uses the ' + p.desk + ' desk' : '') })),
         u ? el('span', { cls: 'bmt-badge', text: String(u) }) : null,
-        p.email !== 'team' ? el('button', { cls: 'bmt-b g', title: 'Start a Google Meet video call', onclick: function (e) { e.stopPropagation(); call(p.email); } }, 'Video') : null));
+        p.email !== 'team' ? el('button', { cls: 'bmt-b g', title: 'Video call, right here in the desk', onclick: function (e) { e.stopPropagation(); call(p.email); } }, 'Video') : null));
     });
     panel.appendChild(list);
-    if (myEmail() === ERROL) {
-      var inp = el('input', { value: T.data.room || '', placeholder: 'https://meet.google.com/abc-defg-hij', style: 'flex:1;min-width:0;background:#0e141b;color:#e8edf2;border:1px solid #31404f;border-radius:8px;padding:6px 9px;font:inherit' });
-      panel.appendChild(el('div', { cls: 'bmt-cmp' }, el('div', { cls: 'bmt-note', text: 'Team video room (one Google Meet link everyone joins)' }),
-        T.saved && Date.now() - T.saved < 8000 ? el('div', { style: 'color:#5fc48b;font-size:13px;font-weight:600', text: '✓ Saved. Video calls now open this room.' }) : T.data.room ? el('div', { cls: 'bmt-note', text: 'Current room: ' + T.data.room }) : null,
-        el('div', { cls: 'bmt-row' }, inp, el('button', { cls: 'bmt-b', onclick: function () { post('/api/inbox/room', { url: inp.value.trim().split('?')[0] }).then(function () { T.err = ''; T.saved = Date.now(); load(); }, function (e) { T.err = e.message; T.saved = 0; draw(); }); } }, 'Save'))));
-    }
     if (window.Notification && Notification.permission === 'default') panel.appendChild(el('div', { cls: 'bmt-cmp' }, el('button', { cls: 'bmt-b', onclick: function () { Notification.requestPermission().then(function () { draw(); }); } }, 'Turn on call alerts for this computer')));
     if (T.err) panel.appendChild(el('div', { cls: 'bmt-err', style: 'padding:8px 14px', text: T.err }));
   }
@@ -184,7 +258,7 @@
     var w = T.sel, msgs = T.data.messages.filter(function (m) { return other(m) === w; }).slice().reverse();
     if (unreadFrom(w)) { post('/api/inbox/read', { with: w }).then(function () { T.data.messages.forEach(function (m) { if (other(m) === w && m.from_addr !== myEmail()) m.read_at = m.read_at || new Date().toISOString(); }); draw(true); }, function () { }); }
     panel.appendChild(el('div', { cls: 'bmt-hd' }, el('button', { cls: 'bmt-b', onclick: function () { T.sel = null; T.note = ''; draw(); } }, '←'), el('h3', { text: nameOf(w) }),
-      w !== 'team' ? el('button', { cls: 'bmt-b g', onclick: function () { call(w); } }, T.calling && T.calling.to === w ? 'Ringing…' : 'Video call') : null,
+      w !== 'team' ? el('button', { cls: 'bmt-b g', onclick: function () { call(w); } }, V && V.with === w ? 'On call' : 'Video call') : null,
       el('button', { cls: 'bmt-b', onclick: function () { T.open = false; draw(); } }, 'Close')));
     var th = el('div', { cls: 'bmt-thread' });
     if (!msgs.length) th.appendChild(el('div', { cls: 'bmt-note', text: 'No messages yet.' }));
@@ -193,7 +267,12 @@
       var body = m.kind === 'voice' ? el('audio', { controls: '', preload: 'none', src: '/api/inbox/audio/' + encodeURIComponent(m.id) })
         : m.kind === 'ring' ? (mine ? 'You called' : m.from_name + ' called') + (m.answer === 'joined' ? ' · joined' : m.answer === 'declined' ? ' · declined' : '')
         : m.kind === 'agenda' ? [el('b', { text: 'Agenda for ' + new Date(m.created_at).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) }), '\n' + m.body] : m.body;
-      th.appendChild(el('div', { cls: cls }, w === 'team' && !mine ? el('b', { text: m.from_name + ': ' }) : null, body, el('div', { cls: 't', text: when(m.created_at) + (mine && m.read_at && w !== 'team' ? ' · seen' : '') })));
+      var canDel = mine || myEmail() === ERROL;
+      var del = canDel ? el('button', { cls: 'bmt-del', title: 'Delete this message for everyone', onclick: function () {
+        if (del.getAttribute('data-sure') !== '1') { del.setAttribute('data-sure', '1'); del.textContent = 'Delete?'; setTimeout(function () { del.removeAttribute('data-sure'); del.textContent = '×'; }, 3000); return; }
+        api('/api/inbox/' + encodeURIComponent(m.id), { method: 'DELETE' }).then(function () { T.data.messages = T.data.messages.filter(function (x) { return x.id !== m.id; }); draw(); }, function (e) { T.err = e.message; draw(); });
+      } }, '×') : null;
+      th.appendChild(el('div', { cls: cls }, del, w === 'team' && !mine ? el('b', { text: m.from_name + ': ' }) : null, body, el('div', { cls: 't', text: when(m.created_at) + (mine && m.read_at && w !== 'team' ? ' · seen' : '') })));
     });
     panel.appendChild(th); var rs = T._restore || { atBottom: true }; setTimeout(function () { th.scrollTop = rs.atBottom ? th.scrollHeight : rs.scroll; }, 0);
     var ta = el('textarea', { placeholder: 'Message ' + nameOf(w) + '…', value: keepTxt || '' });

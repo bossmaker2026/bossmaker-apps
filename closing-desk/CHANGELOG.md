@@ -1,5 +1,9 @@
 # Closing Desk changelog
 
+## 5.4.0 (Dec 12, 2026)
+- In-app video calls in the Team tab (browser to browser, free, no Google Meet): the other desk rings, Answer opens a video window with Mute, Camera off, Bigger and Hang up. Unanswered after 60 s: a missed-call note and a prompt for a voice note.
+- Messages can be deleted: by the sender, or by Errol for any message he is part of.
+
 ## 5.3.0 (Dec 12, 2026)
 - Find a person: a search box on the home screen finds anyone by name, phone (any format, or the last 4 digits) or email across every saved call (all closers), the day's calendar and the Qualified, didn't book list, with Open buttons. Press / to jump to it, Esc to clear.
 
