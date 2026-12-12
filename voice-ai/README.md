@@ -84,3 +84,11 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - 5:58 PM (vague prospect, weak booking): added vague/checked-out handling (name it, ask their name, exact time or no booking), warmth line; speed 0.92 -> 0.94, temperature 0.24 -> 0.36 (a tad quicker, a bit more care).
 - 5:59 PM: "too tapped in / too much attention": laid-back friend-of-a-friend line, no repeating answers back, no over-validating; removed read-back on expertise.
 - 6:03 PM (Tasha, hot lead, booked Sat 7 PM ET): added hot-lead fast track (skip qualifying, no payment by Sean, no repeat questions). Note: Sean has no calendar access; he booked a Saturday 7 PM, so availability must be confirmed by Andrae until booking is wired to HighLevel.
+
+## Real calendar booking (Dec 12, 2026)
+- Errol approved giving the booking automation access to the HighLevel calendar. "Setter Desk bridge" private integration now has calendars/events.write (token not rotated).
+- Setter Desk v2.6.1 adds POST /voice/slots and /voice/book (calendar "Consultation Call v2.0"). Contacts get tag booked-by-sean. Header X-Voice-Key must match the VOICE_FN_SECRET secret in Pages project bm-setter-desk, or the call returns 401.
+- Cloudflare Access app "Setter Desk - Sean voice booking" bypasses login for setter.thebossmaker.com/voice only; the key check guards it.
+- Retell custom functions on Sean: check_availability (10 s timeout) and book_appointment (15 s), both talk-while-waiting, payload not args-only.
+- Prompt step 10 now pulls real open times, offers two, books on a clear yes with the full name, and falls back to "Andrae will text you a time" if booking fails.
+- Still needed: Errol sets the same secret value in VOICE_FN_SECRET and in both functions' X-Voice-Key header value. Test bookings go on his real calendar, so delete them after.
