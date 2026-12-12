@@ -1,6 +1,7 @@
 # Closing Desk changelog
 
 ## 5.2.0 (Dec 12, 2026)
+- "Listen to the call" is on: the Workers AI binding (AI) was added to bm-closing-desk.
 - Team tab on the right edge (shared with the Setter Desk): messages, voice notes, Google Meet video calls that ring the other person's desk, and Errol's daily agenda. Errol sets the team's standing Meet room once in the Team panel.
 - Activity log: desk opens, calls, rings, messages and agenda reads go to the shared database (events table) for Command Center.
 
