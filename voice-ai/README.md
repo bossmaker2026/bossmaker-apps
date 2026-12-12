@@ -63,3 +63,8 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 ## Calm clone (Dec 12, 5:02 PM)
 - New sample from Errol: 2:01, single speaker, median pitch 115 Hz (old clone output sat at 167 Hz), range 5.8 semitones, quiet room.
 - Uploaded as "Errol - calm" (Retell Voice Clone, ElevenLabs) and set on Sean. Kept V4 Turbo, speed 0.92, temperature 0.40, volume 0.54.
+
+## Round after calm clone (Dec 12, 5:15 PM)
+- Errol: still a bit like acting, less than before; latency felt higher. Measured avg 0.63 s (faster than earlier rounds); slow turns were long objection answers.
+- Added real client stories from thebossmaker.com/success-stories (Dr. Dannie, Clarence, Jon; facts only, Errol says all clients cleared), example lines in Errol style, 2-sentence cap on objections, timing question moved after pitch, no AI mention during pushback unless asked.
+- Kept Tell 1 (83 ms model latency; Claude 5.5 Sonnet ~806 ms, too slow). Response wait stays 300 ms (Retell only offers 0 or 300 at this end).
