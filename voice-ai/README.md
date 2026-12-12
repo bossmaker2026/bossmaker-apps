@@ -24,3 +24,7 @@ Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI u
 - Sean discloses up front if the lead says they're in Maine or California (state laws as of Dec 2026). Errol will exclude those states from ads.
 - Outbound AI-voice calls still need prior consent (TCPA): the /apply consent line must cover AI / artificial-voice calls before any live calling.
 - Have a lawyer sign off before launch.
+
+## Consent and calling window (Dec 12, 2026)
+- Consent line is live on both /apply split-test pages (Survey and Survey B) in the global "Footer - New" section, small text above the copyright. Errol chose small at the bottom.
+- Calling window (Errol approved): Sean only calls 9 AM to 8 PM in the lead's local time. Leads who apply outside that window get the normal text right away and Sean's call at 9 AM their time. Build this into the HighLevel workflow that triggers the Retell call (wait step until the window opens, based on the contact's time zone).
