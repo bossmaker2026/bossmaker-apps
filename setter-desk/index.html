@@ -142,6 +142,8 @@
 </style><style>
 /* v2.0.0 focus queue: one line per lead, one lead open at a time, the queue scrolls with the page */
 .bmtabbed #qrows{max-height:none;min-height:0;overflow:visible;padding:0}
+/* v2.0.5: the queue scrolls inside its own box so a long list never makes the whole page scroll */
+.bmtabbed #qrows{max-height:calc(100vh - var(--bmf-top,0px) - 210px);min-height:260px;overflow-y:auto;overscroll-behavior:contain;padding:0 6px 0 0;scrollbar-gutter:stable}
 .bmtabbed .bmlanes{position:sticky;top:var(--bmf-top,0px);z-index:6;background:inherit;padding:8px 0;margin:0 0 4px}
 .bmtabbed .qrow:not(.bmf-open){padding:6px 10px;gap:4px 10px}
 .bmtabbed .qrow:not(.bmf-open)>*:not(.qsla):not(.who):not(.bmf-bar):not(.bmcb-due):not(.bmqc){display:none!important}
@@ -458,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.0.4— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.0.5— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1130,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.0.5 (Dec 12, 2026): The queue scrolls inside its own box again, so the page stays one screen tall and the filters stay put. A refresh still keeps your place, now inside the box.
   v2.0.4 (Dec 12, 2026): The two prep texts say 'so our team can prep' instead of 'so Errol can prep'.
   v2.0.3 (Dec 12, 2026): The queue now matches HighLevel. A lead HighLevel no longer flags leaves the call list by itself (and comes back if HighLevel flags it again). Anyone marked Do Not Disturb is hidden. Partial applications older than 3 days and 'not in a position' triage leads older than 7 days leave the call list. Rows you added by hand or moved to a lane yourself are never touched. The confirm texts say 'our team' instead of 'Errol'.
   v2.0.2 (Dec 12, 2026): Day-before confirm adds three prep questions after the YES: their number one goal for the call, how ready they are to invest on a 1 to 10 scale (and what that number means), and whether they have 4 to 5 hours a week. Answers go in their notes; flag a 4 or below, no time, or a goal Boss Maker doesn't deliver for Errol. No price.
@@ -3378,29 +3381,33 @@ if(window.claude&&window.claude.use){
   };
   /* a redraw keeps your place: the lead you were looking at (or the one you just opened) stays exactly where
      it was on screen, even when leads above it change size or order */
+  function bmfBox(q){try{return !!(q&&getComputedStyle(q).overflowY!=="visible")}catch(e){return false}}
   function bmfRowById(id){var rs=document.querySelectorAll("#qrows .qrow");for(var i=0;i<rs.length;i++){if(rs[i].getAttribute("data-dg-id")===id)return rs[i]}return null}
   function bmfAnchor(){
-    var id=BMF.focus,el=id?bmfRowById(id):null,off=bmfTop()+50;
+    var id=BMF.focus,el=id?bmfRowById(id):null,qq=$("qrows"),box=bmfBox(qq),qb=box?qq.getBoundingClientRect():null,off=box?qb.top+4:bmfTop()+50,low=box?qb.bottom:window.innerHeight;
     /* an open lead that is on screen is what you are working on: follow it if it moves in the order */
-    if(!el){var op=document.querySelector("#qrows .qrow.bmf-open");if(op){var ob=op.getBoundingClientRect();if(ob.bottom>off&&ob.top<window.innerHeight)el=op}}
+    if(!el){var op=document.querySelector("#qrows .qrow.bmf-open");if(op){var ob=op.getBoundingClientRect();if(ob.bottom>off&&ob.top<low)el=op}}
     if(!el){var rs=document.querySelectorAll("#qrows .qrow");for(var i=0;i<rs.length;i++){if(rs[i].getBoundingClientRect().bottom>off){el=rs[i];break}}}
     return el?{id:el.getAttribute("data-dg-id"),top:el.getBoundingClientRect().top}:null;
   }
   var bmfRender0=qRender;
   qRender=function(){
-    var q=$("qrows"),y=window.pageYOffset,h=q?q.offsetHeight:0,a=null,r;
+    var q=$("qrows"),y=window.pageYOffset,st=q?q.scrollTop:0,h=q?q.offsetHeight:0,a=null,r;
     try{a=bmfAnchor()}catch(e){}
     if(q&&h)q.style.minHeight=h+"px";
     try{r=bmfRender0()}finally{if(q)q.style.minHeight=""}
     bmfSticky();
     try{
       var el=a&&a.id?bmfRowById(a.id):null;
-      if(el){var d=el.getBoundingClientRect().top-a.top;if(Math.abs(d)>1)window.scrollBy(0,d)}
+      var inBox=bmfBox(q);
+      if(el){var d=el.getBoundingClientRect().top-a.top;if(Math.abs(d)>1){if(inBox)q.scrollTop+=d;else window.scrollBy(0,d)}}
+      else if(inBox){if(Math.abs(q.scrollTop-st)>1)q.scrollTop=st}
       else if(Math.abs(window.pageYOffset-y)>1)window.scrollTo(0,y);
       if(BMF.focus&&el){
         /* an opened lead only moves if it sat under the alert bar or too near the bottom */
         var b=el.getBoundingClientRect(),off=bmfTop()+56;
-        if(b.top<off||b.top>window.innerHeight-180)window.scrollTo(0,window.pageYOffset+b.top-off-8);
+        if(inBox){var qr=q.getBoundingClientRect();if(b.top<qr.top||b.top>qr.bottom-140)q.scrollTop+=b.top-qr.top-8}
+        else if(b.top<off||b.top>window.innerHeight-180)window.scrollTo(0,window.pageYOffset+b.top-off-8);
       }
     }catch(e){}
     BMF.focus="";
