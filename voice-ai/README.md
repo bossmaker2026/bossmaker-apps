@@ -11,3 +11,10 @@ Settings (Dec 12, 2026), chosen for low delay and a natural sound:
 - Test variables: first_name, reason.
 
 Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI up front; never quotes prices).
+
+## Settings as of Dec 12, 2026 (3 PM test round)
+- Voice: Mathieu - Warm French Canadian Narrator (Laye sounded patched together, dropped)
+- Voice volume 0.54 (was 1.0, then 0.7; Errol: too loud, louder than the caller)
+- Voice speed 1.08
+- Response wait 300 ms (was 0; Errol: answering a smidgen too quick)
+- Prompt: Setter Desk call flow (see retell-speed-to-lead-prompt.md)
