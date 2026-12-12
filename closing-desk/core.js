@@ -1,4 +1,4 @@
-/* Closing Desk V5 — core: helpers, storage, placeholders, payment-plan rules.
+/* Closing Desk V5.1 — core: helpers, storage, placeholders, payment-plan rules.
    Content (scripts, objections, plans, terms) lives in data.js and is never reworded here. */
 (function () {
   'use strict';
@@ -43,7 +43,7 @@
   CD.today = function () { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
 
   // ---------- app state ----------
-  var S = CD.S = { screen: 'home', day: CD.today(), appts: null, apptErr: '', calls: {}, cur: null, drawer: null, sync: 'local', closer: '', scores: [] };
+  var S = CD.S = { screen: 'home', day: CD.today(), appts: null, apptErr: '', calls: {}, cur: null, drawer: null, sync: 'local', closer: '', scores: [], me: null, who: 'me', viewMenu: false };
   var LS_CALLS = 'bmcd5.calls', LS_CLOSER = 'bmcd5.closer';
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -57,7 +57,12 @@
   CD.load = function () {
     S.calls = lsGet(LS_CALLS, {}) || {};
     S.closer = lsGet(LS_CLOSER, '') || '';
-    return CD.api('/api/store/closercalls').then(function (j) {
+    // V5.1: who is signed in (Cloudflare Access email). The name follows the email to any computer.
+    var me = CD.api('/api/whoami').then(function (j) {
+      S.me = { email: String(j.email || ''), name: String(j.name || '') };
+      if (S.me.name && (!S.closer || j.saved)) { S.closer = S.me.name; lsSet(LS_CLOSER, S.closer); }
+    }, function () { S.me = null; });
+    return me.then(function () { return CD.api('/api/store/closercalls'); }).then(function (j) {
       (j.docs || []).forEach(function (d) {
         var mine = S.calls[d.id];
         if (!mine || String(d.data.updatedAt || '') > String(mine.updatedAt || '')) S.calls[d.id] = d.data;
@@ -65,7 +70,14 @@
       S.sync = 'shared'; lsSet(LS_CALLS, S.calls);
     }).catch(function () { S.sync = 'local'; });
   };
-  CD.setCloser = function (n) { S.closer = String(n || '').trim(); lsSet(LS_CLOSER, S.closer); };
+  CD.setCloser = function (n) {
+    S.closer = String(n || '').trim(); lsSet(LS_CLOSER, S.closer);
+    if (S.me && S.me.email && S.closer) CD.api('/api/store/closers/' + encodeURIComponent(S.me.email), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: S.me.email, name: S.closer, at: new Date().toISOString() }) }).catch(function () { });
+  };
+  CD.isMine = function (c) { // a call counts for the closer whose email or name is on it
+    if (S.me && S.me.email && c.closerEmail) return c.closerEmail === S.me.email;
+    return !!S.closer && String(c.closer || '').trim().toLowerCase() === S.closer.toLowerCase();
+  };
   // Private mode (same idea as V4): nothing about calls touched while it is on is written anywhere.
   var LS_MODE = 'bmcd5.mode';
   S.private = lsGet(LS_MODE, 'standard') === 'private';
@@ -120,7 +132,7 @@
   CD.newCall = function (seed) {
     var c = {
       v: 5, id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), createdAt: new Date().toISOString(), status: 'prep',
-      type: 'first', contactId: '', apptId: '', apptTime: '', prevId: '', closer: S.closer,
+      type: 'first', contactId: '', apptId: '', apptTime: '', prevId: '', closer: S.closer, closerEmail: (S.me && S.me.email) || '',
       prospect: { name: '', phone: '', email: '', timezone: '', background: '', role: '', thinkingFor: '', adSource: '', origin: '', leadSource: '', webinarWatch: '', commitment: '', startingPoint: '', fitRead: '' },
       handoff: '', w: {}, notes: '', beliefs: {}, order: 'goals', stage: '', visited: [], temp: null, priceShown: false, priceAskedEarly: false,
       certainty: 0, moneyOnly: false, state: 'yellow', gates: { sixKHard: null, higherNotWorkable: null, activationEvent: '' }, depositGate: [null, null],

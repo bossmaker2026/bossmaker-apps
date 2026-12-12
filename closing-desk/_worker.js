@@ -11,6 +11,10 @@
 //   TIME_ZONE                 America/New_York  (which "day" the call list uses)
 //   ANTHROPIC_API_KEY (secret) for "Fill from recording" (reads a Fathom transcript, fills blank desk fields, scores the call)
 //   DB              (binding, optional) D1 database, same one as the Setter Desk (bm-setter-store): closer scores land in it
+//   AI              (binding, optional) Workers AI: transcribes the live call for the pillars (V5.1). Without it the desk
+//                   falls back to the browser's own speech recognition (the closer's mic only).
+//   CLOSER_NAMES    (optional) email=Name pairs, comma separated, e.g. jane@x.com=Jane. A name a closer types is saved too.
+//   LIVE_MODEL      (optional) Claude model for the live pillar check. Default below.
 //
 // The whole project must sit behind Cloudflare Access (Zero Trust > Access > Applications).
 // Access adds the Cf-Access-Authenticated-User-Email header; requests without it are refused.
@@ -36,7 +40,13 @@ export default {
     if (parts[1] === 'store') {
       try { return await store(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
-    if (parts[1] === 'touches' || parts[1] === 'whoami') {
+    if (parts[1] === 'whoami') {
+      try { return await whoami(env, user); } catch (e) { return json({ email: user, name: touchGuessName(user) }); }
+    }
+    if (parts[1] === 'live') {
+      try { return await live(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
+    if (parts[1] === 'touches') {
       try { return await touches(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
     if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
@@ -431,7 +441,7 @@ function decodeEntities(s) {
 }
 
 // ---------- shared store (same table and routes as the Setter Desk; needs the DB binding) ----------
-const STORE_COLLS = new Set(['closerscores', 'closercalls']); // closercalls: V5 call records
+const STORE_COLLS = new Set(['closerscores', 'closercalls', 'closers']); // closercalls: V5 call records; closers: name per sign-in email (V5.1)
 const STORE_ID = /^[A-Za-z0-9._:@+-]{1,200}$/;
 let storeReady = false;
 async function ensureStore(env) {
@@ -672,4 +682,71 @@ async function followups(env) {
   }
   items.sort((a, b) => (a.appliedAt < b.appliedAt ? 1 : -1));
   return { at: new Date(now).toISOString(), items };
+}
+
+
+// ---------- V5.1: who is signed in ----------
+const KNOWN_NAMES = { 'hello@thebossmaker.com': 'Errol', 'errol.henry@gmail.com': 'Errol' };
+async function whoami(env, user) {
+  if (env.DB) {
+    try {
+      await ensureStore(env);
+      const r = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind('closers', user).first();
+      if (r) { const d = JSON.parse(r.data); if (d && d.name) return json({ email: user, name: String(d.name), saved: true }); }
+    } catch (e) { /* fall through */ }
+  }
+  const map = {};
+  String(env.CLOSER_NAMES || '').split(',').forEach(p => { const [e, n] = p.split('='); if (e && n) map[e.trim().toLowerCase()] = n.trim(); });
+  return json({ email: user, name: map[user] || KNOWN_NAMES[user] || touchGuessName(user) });
+}
+
+// ---------- V5.1: live pillars ----------
+// POST /api/live/transcribe  body: one short audio file (webm/ogg). Returns { text }. Audio is not stored.
+// POST /api/live/assist      body: { beliefs:[{id,label,test}], heard:[ids], skip:[ids], transcript, stage }
+//                            Returns { found:[{id, quote}], next: id }.
+const LIVE_MODEL = 'claude-haiku-5-5';
+async function live(request, env, parts, user) {
+  if (request.method === 'GET' && parts[2] === 'caps') return json({ call: !!env.AI, assist: !!env.ANTHROPIC_API_KEY });
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (parts[2] === 'transcribe') {
+    if (!env.AI) return json({ error: 'Call listening is not switched on for this desk (no AI binding).' }, 503);
+    const buf = new Uint8Array(await request.arrayBuffer());
+    if (buf.length < 1000) return json({ text: '' });
+    if (buf.length > 5 * 1024 * 1024) return json({ error: 'Audio piece too large.' }, 413);
+    let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    const out = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: btoa(bin), language: 'en', vad_filter: true });
+    return json({ text: String((out && out.text) || '').trim() });
+  }
+  if (parts[2] === 'assist') {
+    if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set.' }, 503);
+    const b = await request.json().catch(() => ({}));
+    const beliefs = (Array.isArray(b.beliefs) ? b.beliefs : []).slice(0, 12).map(x => ({ id: String(x.id).slice(0, 30), label: String(x.label).slice(0, 40), test: String(x.test).slice(0, 300) }));
+    const heard = new Set((b.heard || []).map(String)), skip = new Set((b.skip || []).map(String));
+    const open = beliefs.filter(x => !heard.has(x.id));
+    if (!open.length) return json({ found: [], next: '' });
+    const transcript = String(b.transcript || '').slice(-9000);
+    const tool = {
+      name: 'pillars', description: 'Report which open pillars the prospect has clearly covered, and which pillar the closer should ask about next.',
+      input_schema: { type: 'object', properties: {
+        found: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', enum: open.map(x => x.id) }, quote: { type: 'string', description: 'The prospect\'s own words that show it, under 20 words.' } }, required: ['id', 'quote'] } },
+        next: { type: 'string', enum: open.map(x => x.id), description: 'The open pillar that fits best as the next question right now.' },
+      }, required: ['found', 'next'] },
+    };
+    const system = 'You listen along to a live Boss Maker sales consultation (the transcript has both people, unlabeled, and may have transcription errors). ' +
+      'The closer must hear the prospect cover each pillar below. Mark a pillar found only when the PROSPECT clearly said something that meets its test. ' +
+      'The closer asking about it is not enough. If unsure, leave it out. Then pick the open pillar that would be the most natural next question given where the conversation is (current step: ' + String(b.stage || 'unknown').slice(0, 40) + ').';
+    const msg = 'Open pillars:\n' + open.map(x => `- ${x.id} (${x.label}): ${x.test}`).join('\n') + '\n\nTranscript so far (latest at the end):\n' + transcript;
+    const call = async (model) => fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model, max_tokens: 600, system, tools: [tool], tool_choice: { type: 'tool', name: 'pillars' }, messages: [{ role: 'user', content: msg }] }),
+    });
+    let r = await call(env.LIVE_MODEL || LIVE_MODEL);
+    if (r.status === 404 || r.status === 400) r = await call(CLAUDE_MODEL); // model name not available: use the desk's main model
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return json({ error: (d.error && d.error.message) || ('Claude answered ' + r.status) }, 502);
+    const use = (d.content || []).find(c => c.type === 'tool_use') || { input: {} };
+    const found = (use.input.found || []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id)).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
+    return json({ found, next: open.some(x => x.id === use.input.next) ? use.input.next : '' });
+  }
+  return json({ error: 'Not found' }, 404);
 }

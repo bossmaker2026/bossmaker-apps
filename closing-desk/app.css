@@ -99,3 +99,36 @@ pre.copy{white-space:pre-wrap;background:#0e141b;border:1px solid var(--line2);b
 .toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#1d2a38;border:1px solid var(--line2);padding:8px 14px;border-radius:8px;z-index:60;font-weight:600}
 @media (max-width:1100px){.live{grid-template-columns:minmax(0,1fr)} .rail{position:static;flex-direction:row;flex-wrap:wrap} .rail .sep{display:none} .side{position:static}}
 @media (max-width:720px){.tiles,.g2,.g3{grid-template-columns:1fr} .kv{grid-template-columns:1fr} .say{font-size:17px}}
+
+/* ---------- V5.1 (Dec 12, 2026) ---------- */
+/* Links had no colour, so the browser's default blue and visited purple showed on dark buttons ("Old desk"). */
+a{color:var(--accent)} a:visited{color:var(--accent)}
+a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-block}
+a.btn.primary,a.btn.primary:visited{color:var(--accent-ink)}
+.btn.sm{color:var(--text)} .btn.sm.on{color:var(--accent-ink)}
+/* name first */
+input.who.need{border-color:var(--amber);box-shadow:0 0 0 2px rgba(230,180,80,.25)}
+.need-card{border-color:#6b5524;background:#1a1609;margin-bottom:14px}
+/* Switch view */
+.vsw{position:relative}
+.vmenu{position:absolute;right:0;top:calc(100% + 6px);z-index:50;width:290px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:6px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.vmenu button{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:8px;padding:8px 10px;color:var(--text)}
+.vmenu button:hover{background:var(--panel2)}
+.vmenu button b{display:block;font-size:14px} .vmenu button span{display:block;font-size:12px;color:var(--muted)}
+.vmenu button.cur b{color:var(--accent)}
+/* live pillars */
+.asknext{margin-top:10px;border:1px solid #3a5878;background:#111d2a;border-radius:8px;padding:10px 12px}
+.asknext .q{font-size:15px;line-height:1.4;margin-top:4px;color:#e8f1fb}
+.pillars{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.pillar{display:flex;align-items:center;gap:8px;text-align:left;border:1px solid var(--line2);background:var(--panel2);border-radius:8px;padding:6px 8px;font-size:13px;font-weight:600;color:var(--text)}
+.pillar .box{width:18px;height:18px;border-radius:5px;border:1px solid var(--line2);display:grid;place-items:center;font-size:12px;flex:none}
+.pillar.on{border-color:#2f6b4a;color:#a5dfbf} .pillar.on .box{background:var(--green);border-color:var(--green);color:#0c1016}
+.pillar .auto{margin-left:auto;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.pulse{width:10px;height:10px;border-radius:50%;background:var(--red);box-shadow:0 0 0 0 rgba(239,122,109,.6);animation:pulse 1.6s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(239,122,109,0)}100%{box-shadow:0 0 0 0 rgba(239,122,109,0)}}
+.heard-lines{margin-top:8px;max-height:110px;overflow:auto;font-size:12px;line-height:1.45;color:var(--muted);border-top:1px solid var(--line);padding-top:6px}
+.tbl{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+.tbl th{text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 8px;border-bottom:1px solid var(--line2)}
+.tbl td{padding:7px 8px;border-bottom:1px solid var(--line)}
+.side{max-height:calc(100vh - 160px);overflow-y:auto;overscroll-behavior:contain}
+@media (max-width:1100px){.side{max-height:none;overflow:visible}}

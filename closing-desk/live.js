@@ -420,11 +420,10 @@
     var needPick = next && c.type === 'first' && cur.id === 'whyNow' && !c.prospect.startingPoint;
     var main = h('main', null, h('div', { class: 'card' }, h('div', { class: 'label', text: 'Step ' + (idx + 1) + ' of ' + stages.length + ' · ' + cur.title }), h('div', { class: 'objective', text: view.goal }), view.body));
     var hd = CD.parseHandoff(c.handoff), hints = { whyNow: hd['Why now'], outcome: hd['Goals'], problem: hd['Primary obstacle'], decision: hd['Decision-makers'] };
-    var heard = BM.Qt.filter(function (b) { return c.beliefs[b.id]; }).length;
     var side = h('aside', { class: 'side' },
+      c.type === 'first' && CD.pillarsCard ? CD.pillarsCard(c) : null,
       h('div', { class: 'card' }, h('div', { class: 'label', text: 'Notes' }), h('textarea', { style: 'margin-top:6px;min-height:150px', placeholder: 'Anything they say. One box for the whole call.', value: c.notes || '', oninput: function (e) { c.notes = e.target.value; CD.save(c); } })),
-      view.fields.length ? h('div', { class: 'card' }, h('div', { class: 'label', text: 'Their words' }), h('div', { class: 'small faint', text: 'These fill your recap and the lines you hand back.' }), view.fields.map(function (id) { return wField(c, id, hints[id] && !CD.blankish(hints[id]) ? 'Setter heard: ' + hints[id] : ''); })) : null,
-      c.type === 'first' ? h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'Beliefs heard' }), h('span', { class: 'spacer' }), h('b', { text: heard + ' / 7' })), h('div', { class: 'chips', style: 'margin-top:8px' }, BM.Qt.map(function (b) { return h('button', { class: 'chip' + (c.beliefs[b.id] ? ' heard' : ''), title: b.test + '\nAsk: ' + b.ask, onclick: function () { c.beliefs[b.id] = !c.beliefs[b.id]; CD.save(c); R(); } }, (c.beliefs[b.id] ? '✓ ' : '') + b.label); }))) : null);
+      view.fields.length ? h('div', { class: 'card' }, h('div', { class: 'label', text: 'Their words' }), h('div', { class: 'small faint', text: 'These fill your recap and the lines you hand back.' }), view.fields.map(function (id) { return wField(c, id, hints[id] && !CD.blankish(hints[id]) ? 'Setter heard: ' + hints[id] : ''); })) : null);
     var tool = function (id, label) { return h('button', { class: 'btn' + (S.drawer === id ? ' on' : ''), onclick: function () { S.drawer = S.drawer === id ? null : id; R(); } }, label); };
     var bar = h('div', { class: 'toolbar' }, tool('prospect', 'Prospect'), tool('objections', 'Objections'), tool('slides', 'Slides'), tool('pricing', 'Pricing'), tool('lost', "I'm lost"), tool('recording', 'Recording'), h('span', { class: 'spacer' }),
       prev ? h('button', { class: 'btn', onclick: function () { L.go(c, prev.id); } }, '← Back') : null,

@@ -1,0 +1,158 @@
+/* Closing Desk V5.1 — live pillars (Dec 12, 2026).
+   The 7 beliefs (BM.Qt) as a checklist that ticks itself while the call is heard, with the next question to ask.
+   Wording of every pillar and question comes from data.js and is never changed here.
+
+   Two ways to listen:
+   - "Listen to the call": the closer shares the Google Meet tab with its audio. Both voices are cut into
+     ~12-second WAV pieces, transcribed on the desk server (Workers AI, Whisper) and never stored as audio.
+   - "Listen to my mic": the browser's own speech recognition, the closer's microphone only.
+   Every ~15 seconds the new words go to /api/live/assist, which says which pillars were clearly covered.
+   The closer can tick or untick any pillar by hand; an unticked auto pillar is never re-ticked. */
+(function () {
+  'use strict';
+  var CD = window.CD, BM = CD.BM, h = CD.h;
+  var P = CD.P = { on: false, mode: '', callId: null, err: '', note: '', busy: false, lastLen: 0, lastAt: 0, caps: null, parts: [] };
+  var CHUNK_MS = 12000;
+
+  CD.api('/api/live/caps').then(function (j) { P.caps = j; }, function () { P.caps = { call: false, assist: false }; });
+
+  function heardIds(c) { return BM.Qt.filter(function (b) { return c.beliefs[b.id]; }).map(function (b) { return b.id; }); }
+  function nextPillar(c) {
+    var open = BM.Qt.filter(function (b) { return !c.beliefs[b.id]; });
+    if (!open.length) return null;
+    var pick = c.nextPillar && open.find(function (b) { return b.id === c.nextPillar; });
+    return pick || open.find(function (b) { return b.section === c.stage; }) || open[0];
+  }
+  function addText(c, who, text) {
+    text = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!text || /^(\[.*\]|\(.*\)|you\.?|thank you\.?)$/i.test(text)) return; // Whisper fills silence with these
+    var stamp = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    c.transcript = ((c.transcript || '') + '\n[' + stamp + (who ? ' · ' + who : '') + '] ' + text).slice(-40000);
+    CD.save(c); refresh(c); maybeAssist(c);
+  }
+
+  // ---------- pillar detection ----------
+  function maybeAssist(c, force) {
+    if (!P.caps || !P.caps.assist || P.busy) return;
+    var t = c.transcript || '';
+    if (!force && (t.length - P.lastLen < 160 || Date.now() - P.lastAt < 15000)) return;
+    P.busy = true; P.lastLen = t.length; P.lastAt = Date.now();
+    var body = { stage: c.stage || '', heard: heardIds(c), skip: Object.keys(c.beliefNo || {}), transcript: t.slice(-9000),
+      beliefs: BM.Qt.map(function (b) { return { id: b.id, label: b.label, test: b.test }; }) };
+    CD.api('/api/live/assist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
+      c.beliefAuto = c.beliefAuto || {}; c.beliefNo = c.beliefNo || {};
+      (j.found || []).forEach(function (f) {
+        if (!f || !BM.Qt.some(function (b) { return b.id === f.id; }) || c.beliefNo[f.id] || c.beliefs[f.id]) return;
+        c.beliefs[f.id] = true; c.beliefAuto[f.id] = String(f.quote || '').slice(0, 200);
+        var b = BM.Qt.find(function (x) { return x.id === f.id; }); CD.toast('Heard: ' + b.label);
+      });
+      if (j.next) c.nextPillar = j.next;
+      P.err = ''; CD.save(c); refresh(c);
+    }, function (e) { P.err = 'Pillar check failed: ' + e.message; refresh(c); }).then(function () { P.busy = false; });
+  }
+
+  // ---------- listening ----------
+  function stop(msg) {
+    P.on = false;
+    try { if (P.recog) { P.recog.onend = null; P.recog.stop(); } } catch (e) { }
+    (P.streams || []).forEach(function (s) { s.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } }); });
+    try { if (P.ctx) P.ctx.close(); } catch (e) { }
+    clearInterval(P.guard);
+    P.recog = P.ctx = null; P.streams = []; P.note = msg || '';
+    var c = CD.cur(); if (c) refresh(c);
+  }
+  CD.stopListening = stop;
+  function guard() { // stop when the call is left
+    clearInterval(P.guard);
+    P.guard = setInterval(function () { var c = CD.cur(); if (!P.on) return; if (!c || c.id !== P.callId || CD.S.screen !== 'live') stop('Stopped: you left the call screen.'); }, 2000);
+  }
+
+  function startMic(c) {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { P.err = 'This browser cannot listen. Use Chrome, or tick the pillars by hand.'; refresh(c); return; }
+    var r = new SR(); r.lang = 'en-US'; r.continuous = true; r.interimResults = false;
+    r.onresult = function (e) { for (var i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { var cc = CD.cur(); if (cc && cc.id === P.callId) addText(cc, '', e.results[i][0].transcript); } };
+    r.onerror = function (e) { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') stop('Microphone blocked. Allow the mic for this site, then try again.'); };
+    r.onend = function () { if (P.on && P.mode === 'mic') { try { r.start(); } catch (e) { } } };
+    try { r.start(); } catch (e) { P.err = e.message; refresh(c); return; }
+    P.recog = r; P.on = true; P.mode = 'mic'; P.callId = c.id; P.err = ''; P.note = ''; guard(); refresh(c);
+  }
+
+  function startCall(c) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || !(window.AudioContext || window.webkitAudioContext)) { P.err = 'This browser cannot share a tab. Use Chrome on a computer, or use "Listen to my mic".'; refresh(c); return; }
+    P.err = ''; P.note = 'Pick the Google Meet tab and turn on "Also share tab audio".'; refresh(c);
+    navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false }, preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include' }).then(function (tab) {
+      P.streams = [tab];
+      var ctx = P.ctx = new (window.AudioContext || window.webkitAudioContext)(), dest = ctx.createMediaStreamDestination(), any = false;
+      if (tab.getAudioTracks().length) { ctx.createMediaStreamSource(new MediaStream(tab.getAudioTracks())).connect(dest); any = true; }
+      tab.getVideoTracks().forEach(function (t) { t.onended = function () { if (P.on) stop('Tab sharing ended.'); }; });
+      return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (mic) {
+        P.streams.push(mic); ctx.createMediaStreamSource(mic).connect(dest); return { dest: dest, tabAudio: any };
+      }, function () { return { dest: dest, tabAudio: any, noMic: true }; });
+    }).then(function (o) {
+      if (!o.tabAudio && o.noMic) { stop('No audio came through. Share the Meet tab with "Also share tab audio" turned on.'); return; }
+      // Both voices are mixed and cut into ~12-second WAV pieces (16 kHz mono), which every speech model reads.
+      var src = o.dest.stream, ctx = P.ctx, node = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(), buf = [], n = 0, rate = ctx.sampleRate;
+      mute.gain.value = 0; ctx.createMediaStreamSource(src).connect(node); node.connect(mute); mute.connect(ctx.destination);
+      node.onaudioprocess = function (e) { if (!P.on) return; var d = e.inputBuffer.getChannelData(0); buf.push(new Float32Array(d)); n += d.length; if (n >= rate * CHUNK_MS / 1000) { var all = buf; buf = []; n = 0; flush(all, rate); } };
+      P.on = true; P.mode = 'call'; P.callId = c.id;
+      P.note = o.tabAudio ? (o.noMic ? 'Hearing the call tab (your mic was blocked, so only their side).' : 'Hearing both sides.') : 'Tab audio was not shared, so only your mic is heard. Stop and share again with "Also share tab audio" on to hear them.';
+      guard(); refresh(c);
+    }).catch(function (e) { if (e && e.name === 'NotAllowedError') stop('Sharing was cancelled.'); else stop('Could not start: ' + (e && e.message || e)); });
+  }
+  function flush(parts, rate) {
+    var len = parts.reduce(function (a, p) { return a + p.length; }, 0), step = rate / 16000, outLen = Math.floor(len / step), pcm = new Int16Array(outLen), flat = new Float32Array(len), o = 0, loud = 0;
+    parts.forEach(function (p) { flat.set(p, o); o += p.length; });
+    for (var i = 0; i < outLen; i++) { var v = flat[Math.floor(i * step)]; v = v < -1 ? -1 : v > 1 ? 1 : v; if (Math.abs(v) > 0.02) loud++; pcm[i] = v * 0x7fff; }
+    if (loud < 1600) return; // about 0.1 s of sound in 12 s: silence, nothing to send
+    var b = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(b), w = function (off, str) { for (var k = 0; k < str.length; k++) dv.setUint8(off + k, str.charCodeAt(k)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+    new Int16Array(b, 44).set(pcm);
+    send(new Blob([b], { type: 'audio/wav' }));
+  }
+  function send(blob) {
+    var id = P.callId;
+    fetch('/api/live/transcribe', { method: 'POST', headers: { 'content-type': blob.type || 'audio/webm' }, body: blob }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; }); })
+      .then(function (j) { var c = CD.S.calls[id]; if (c) addText(c, '', j.text); }, function (e) { var c = CD.S.calls[id]; P.err = 'Transcription failed: ' + e.message; if (c) refresh(c); });
+  }
+
+  // ---------- the card ----------
+  function toggle(c, b) {
+    c.beliefAuto = c.beliefAuto || {}; c.beliefNo = c.beliefNo || {};
+    if (c.beliefs[b.id]) { c.beliefs[b.id] = false; if (c.beliefAuto[b.id]) c.beliefNo[b.id] = true; delete c.beliefAuto[b.id]; }
+    else { c.beliefs[b.id] = true; delete c.beliefNo[b.id]; }
+    if (c.nextPillar === b.id) c.nextPillar = '';
+    CD.save(c); refresh(c);
+  }
+  function build(c) {
+    var auto = c.beliefAuto || {}, heard = heardIds(c).length, nx = nextPillar(c), caps = P.caps || {};
+    var lines = String(c.transcript || '').split('\n').filter(Boolean).slice(-4);
+    var listenRow = P.on
+      ? h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'pulse' }), h('b', { class: 'small', text: P.mode === 'call' ? 'Listening to the call' : 'Listening to your mic' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { stop('Stopped.'); } }, 'Stop'))
+      : h('div', { class: 'row', style: 'margin-top:8px' },
+        caps.call ? h('button', { class: 'btn sm primary', title: 'Share the Google Meet tab with its audio. Both voices are heard.', onclick: function () { startCall(c); } }, 'Listen to the call') : null,
+        h('button', { class: 'btn sm', title: 'Your microphone only. Works best on speakers, not headphones.', onclick: function () { startMic(c); } }, 'Listen to my mic'));
+    return h('div', { class: 'card', id: 'cd-pillars' },
+      h('div', { class: 'row' }, h('div', { class: 'label', text: 'Pillars heard' }), h('span', { class: 'spacer' }), h('b', { text: heard + ' / ' + BM.Qt.length })),
+      nx ? h('div', { class: 'asknext' }, h('div', { class: 'label', text: 'Ask next · ' + nx.label }), h('div', { class: 'q', text: nx.ask }),
+        h('button', { class: 'btn sm good', style: 'margin-top:6px', onclick: function () { toggle(c, nx); } }, 'They covered it')) : h('div', { class: 'banner green', style: 'margin-top:8px', text: 'All 7 pillars heard. You can recommend.' }),
+      h('div', { class: 'pillars' }, BM.Qt.map(function (b) {
+        var on = !!c.beliefs[b.id];
+        return h('button', { class: 'pillar' + (on ? ' on' : ''), title: b.test + (auto[b.id] ? '\n\nHeard: "' + auto[b.id] + '"' : '\n\nAsk: ' + b.ask), onclick: function () { toggle(c, b); } },
+          h('span', { class: 'box', text: on ? '✓' : '' }), h('span', { text: b.label }), on && auto[b.id] ? h('span', { class: 'auto', text: 'auto' }) : null);
+      })),
+      listenRow,
+      P.note ? h('div', { class: 'small muted', style: 'margin-top:6px', text: P.note }) : null,
+      P.err ? h('div', { class: 'small', style: 'margin-top:6px;color:var(--red)', text: P.err }) : null,
+      lines.length ? h('div', { class: 'heard-lines' }, lines.map(function (l) { return h('div', { text: l }); })) : null,
+      !caps.assist && (P.on || lines.length) ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Auto-ticking is off on this desk (no AI key). Tick by hand.' }) : null,
+      !P.on && !lines.length ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Only listen on calls that already give the recording notice. Audio is not kept; the words are saved with the call.' }) : null);
+  }
+  function refresh(c) {
+    var old = document.getElementById('cd-pillars');
+    if (old && CD.S.screen === 'live' && CD.cur() && CD.cur().id === c.id) old.replaceWith(build(c));
+  }
+  CD.pillarsCard = build;
+  window.addEventListener('beforeunload', function () { if (P.on) stop(); });
+})();

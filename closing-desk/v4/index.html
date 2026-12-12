@@ -3279,5 +3279,34 @@ window.bmPitch=function(){try{if(!win||win.closed){window.bmShow(2);var g=functi
   safe();setInterval(safe,500);
 })();
 
-</script></body>
+</script><script id="cd-v51-switch">
+/* V5.1 (Dec 12, 2026): a way back to the new desk from here. "Switch view" offers New desk, Simple view and Classic view.
+   The choice is remembered on this device; the main address opens the last one picked. */
+(function(){
+  function set(v){try{localStorage.setItem("bmcd.view",v);if(v!=="new")localStorage.setItem("cd-simple-view",v==="simple"?"on":"off")}catch(e){}if(v==="new")location.href="/?view=new";else location.reload()}
+  var st=document.createElement("style");
+  st.textContent=".cd51{position:fixed;left:14px;bottom:14px;z-index:9999;font:600 13px/1.3 Inter,-apple-system,'Segoe UI',sans-serif}"+
+  ".cd51>button{background:#18212c;color:#e8edf2;border:1px solid #31404f;border-radius:8px;padding:7px 12px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.4)}"+
+  ".cd51>button:hover{border-color:#8fbcea}.cd51 .m{position:absolute;left:0;bottom:calc(100% + 6px);width:280px;background:#131a23;border:1px solid #31404f;border-radius:10px;padding:6px;box-shadow:0 12px 30px rgba(0,0,0,.45)}"+
+  ".cd51 .m button{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:8px;padding:8px 10px;color:#e8edf2;cursor:pointer}.cd51 .m button:hover{background:#18212c}"+
+  ".cd51 .m b{display:block;font-size:14px}.cd51 .m span{display:block;font-size:12px;color:#93a1b0;font-weight:400}.cd51 .m .cur b{color:#8fbcea}";
+  document.head.appendChild(st);
+  function cur(){try{return localStorage.getItem("cd-simple-view")==="off"?"classic":"simple"}catch(e){return "simple"}}
+  var box=document.createElement("div");box.className="cd51";
+  var btn=document.createElement("button");btn.type="button";btn.textContent="Switch view \u25B4";box.appendChild(btn);
+  var menu=null;
+  btn.addEventListener("click",function(){if(menu){menu.remove();menu=null;return}menu=document.createElement("div");menu.className="m";
+    [["new","New desk","Closing Desk V5.1, with the live pillars"],["simple","Simple view","This desk, one section at a time"],["classic","Classic view","This desk, everything on one screen"]].forEach(function(o){
+      var b=document.createElement("button");b.type="button";if(o[0]===cur())b.className="cur";
+      var t=document.createElement("b");t.textContent=(o[0]===cur()?"\u2713 ":"")+o[1];var d=document.createElement("span");d.textContent=o[2];b.appendChild(t);b.appendChild(d);
+      b.addEventListener("click",function(){set(o[0])});menu.appendChild(b)});box.appendChild(menu)});
+  function mount(){if(document.body&&!box.parentNode)document.body.appendChild(box)}
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount);else mount();
+  setInterval(mount,3000);
+  try{if(localStorage.getItem("bmcd.view")!=="simple"&&localStorage.getItem("bmcd.view")!=="classic")localStorage.setItem("bmcd.view",cur())}catch(e){}
+  /* the desk's own Simple/Classic button keeps the remembered view in step */
+  document.addEventListener("click",function(e){var t=e.target&&e.target.closest&&e.target.closest("#cd-switch");if(t)setTimeout(function(){try{localStorage.setItem("bmcd.view",cur())}catch(x){}},50)},true);
+})();
+</script>
+</body>
 </html>

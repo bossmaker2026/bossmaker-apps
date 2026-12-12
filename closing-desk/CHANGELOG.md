@@ -1,0 +1,9 @@
+# Closing Desk changelog
+
+## 5.1.0 (Dec 12, 2026)
+- Live pillars: the 7 beliefs are now a checklist at the top of the live call. "Ask next" shows the next question (wording unchanged from the script). Pillars tick themselves while the desk listens, marked "auto"; tick or untick by hand any time, and an unticked auto pillar is never re-ticked.
+- Listening: "Listen to my mic" (Chrome speech recognition, your side only) works now. "Listen to the call" (share the Meet tab with its audio, both sides, transcribed on the desk server) appears once the Workers AI binding named AI is added to bm-closing-desk. Audio is never stored; the words are saved with the call.
+- Closer identity: the desk reads who is signed in through Cloudflare Access and fills the name. A name you type is saved to your sign-in, so it follows you to any computer. New calls carry your sign-in email. Home asks for your name first when it's missing, and a call can't start without one.
+- Results per closer: Me, Everyone (with a By closer table: calls, held, no-shows, enrolled, reserved, close rate), or one closer. Calls were already saved centrally (shared D1 store); results now use that.
+- Switch view: one button to pick New desk, Simple view or Classic view. The choice is remembered on this device. The old desk has the same button, including New desk. /?view=new always opens this desk.
+- Readability: links and link-buttons (like "Old desk") were showing in the browser's default blue/purple. They now use the desk's colours.

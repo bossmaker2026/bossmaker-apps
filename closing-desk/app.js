@@ -87,12 +87,25 @@
   }  CD.endCall = function (c) {
     if (c.timer.running) { c.timer.base = CD.elapsed(c); c.timer.running = false; c.timer.since = null; }
     try { window.bmEnd(); } catch (e) { }
+    try { if (CD.stopListening) CD.stopListening(); } catch (e) { }
     c.status = 'wrap'; CD.save(c); go('wrap', c.id);
   };
 
   // ---------- header ----------
+  // V5.1: one "Switch view" button. The choice is remembered on this device; /?view=new always opens this desk.
+  function setView(v) {
+    try { localStorage.setItem('bmcd.view', v); if (v !== 'new') localStorage.setItem('cd-simple-view', v === 'simple' ? 'on' : 'off'); } catch (e) { }
+    if (v !== 'new') location.href = '/v4/'; else { S.viewMenu = false; R(); }
+  }
+  function viewSwitch() {
+    var opts = [['new', 'New desk', 'This desk (V5.1): one step at a time with the live pillars'], ['simple', 'Simple view', 'The previous desk, one section at a time'], ['classic', 'Classic view', 'The previous desk, everything on one screen']];
+    return h('div', { class: 'vsw' }, h('button', { class: 'btn sm' + (S.viewMenu ? ' on' : ''), onclick: function () { S.viewMenu = !S.viewMenu; R(); } }, 'Switch view ▾'),
+      S.viewMenu ? h('div', { class: 'vmenu' }, opts.map(function (o) {
+        return h('button', { class: o[0] === 'new' ? 'cur' : '', onclick: function () { setView(o[0]); } }, h('b', { text: (o[0] === 'new' ? '✓ ' : '') + o[1] }), h('span', { text: o[2] }));
+      })) : null);
+  }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.1</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -101,9 +114,9 @@
     } else clearInterval(CD._tick);
     kids.push(h('span', { class: 'spacer' }));
     if (S.screen !== 'home') kids.push(h('button', { class: 'btn sm', onclick: function () { go('home', null); } }, 'Today'));
-    if (S.screen === 'home' || S.screen === 'results') kids.push(h('a', { class: 'btn sm', href: '/v4/', title: 'The previous Closing Desk (V4.9.2). Your saved calls there are untouched.' }, 'Old desk'));
+    if (S.screen === 'home' || S.screen === 'results') kids.push(viewSwitch());
     kids.push(h('button', { class: 'btn sm' + (S.screen === 'results' ? ' on' : ''), onclick: function () { go('results', null); loadScores(); } }, 'My results'));
-    kids.push(h('input', { style: 'width:150px;padding:5px 9px', placeholder: 'Closer name', title: BM.q.closer.why, value: S.closer, onchange: function (e) { CD.setCloser(e.target.value); var cc = CD.cur(); if (cc && !cc.enrolled) { cc.closer = S.closer; CD.save(cc); } } }));
+    kids.push(h('input', { class: 'who' + (S.closer ? '' : ' need'), style: 'width:160px;padding:5px 9px', placeholder: 'Your name', title: (S.me && S.me.email ? 'Signed in as ' + S.me.email + '. ' : '') + BM.q.closer.why, value: S.closer, onchange: function (e) { CD.setCloser(e.target.value); var cc = CD.cur(); if (cc && !cc.enrolled) { cc.closer = S.closer; if (S.me && S.me.email) cc.closerEmail = S.me.email; CD.save(cc); } R(); } }));
     kids.push(h('button', { class: 'btn sm' + (S.private ? ' on' : ''), title: 'Private: calls you start while this is on are not saved anywhere. They are gone when you close or reload the desk.', onclick: function () { CD.setPrivate(!S.private); R(); } }, S.private ? 'Private: on' : 'Private'));
     if (S.private) kids.push(h('span', { class: 'badge red', text: 'Not saving' })); else
     kids.push(h('span', { class: 'badge ' + (S.sync === 'shared' ? 'green' : 'amber'), title: S.sync === 'shared' ? 'Calls are saved to the shared store.' : 'Shared store not reachable. Calls are saved on this device only.', text: S.sync === 'shared' ? 'Saved · shared' : 'Saved · this device' }));
@@ -117,7 +130,11 @@
     var next = upcoming.find(function (a) { return !isToday || new Date(a.startTime).getTime() > now - 45 * 60000; }) || upcoming[0];
     var unfinished = calls().filter(function (c) { return c.status === 'wrap' || c.status === 'live'; });
     var overdue = q.filter(function (c) { return dueState(c)[0] === 'Overdue' || dueState(c)[0] === 'No date'; });
-    var k = [h('div', { class: 'row' }, h('h1', { text: 'My workspace' }), h('span', { class: 'spacer' }), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
+    var nameIn = h('input', { style: 'max-width:260px', placeholder: 'e.g. Errol', value: '' });
+    var who = S.closer ? null : h('div', { class: 'card need-card' }, h('h2', { text: 'Who is on the desk?' }),
+      h('div', { class: 'small muted', style: 'margin-top:4px', text: 'Your calls, closes and results are saved under this name' + (S.me && S.me.email ? ' and your sign-in (' + S.me.email + ')' : '') + ', so they follow you to any computer.' }),
+      h('div', { class: 'row', style: 'margin-top:10px' }, nameIn, h('button', { class: 'btn primary', onclick: function () { if (nameIn.value.trim().length < 2) { CD.toast('Type your name'); return; } CD.setCloser(nameIn.value); R(); } }, 'Save')));
+    var k = [who, h('div', { class: 'row' }, h('h1', { text: 'My workspace' }), h('span', { class: 'spacer' }), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
       h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'label', text: isToday ? 'Calls today' : 'Calls ' + CD.fmtDay(S.day + 'T12:00') }), h('b', { text: S.appts ? String(appts.length) : '…' })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Follow-ups open' }), h('b', { text: String(q.length) })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Action needed' }), h('b', { text: String(unfinished.length + overdue.length) })))];
@@ -180,7 +197,7 @@
       f('Came from', 'origin', 'e.g. Cold email, Meta ad'), f('Lead source', 'leadSource'), f('Webinar watched', 'webinarWatch', 'e.g. 78%')),
       h('label', { class: 'label', style: 'display:block;margin-top:10px', text: 'Setter hand-off (paste)' }), h('textarea', { value: c.handoff || '', placeholder: 'BOSS MAKER HAND-OFF — …', onchange: function (e) { c.handoff = e.target.value; CD.save(c); R(); } }))));
     k.push(h('div', { class: 'row', style: 'margin-top:16px' },
-      h('button', { class: 'btn primary big', onclick: function () { c.status = 'live'; c.timer.running = true; c.timer.since = Date.now(); c.closer = c.closer || S.closer; CD.save(c); go('live', c.id); } }, 'Start the call'),
+      h('button', { class: 'btn primary big', disabled: !S.closer && !c.closer, title: !S.closer && !c.closer ? 'Put your name in the top bar first' : '', onclick: function () { c.status = 'live'; c.timer.running = true; c.timer.since = Date.now(); c.closer = c.closer || S.closer; if (!c.closerEmail && S.me && S.me.email) c.closerEmail = S.me.email; CD.save(c); go('live', c.id); } }, 'Start the call'),
       c.apptId ? h('button', { class: 'btn danger', onclick: function () { c.outcome = 'No-show'; c.status = 'wrap'; CD.save(c); setStatus(c, 'noshow'); go('wrap', c.id); } }, 'They did not show') : null,
       armed('Cancel this call', 'Click again to cancel', 'danger', function () { CD.deleteCall(c); }),
       c.apptId ? h('button', { class: 'btn', title: 'Marks the appointment cancelled in HighLevel', onclick: function () { setStatus(c, 'cancelled'); c.status = 'done'; c.outcome = 'Cancelled'; c.closed = 'Cancelled'; CD.save(c); go('home', null); loadAppts(); } }, 'They cancelled the appointment') : null,
@@ -303,14 +320,29 @@
 
   // ---------- results ----------
   function loadScores() { CD.api('/api/store/closerscores').then(function (j) { S.scores = (j.docs || []).map(function (d) { return d.data; }); R(); }, function () { }); }
+  // V5.1: results per closer. Every call is in the shared store, so "Everyone" covers all closers on any computer.
+  function closerOf(c) { return String(c.closer || '').trim() || 'No name'; }
+  function stats(list) {
+    var held = list.filter(function (c) { return c.outcome !== 'No-show'; }), en = list.filter(function (c) { return c.outcome === 'Enrolled'; }).length, rs = list.filter(function (c) { return c.outcome === 'Reserved with deposit'; }).length;
+    return { booked: list.length, held: held.length, noShow: list.length - held.length, enrolled: en, reserved: rs, rate: held.length ? Math.round(100 * (en + rs) / held.length) : null };
+  }
   function results() {
-    var done = calls().filter(function (c) { return c.status === 'done' && c.outcome !== 'Cancelled' && c.outcome !== 'Rescheduled'; }), held = done.filter(function (c) { return c.outcome !== 'No-show'; });
+    var allDone = calls().filter(function (c) { return c.status === 'done' && c.outcome !== 'Cancelled' && c.outcome !== 'Rescheduled'; });
+    var names = []; allDone.forEach(function (c) { var n = closerOf(c); if (names.indexOf(n) < 0) names.push(n); });
+    var mine = function (c) { return CD.isMine(c); };
+    var done = S.who === 'all' ? allDone : S.who === 'me' ? allDone.filter(mine) : allDone.filter(function (c) { return closerOf(c) === S.who; }), held = done.filter(function (c) { return c.outcome !== 'No-show'; });
+    var who = h('div', { class: 'chips', style: 'margin:10px 0 0' }, [['me', 'Me' + (S.closer ? ' (' + S.closer + ')' : '')], ['all', 'Everyone']].concat(names.filter(function (n) { return n.toLowerCase() !== String(S.closer).toLowerCase(); }).map(function (n) { return [n, n]; })).map(function (o) {
+      return h('button', { class: 'chip' + (S.who === o[0] ? ' on' : ''), onclick: function () { S.who = o[0]; R(); } }, o[1]);
+    }));
+    var team = S.who === 'all' && names.length ? h('div', { class: 'card' }, h('h2', { text: 'By closer' }), h('table', { class: 'tbl' }, h('tr', null, ['Closer', 'Calls', 'Held', 'No-shows', 'Enrolled', 'Reserved', 'Close rate'].map(function (t) { return h('th', { text: t }); })),
+      names.map(function (n) { var st = stats(allDone.filter(function (c) { return closerOf(c) === n; })); return h('tr', null, [n, st.booked, st.held, st.noShow, st.enrolled, st.reserved, st.rate === null ? '—' : st.rate + '%'].map(function (v) { return h('td', { text: String(v) }); })); }))) : null;
     var enrolled = done.filter(function (c) { return c.outcome === 'Enrolled'; }), reserved = done.filter(function (c) { return c.outcome === 'Reserved with deposit'; });
     var local = done.filter(function (c) { return c.recording.score; }).map(function (c) { var s = c.recording.score; return { date: (c.updatedAt || '').slice(0, 10), prospect: c.prospect.name, total: s.total, note: s.note }; });
-    var scores = S.scores.concat(local.filter(function (l) { return !S.scores.some(function (s) { return s.prospect === l.prospect && s.date === l.date; }); })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var srv = S.who === 'all' ? S.scores : S.scores.filter(function (x) { return S.who === 'me' ? (S.me && x.by === S.me.email) || (x.closer && String(x.closer).toLowerCase() === String(S.closer).toLowerCase()) : x.closer === S.who; });
+    var scores = srv.concat(local.filter(function (l) { return !srv.some(function (s) { return s.prospect === l.prospect && s.date === l.date; }); })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     var avg = scores.length ? Math.round(scores.reduce(function (a, s) { return a + (s.total || 0); }, 0) / scores.length) : null;
     var old = CD.oldSessions().filter(function (e) { return !S.calls['v4_' + String(e.id).replace(/[^A-Za-z0-9._-]/g, '')]; });
-    return h('div', { class: 'wrap' }, h('h1', { text: 'My results' }),
+    return h('div', { class: 'wrap' }, h('h1', { text: S.who === 'me' ? 'My results' : S.who === 'all' ? 'Everyone\'s results' : S.who + '\'s results' }), who, team,
       old.length ? h('div', { class: 'card' }, h('b', { text: old.length + ' saved call' + (old.length === 1 ? '' : 's') + ' from the old desk on this device.' }), h('div', { class: 'small muted', text: 'Importing copies them here as history. Follow-ups from the last 30 days go into your queue. The old desk keeps its own copy.' }), h('button', { class: 'btn primary', style: 'margin-top:8px', onclick: function () { var n = CD.importOld(); CD.toast('Imported ' + n + ' call' + (n === 1 ? '' : 's')); R(); } }, 'Import them')) : null,
       h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Calls held' }), h('b', { text: String(held.length) })), h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Enrolled / reserved' }), h('b', { text: enrolled.length + ' / ' + reserved.length })), h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Average call score' }), h('b', { text: avg === null ? '—' : String(avg) }))),
       h('div', { class: 'card' }, h('h2', { text: 'Scored calls' }), scores.length ? h('div', { class: 'list', style: 'margin-top:6px' }, scores.slice(0, 30).map(function (s) { return h('div', { class: 'item' }, h('div', { class: 't', text: s.date || '' }), h('div', { class: 'n' }, h('b', { text: s.prospect || 'Unnamed' }), h('div', { class: 'small muted', text: s.note || '' })), h('b', { text: String(s.total) })); })) : h('p', { class: 'muted', text: 'No scored calls yet. A call is scored when you fill it from its recording.' })),
