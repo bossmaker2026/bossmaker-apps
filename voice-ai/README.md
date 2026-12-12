@@ -59,3 +59,7 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 
 ## Retell billing (Dec 12, 4:55 PM)
 - Auto-recharge on (Errol approved): refills to $35 when balance drops below $10 (Retell minimum floor is $10). First top-up on save brought balance from $3.43 to $35.43.
+
+## Calm clone (Dec 12, 5:02 PM)
+- New sample from Errol: 2:01, single speaker, median pitch 115 Hz (old clone output sat at 167 Hz), range 5.8 semitones, quiet room.
+- Uploaded as "Errol - calm" (Retell Voice Clone, ElevenLabs) and set on Sean. Kept V4 Turbo, speed 0.92, temperature 0.40, volume 0.54.
