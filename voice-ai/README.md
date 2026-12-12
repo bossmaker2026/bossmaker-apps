@@ -68,3 +68,4 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Errol: still a bit like acting, less than before; latency felt higher. Measured avg 0.63 s (faster than earlier rounds); slow turns were long objection answers.
 - Added real client stories from thebossmaker.com/success-stories (Dr. Dannie, Clarence, Jon; facts only, Errol says all clients cleared), example lines in Errol style, 2-sentence cap on objections, timing question moved after pitch, no AI mention during pushback unless asked.
 - Kept Tell 1 (83 ms model latency; Claude 5.5 Sonnet ~806 ms, too slow). Response wait stays 300 ms (Retell only offers 0 or 300 at this end).
+- 5:21 PM: added Boss Maker fact sheet from thebossmaker.com (home, how-it-works); "never restart the sentence after an interruption" rule; interruption sensitivity 0.9 -> 0.65 so quick "mm/yeah" no longer cuts him off.
