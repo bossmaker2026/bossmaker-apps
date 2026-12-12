@@ -1199,6 +1199,7 @@ async function voiceRoute(request, env, url) {
     if (!startIso || isNaN(Date.parse(startIso))) return json({ booked: false, reason: 'Missing start_iso. Call check_availability first and use a start_iso from it.' });
     const phone = String(args.phone || (call.direction === 'inbound' ? call.from_number : call.to_number) || '').trim();
     const name = String(args.name || '').trim();
+    if (!phone && !args.email) return json({ booked: false, reason: 'No phone number or email for this lead (browser test calls have no number). Lock the time and say Andre will text to confirm.' });
     const [firstName, ...rest] = name.split(/\s+/);
     const contactBody = { locationId: env.GHL_LOCATION_ID, phone: phone || undefined, email: args.email || undefined, firstName: firstName || undefined, lastName: rest.join(' ') || undefined, tags: ['booked-by-sean'], source: 'Sean (AI voice)' };
     const up = await ghl(env, '/contacts/upsert', '2021-07-28', { method: 'POST', body: JSON.stringify(contactBody) });
