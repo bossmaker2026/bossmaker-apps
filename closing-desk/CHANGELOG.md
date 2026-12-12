@@ -1,5 +1,9 @@
 # Closing Desk changelog
 
+## 5.2.0 (Dec 12, 2026)
+- Team tab on the right edge (shared with the Setter Desk): messages, voice notes, Google Meet video calls that ring the other person's desk, and Errol's daily agenda. Errol sets the team's standing Meet room once in the Team panel.
+- Activity log: desk opens, calls, rings, messages and agenda reads go to the shared database (events table) for Command Center.
+
 ## 5.1.0 (Dec 12, 2026)
 - Live pillars: the 7 beliefs are now a checklist at the top of the live call. "Ask next" shows the next question (wording unchanged from the script). Pillars tick themselves while the desk listens, marked "auto"; tick or untick by hand any time, and an unticked auto pillar is never re-ticked.
 - Listening: "Listen to my mic" (Chrome speech recognition, your side only) works now. "Listen to the call" (share the Meet tab with its audio, both sides, transcribed on the desk server) appears once the Workers AI binding named AI is added to bm-closing-desk. Audio is never stored; the words are saved with the call.

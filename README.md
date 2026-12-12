@@ -28,3 +28,8 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 - Repo created Dec 12, 2026. App folders are added as each app's latest source is supplied.
 - closing-desk: Closing Desk 5.1.0, live (deployed from GitHub Dec 12, 2026). See closing-desk/CHANGELOG.md.
 - setter-desk: v2.0.5, live (deployed from GitHub Dec 12, 2026).
+
+## Shared code
+- shared/team-inbox.js (Team tab: messages, voice notes, Meet calls, agenda, activity log) and shared/inbox-server.js (its /api/inbox and /api/events routes).
+- After editing either, run `python3 tools/sync-shared.py`. It copies them into setter-desk/ and closing-desk/, and both deploy on push.
+- Everything is stored in the shared D1 database bm-setter-store (tables inbox, team, events).
