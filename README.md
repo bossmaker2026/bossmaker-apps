@@ -26,5 +26,5 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 ## Status
 
 - Repo created Dec 12, 2026. App folders are added as each app's latest source is supplied.
-- closing-desk: Closing Desk V5, matches live bm-closing-desk byte for byte (checked Dec 12, 2026).
+- closing-desk: Closing Desk 5.1.0, live (deployed from GitHub Dec 12, 2026). See closing-desk/CHANGELOG.md.
 - setter-desk: v2.0.5, live (deployed from GitHub Dec 12, 2026).
