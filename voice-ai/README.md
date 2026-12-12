@@ -69,3 +69,9 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Added real client stories from thebossmaker.com/success-stories (Dr. Dannie, Clarence, Jon; facts only, Errol says all clients cleared), example lines in Errol style, 2-sentence cap on objections, timing question moved after pitch, no AI mention during pushback unless asked.
 - Kept Tell 1 (83 ms model latency; Claude 5.5 Sonnet ~806 ms, too slow). Response wait stays 300 ms (Retell only offers 0 or 300 at this end).
 - 5:21 PM: added Boss Maker fact sheet from thebossmaker.com (home, how-it-works); "never restart the sentence after an interruption" rule; interruption sensitivity 0.9 -> 0.65 so quick "mm/yeah" no longer cuts him off.
+
+## Dana round (Dec 12, 5:33 PM)
+- Booked. Errol: better but still over-inflected ("bad actor"), wants faster cadence.
+- Found the cause of the question lift: the prompt itself had ~40 scripted lines ending in a question mark, which overrode the rule. All replaced with periods.
+- Sean told Dana there are no starter packages or payment plans (made up). New rule: never state what payment options exist; Errol covers options. Also: don't agree to floated numbers; say booking time in their zone and Eastern; Andrae confirms.
+- Voice: ElevenLabs Flash V2.5 (less dramatic than V4 Turbo, faster, $0.04/min), speed 1.00, temperature 0.24.
