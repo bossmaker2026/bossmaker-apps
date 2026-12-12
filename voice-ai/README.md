@@ -1,6 +1,6 @@
 # Voice AI: speed-to-lead caller (Retell)
 
-Agent: "Ethan - Speed to Lead (test)" in the Boss Maker Retell workspace (agent_c5672de0ea141108af85572187). Not published, no phone number yet.
+Agent: "Sean - Speed to Lead (test)" in the Boss Maker Retell workspace (agent_c5672de0ea141108af85572187). Not published, no phone number yet.
 
 Settings (Dec 12, 2026), chosen for low delay and a natural sound:
 - Model: Tell 1 (top of Retell's leaderboard), fast fallback model steps in after 1.5 s, Colloquial rewrite on.
