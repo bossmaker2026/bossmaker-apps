@@ -102,3 +102,4 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Voice: speed 1.12, volume 0.38, temperature 0.62, Mathieu.
 - Dec 12 (after Ray test): the 1.12 speed / 0.38 volume change had not saved; Ray ran at 1.00 / 0.42. Now saved and re-checked: speed 1.04, emotion 0.68, volume 0.38, interruption sensitivity 0.45 -> 0.35 (harder to cut him off). check_availability takes after_hour / before_hour in the lead's time (Setter Desk v2.6.4). Prompt: honor their time window, never offer ruled-out times, hand evening-only leads to Andre; a bit more inflection.
 - Open: Consultation Call v2.0 has no evening slots, so parents with day jobs can't be booked by Sean. Errol to decide on 1-2 late slots a week.
+- Dec 12: trial of a soft "heh"/"ha" when the lead laughs first (max 2-3 per call). Flash V2.5 may read it as a word; drop it if it sounds off.
