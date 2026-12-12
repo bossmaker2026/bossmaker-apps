@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.1.1— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.2.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.2.0 (Dec 12, 2026): Search box over the lead queue: name, phone (any format) or email, across every lane. Press / to jump to it, Esc to clear.
   v2.1.0 (Dec 12, 2026): Team tab on the right edge: message Errol or the closer, send voice notes, start a Google Meet video call (their desk rings), and see Errol's agenda for the day at the top of the desk. Desk activity is logged for Command Center.
   v2.0.5 (Dec 12, 2026): The queue scrolls inside its own box again, so the page stays one screen tall and the filters stay put. A refresh still keeps your place, now inside the box.
   v2.0.4 (Dec 12, 2026): The two prep texts say 'so our team can prep' instead of 'so Errol can prep'.
@@ -3503,5 +3504,58 @@ window.bmSyncHL=bmSyncHL;
 })();
 </script>
 
+<style id="bmsearch-css">
+/* v2.2.0: search the lead queue */
+.bmsearch{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.bmsearch input{flex:1 1 260px;max-width:420px;font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+.bmsearch input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.bmsearch .n{font-size:12.5px;color:var(--muted)}
+#qrows.bmsearching .qrow:not(.bmhit){display:none!important}
+#qrows.bmsearching .qrow.bmhit{display:flex!important}
+</style>
+<script id="bmsearch-js">
+/* v2.2.0 (Dec 12, 2026): a search box over the lead queue. Matches name, phone (any format) and email, across every lane.
+   Press / to jump to it, Esc to clear. A layer over the queue: nothing about the queue itself changes. */
+(function(){
+  function norm(t){return String(t||"").toLowerCase()}
+  function digits(t){return String(t||"").replace(/\D+/g,"")}
+  var box=null,inp=null,cnt=null;
+  function apply(){
+    var rows=document.getElementById("qrows");if(!rows||!inp)return;
+    var q=inp.value.trim(),qn=norm(q),qd=digits(q),n=0;
+    rows.classList.toggle("bmsearching",!!q);
+    Array.prototype.forEach.call(rows.querySelectorAll(".qrow"),function(r){
+      if(!q){r.classList.remove("bmhit");return}
+      var t=r.textContent||"",hit=norm(t).indexOf(qn)>=0||(qd.length>=3&&digits(t).indexOf(qd)>=0);
+      r.classList.toggle("bmhit",hit);if(hit)n++;
+    });
+    cnt.textContent=q?(n?n+" found":"No one in the queue matches. They may be done or not loaded yet."):"";
+  }
+  function mount(){
+    var rows=document.getElementById("qrows");if(!rows)return;
+    if(box&&box.parentNode)return;
+    box=document.createElement("div");box.className="bmsearch";
+    inp=document.createElement("input");inp.type="search";inp.placeholder="Search the queue: name, phone or email  ( / )";inp.setAttribute("aria-label","Search the lead queue");
+    cnt=document.createElement("span");cnt.className="n";
+    box.appendChild(inp);box.appendChild(cnt);
+    var bar=rows.parentNode.querySelector(".bmlanes");
+    rows.parentNode.insertBefore(box,bar||rows);
+    inp.addEventListener("input",apply);
+    inp.addEventListener("keydown",function(e){if(e.key==="Escape"){inp.value="";apply()}});
+  }
+  document.addEventListener("keydown",function(e){
+    if(e.key!=="/"||e.ctrlKey||e.metaKey||e.altKey)return;var a=document.activeElement;
+    if(a&&(a.tagName==="INPUT"||a.tagName==="TEXTAREA"||a.isContentEditable))return;
+    if(inp){e.preventDefault();inp.focus();inp.select()}
+  });
+  function hook(){
+    if(typeof window.qRender!=="function"||window.qRender.__bms)return;
+    var f=window.qRender;window.qRender=function(){var r=f.apply(this,arguments);try{mount();apply()}catch(e){}return r};window.qRender.__bms=1;
+  }
+  function boot(){mount();hook();apply()}
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
+  setInterval(function(){hook();mount();if(inp&&inp.value)apply()},2000); /* other layers re-wrap qRender; keep the search on top */
+})();
+</script>
 <script src="team-inbox.js?v=2.1.1" data-desk="setter"></script>
 </body></html>

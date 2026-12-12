@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.3.0 (Dec 12, 2026)
+- Find a person: a search box on the home screen finds anyone by name, phone (any format, or the last 4 digits) or email across every saved call (all closers), the day's calendar and the Qualified, didn't book list, with Open buttons. Press / to jump to it, Esc to clear.
+
 ## 5.2.1 (Dec 12, 2026)
 - Team tab: saving the video room now shows "Saved" and the current room.
 

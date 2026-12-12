@@ -105,7 +105,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.2</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.3</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -123,6 +123,37 @@
     return h('header', { class: 'top' }, kids);
   }
 
+  // ---------- V5.3: find a person (every saved call, the day's calendar, and Qualified-didn't-book) ----------
+  function digits(t) { return String(t || '').replace(/\D+/g, ''); }
+  function hit(q, fields) {
+    var qn = q.toLowerCase(), qd = digits(q);
+    return fields.some(function (f) { f = String(f || ''); return f.toLowerCase().indexOf(qn) >= 0 || (qd.length >= 3 && digits(f).indexOf(qd) >= 0); });
+  }
+  function searchResults() {
+    var q = String(S.q || '').trim(); if (!q) return h('div', { id: 'cd-find' });
+    var found = calls().filter(function (c) { var p = c.prospect || {}; return hit(q, [p.name, p.phone, p.email, c.closer]); })
+      .sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); }).slice(0, 25);
+    var ap = (S.appts || []).filter(function (a) { return hit(q, [apptName(a), a.title]); });
+    var fu = ((CD.fu && CD.fu.items) || []).filter(function (i) { return hit(q, [i.name, i.phone, i.email]); }).slice(0, 15);
+    var rows = [];
+    ap.forEach(function (a) { var c = callForAppt(a); rows.push(h('div', { class: 'item' }, h('div', { class: 't', text: CD.fmtTime(a.startTime) }), h('div', { class: 'n' }, h('b', { text: apptName(a) }), h('div', { class: 'small muted', text: 'On the calendar ' + CD.fmtDay(a.startTime) })), h('button', { class: 'btn sm primary', onclick: function () { openCall(a); } }, c && c.status === 'done' ? 'View' : 'Open'))); });
+    found.forEach(function (c) { rows.push(h('div', { class: 'item' }, h('div', { class: 't', text: CD.fmtDay(c.updatedAt || c.createdAt) }), h('div', { class: 'n' }, h('b', { text: c.prospect.name || 'Unnamed' }), h('div', { class: 'small muted', text: [TYPES[c.type], c.status === 'done' ? (c.outcomeLabel || c.outcome) : c.status === 'live' ? 'Call in progress' : c.status === 'wrap' ? 'Wrap-up not done' : 'Prepared', c.closer ? 'Closer: ' + c.closer : ''].filter(Boolean).join(' · ') })), h('button', { class: 'btn sm', onclick: function () { go(c.status === 'done' ? 'wrap' : c.status, c.id); } }, 'Open'))); });
+    fu.forEach(function (i) { rows.push(h('div', { class: 'item' }, h('div', { class: 't', text: 'No call' }), h('div', { class: 'n' }, h('b', { text: i.name || 'Unnamed' }), h('div', { class: 'small muted' }, 'Qualified, didn\'t book', i.phone ? [' · ', h('a', { href: 'tel:' + i.phone, text: i.phone })] : null)),
+      h('a', { class: 'btn sm', target: '_blank', rel: 'noopener', href: 'https://app.gohighlevel.com/v2/location/WvkHlM6U3y7H35pOKYLg/contacts/detail/' + encodeURIComponent(i.contactId) }, 'Open in HighLevel'))); });
+    return h('div', { id: 'cd-find', class: 'card', style: 'margin-bottom:12px' }, h('div', { class: 'row' }, h('h2', { text: rows.length ? rows.length + ' match' + (rows.length === 1 ? '' : 'es') + ' for "' + q + '"' : 'No one matches "' + q + '"' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { S.q = ''; R(); } }, 'Clear')),
+      rows.length ? h('div', { class: 'list', style: 'margin-top:6px' }, rows) : h('p', { class: 'muted small', text: 'Searched every saved call, this day\'s calendar and the Qualified, didn\'t book list. Try part of the name or the last 4 digits of the phone.' }));
+  }
+  function searchBox() {
+    return h('input', { id: 'cd-q', type: 'search', style: 'width:260px', placeholder: 'Find a person: name, phone, email  ( / )', value: S.q || '',
+      oninput: function (e) { S.q = e.target.value; var old = document.getElementById('cd-find'); if (old) old.replaceWith(searchResults()); },
+      onkeydown: function (e) { if (e.key === 'Escape') { S.q = ''; e.target.value = ''; var old = document.getElementById('cd-find'); if (old) old.replaceWith(searchResults()); } } });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return; var a = document.activeElement;
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
+    if (S.screen !== 'home') return; var i = document.getElementById('cd-q'); if (i) { e.preventDefault(); i.focus(); i.select(); }
+  });
+
   // ---------- home ----------
   function home() {
     var q = queue(), appts = S.appts || [], now = Date.now(), isToday = S.day === CD.today();
@@ -134,10 +165,10 @@
     var who = S.closer ? null : h('div', { class: 'card need-card' }, h('h2', { text: 'Who is on the desk?' }),
       h('div', { class: 'small muted', style: 'margin-top:4px', text: 'Your calls, closes and results are saved under this name' + (S.me && S.me.email ? ' and your sign-in (' + S.me.email + ')' : '') + ', so they follow you to any computer.' }),
       h('div', { class: 'row', style: 'margin-top:10px' }, nameIn, h('button', { class: 'btn primary', onclick: function () { if (nameIn.value.trim().length < 2) { CD.toast('Type your name'); return; } CD.setCloser(nameIn.value); R(); } }, 'Save')));
-    var k = [who, h('div', { class: 'row' }, h('h1', { text: 'My workspace' }), h('span', { class: 'spacer' }), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
+    var k = [who, h('div', { class: 'row' }, h('h1', { text: 'My workspace' }), h('span', { class: 'spacer' }), searchBox(), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
       h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'label', text: isToday ? 'Calls today' : 'Calls ' + CD.fmtDay(S.day + 'T12:00') }), h('b', { text: S.appts ? String(appts.length) : '…' })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Follow-ups open' }), h('b', { text: String(q.length) })),
-        h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Action needed' }), h('b', { text: String(unfinished.length + overdue.length) })))];
+        h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Action needed' }), h('b', { text: String(unfinished.length + overdue.length) }))), searchResults()];
     if (S.apptErr) k.push(h('div', { class: 'banner red', text: 'Could not load the calendar: ' + S.apptErr }));
     if (unfinished.length) k.push(h('div', { class: 'card' }, h('h2', { text: 'Finish these' }), h('div', { class: 'list', style: 'margin-top:6px' }, unfinished.map(function (c) {
       return h('div', { class: 'item' }, h('div', { class: 'n' }, h('b', { text: c.prospect.name || 'Unnamed' }), h('div', { class: 'small muted', text: c.status === 'live' ? 'Call in progress' : 'Wrap-up not completed' })), h('button', { class: 'btn primary sm', onclick: function () { go(c.status, c.id); } }, c.status === 'live' ? 'Resume call' : 'Finish wrap-up'), armed('Reset', 'Click again', '', function () { CD.resetCall(c); }), armed('Cancel', 'Click again', 'danger', function () { CD.deleteCall(c); }));
