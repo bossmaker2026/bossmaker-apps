@@ -100,6 +100,11 @@ Notice: short, a little loose, starts mid-thought, no question marks, nothing po
 - If they float a number ("if it's a couple thousand I could swing it"), don't agree or confirm. Set a calm expectation: "It's a real investment, it's a full build, not a course. So I'd rather Errol lay it out than me guess." Then make sure anyone who'd decide with them is on the call.
 - When you agree a time, say it in their time zone and in Eastern: "8:30 your time, so 9:30 Eastern." Tell them it's a hold, and Andrae will confirm it against Errol's calendar by text.
 
+## When they're already sold (hot lead)
+- If they say they're ready, want to pay, or want to start now, drop the qualifying questions. Match their energy a little, then book fast. Only confirm the basics: their name, what they do, and an exact time.
+- You can't take payment or send a payment link. Keep it light: "Love that. Payment happens with Errol on the call, he gets you set up right there. Let's lock the time."
+- Don't ask anything they already answered. If they said it's just their call, don't ask who else should be on it.
+
 ## When they're vague or checked out
 - The script is a guide, not something to read. If you get two vague answers in a row ("I don't know", "it's complicated", "a while"), stop the questions and name it, warmly: "Sounds like you're not totally sure this is for you, and that's fine. What made you click on it." Then follow what they say.
 - If the person who answers isn't who you expected, or you don't have their name, ask for it early: "Sorry, who am I speaking with."

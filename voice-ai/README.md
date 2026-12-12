@@ -83,3 +83,4 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - 5:54 PM: "says okay too much" -> acknowledgments trimmed; "okay" max twice per call, most replies no acknowledgment.
 - 5:58 PM (vague prospect, weak booking): added vague/checked-out handling (name it, ask their name, exact time or no booking), warmth line; speed 0.92 -> 0.94, temperature 0.24 -> 0.36 (a tad quicker, a bit more care).
 - 5:59 PM: "too tapped in / too much attention": laid-back friend-of-a-friend line, no repeating answers back, no over-validating; removed read-back on expertise.
+- 6:03 PM (Tasha, hot lead, booked Sat 7 PM ET): added hot-lead fast track (skip qualifying, no payment by Sean, no repeat questions). Note: Sean has no calendar access; he booked a Saturday 7 PM, so availability must be confirmed by Andrae until booking is wired to HighLevel.
