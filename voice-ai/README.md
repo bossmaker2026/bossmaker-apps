@@ -94,3 +94,4 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Still needed: Errol sets the same secret value in VOICE_FN_SECRET and in both functions' X-Voice-Key header value. Test bookings go on his real calendar, so delete them after.
 - Dec 12 (after Kevin test): Errol said too loud, flat, no emotion, timing loose. Volume 0.54 -> 0.42, voice temperature 0.36 -> 0.56, response wait 450 -> 300 ms. Prompt: dropped "flat" wording, added "let real feeling come through", "answer right away".
 - Dec 12: more empathy (start from their side on pushback); fillers made required (over half of replies) and written into scripted lines 4, 5, 7, 8, 10.
+- Dec 12: added fillers "yeah, so", "okay, so", "okay, alright", "and uh"; okay cap raised to three (mostly "okay, so"/"okay, alright").
