@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.6.1 (Dec 12, 2026)
+- No pop-up cards: the Team tab pulses until you open it; unread people stay highlighted until read.
+
 ## 5.6.0 (Dec 12, 2026)
 - Team tab: Message, Note, Call (voice only) and Video on each person. New messages pop up on screen (Reply or dismiss), and the Team tab and unread people pulse until read. Silent while busy, on a live sales call or on a team call. Everything runs inside the page, so pop-up and tracker blockers do not stop it.
 

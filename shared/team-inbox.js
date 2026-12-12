@@ -121,7 +121,6 @@
     fresh.reverse().forEach(function (m) {
       var w = m.to_addr === 'team' ? 'team' : m.from_addr;
       if (T.open && T.sel === w && document.visibilityState === 'visible') return; // already looking at it
-      showPop(m, w);
       try { if (document.visibilityState === 'hidden' && window.Notification && Notification.permission === 'granted') new Notification(m.from_name + (m.kind === 'voice' ? ' sent a voice note' : ''), { body: m.kind === 'voice' ? 'Open the desk to play it.' : String(m.body || '').slice(0, 140) }); } catch (e) { }
     });
   }
@@ -294,7 +293,10 @@
 
   // ---------- panel ----------
   function draw(soft) {
-    var n = unreadAll(); tab.classList.toggle('pulse', n > 0); tab.innerHTML = ''; if (n) tab.appendChild(el('b', { text: String(n) })); tab.appendChild(document.createTextNode(T.data && T.data.me.busy ? 'TEAM · BUSY' : 'TEAM'));
+    if (T.open) { T.ackAt = new Date().toISOString(); try { localStorage.setItem('bmteam.ackAt', T.ackAt); } catch (e) { } }
+    var ack = T.ackAt || (function () { try { return localStorage.getItem('bmteam.ackAt') || ''; } catch (e) { return ''; } })();
+    var fresh = (T.data ? T.data.messages : []).some(function (m) { return !m.read_at && m.from_addr !== myEmail() && m.kind !== 'ring' && m.created_at > ack; });
+    var n = unreadAll(); tab.classList.toggle('pulse', fresh); tab.innerHTML = ''; if (n) tab.appendChild(el('b', { text: String(n) })); tab.appendChild(document.createTextNode(T.data && T.data.me.busy ? 'TEAM · BUSY' : 'TEAM'));
     if (!T.open) { if (panel) { panel.remove(); panel = null; } return; }
     var oldTa = panel && panel.querySelector('textarea'), keepTxt = oldTa ? oldTa.value : '', hadFocus = !!(oldTa && document.activeElement === oldTa), caret = oldTa ? oldTa.selectionStart : 0;
     var oldTh = panel && panel.querySelector('.bmt-thread'), atBottom = !oldTh || oldTh.scrollTop + oldTh.clientHeight >= oldTh.scrollHeight - 30, keepScroll = oldTh ? oldTh.scrollTop : 0;
