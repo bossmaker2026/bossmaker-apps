@@ -33,3 +33,8 @@ Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI u
 - Sean's number: +1 (347) 746-5906, Brooklyn, bought in Retell via Bandwidth, $2/month (Errol approved). Calls only, no SMS.
 - Outbound agent: Sean - Speed to Lead (test), "Latest Created". Inbound: not assigned yet.
 - Retell account is now Pay As You Go (Errol added the card; ID verified via Persona).
+
+## After first phone test (Dec 12, 3:45 PM)
+- Errol: sounded pre-recorded, odd replies, no ums. Transcript showed: he talked over "Hello" and restarted with "sorry", asked "Where are you calling from?" on an outbound call, used "Great".
+- Changes: User speaks first (AI speaks after silence on), voice model ElevenLabs V4 Turbo (was Flash V2; cost now ~$0.18/min), stronger filler rule with Errol's own fillers, "where are you based?", softer why-now dig, no restart on talk-over.
+- Inbound on (347) 746-5906 goes to Sean. Pending: weekday 9-6 ET callbacks to Andrae (need which number).
