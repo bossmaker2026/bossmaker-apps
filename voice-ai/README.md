@@ -38,3 +38,7 @@ Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI u
 - Errol: sounded pre-recorded, odd replies, no ums. Transcript showed: he talked over "Hello" and restarted with "sorry", asked "Where are you calling from?" on an outbound call, used "Great".
 - Changes: User speaks first (AI speaks after silence on), voice model ElevenLabs V4 Turbo (was Flash V2; cost now ~$0.18/min), stronger filler rule with Errol's own fillers, "where are you based?", softer why-now dig, no restart on talk-over.
 - Inbound on (347) 746-5906 goes to Sean. Pending: weekday 9-6 ET callbacks to Andrae (need which number).
+
+## Errol voice clone (Dec 12, 4:26 PM)
+- Errol uploaded his own clone ("Shawn") and set it on Sean.
+- Too fast and upbeat: speed 1.08 -> 0.92, voice temperature 1.00 -> 0.60 (calmer), prompt now asks for calm, unhurried, low-key delivery.
