@@ -92,3 +92,4 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Retell custom functions on Sean: check_availability (10 s timeout) and book_appointment (15 s), both talk-while-waiting, payload not args-only.
 - Prompt step 10 now pulls real open times, offers two, books on a clear yes with the full name, and falls back to "Andrae will text you a time" if booking fails.
 - Still needed: Errol sets the same secret value in VOICE_FN_SECRET and in both functions' X-Voice-Key header value. Test bookings go on his real calendar, so delete them after.
+- Dec 12 (after Kevin test): Errol said too loud, flat, no emotion, timing loose. Volume 0.54 -> 0.42, voice temperature 0.36 -> 0.56, response wait 450 -> 300 ms. Prompt: dropped "flat" wording, added "let real feeling come through", "answer right away".
