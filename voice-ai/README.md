@@ -80,3 +80,4 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - 5:52 PM (Greg round, booked, time zone right): added honest "how did you get my number" line, exact guarantee wording from the site (no money-back promise), and a 3-item prep list after booking.
 - OPEN ISSUE: the /apply consent line says "By submitting". Partial applicants never submitted, so calling them with an AI voice may not be covered. Needs a lawyer's view / consent capture at the phone field.
 - 5:53 PM: Errol likes Flash 2.5 much more; still a tad quick, not matching energy. Speed 0.94 -> 0.92 and voice speed now "dynamically adjust based on user input" (matches the caller's pace).
+- 5:54 PM: "says okay too much" -> acknowledgments trimmed; "okay" max twice per call, most replies no acknowledgment.
