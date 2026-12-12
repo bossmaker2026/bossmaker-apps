@@ -1170,13 +1170,27 @@ async function voiceRoute(request, env, url) {
     let all = [];
     for (const [k, v] of Object.entries(data || {})) { if (v && Array.isArray(v.slots)) all = all.concat(v.slots); }
     all.sort();
-    const want = String(args.preferred_day || '').toLowerCase();
+    let want = String(args.preferred_day || '').toLowerCase().trim();
+    const dayName = (ms) => new Date(ms).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long' }).toLowerCase();
+    if (want === 'today') want = dayName(start);
+    if (want === 'tomorrow') want = dayName(start + DAY);
     let pick = all;
+    let matched = true;
     if (want) {
       const f = all.filter(s => voiceSay(s, tz).toLowerCase().includes(want));
-      if (f.length) pick = f;
+      if (f.length) pick = f; else matched = false;
     }
-    const slots = pick.slice(0, 6).map(s => ({ start_iso: s, say: voiceSay(s, tz) }));
+    // Spread the options: at most 2 per day, so Sean can offer real choices.
+    const perDay = {};
+    const spread = [];
+    for (const s of pick) {
+      const d = new Date(s).toLocaleDateString('en-US', { timeZone: tz });
+      perDay[d] = (perDay[d] || 0) + 1;
+      if (want && matched ? perDay[d] <= 6 : perDay[d] <= 2) spread.push(s);
+      if (spread.length >= 6) break;
+    }
+    const slots = spread.map(s => ({ start_iso: s, say: voiceSay(s, tz) }));
+    if (want && !matched && slots.length) return json({ timezone: tz, slots, note: `Nothing open ${want}. Offer two of these instead. Only book a time from this list.` });
     return json({ timezone: tz, slots, note: slots.length ? 'Offer two of these. Only book a time from this list.' : 'No open times in the next few days. Tell them Andrae will text a time.' });
   }
 
