@@ -95,3 +95,5 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Dec 12 (after Kevin test): Errol said too loud, flat, no emotion, timing loose. Volume 0.54 -> 0.42, voice temperature 0.36 -> 0.56, response wait 450 -> 300 ms. Prompt: dropped "flat" wording, added "let real feeling come through", "answer right away".
 - Dec 12: more empathy (start from their side on pushback); fillers made required (over half of replies) and written into scripted lines 4, 5, 7, 8, 10.
 - Dec 12: added fillers "yeah, so", "okay, so", "okay, alright", "and uh"; okay cap raised to three (mostly "okay, so"/"okay, alright").
+- Dec 12 (after Linda test): family/"talk it over" now books a joint call instead of the not-yet close; never promise how payment works; always lock an exact time even if booking fails; comparison-shopper objection; more fillers, light stutters, "..." pauses.
+- Voice back to "Mathieu - Warm French Canadian Narrator" (Flash V2.5) as a trial, same settings: speed 1.00, temperature 0.62, volume 0.42, wait 300 ms. "Errol - calm" clone is still in the list to switch back.
