@@ -65,7 +65,7 @@ async function inboxRoute(request, env, url, parts, rawUser) {
   if (!env.DB) return inboxJson({ error: 'Team inbox needs the shared database (DB binding).' }, 503);
   await inboxSetup(env);
   const me = inboxWho(rawUser, env), now = new Date().toISOString();
-  if (parts[1] === 'events') {
+  if (parts[1] === 'events' || (parts[1] === 'inbox' && parts[2] === 'log')) { // /api/inbox/log: same thing, a path tracker blockers leave alone
     if (request.method !== 'POST') return inboxJson({ error: 'Method not allowed' }, 405);
     const b = await request.json().catch(() => ({}));
     const list = (Array.isArray(b.events) ? b.events : []).slice(0, 50);

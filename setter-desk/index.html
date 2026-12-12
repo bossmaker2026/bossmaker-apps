@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.4.1— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.5.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,8 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.5.0 (Dec 12, 2026): Team tab: four buttons per person (Message, Note, Call, Video), voice-only calls, new messages pop up on screen and pulse until read, silent while busy or on a call, nothing that pop-up or tracker blockers stop.
+  v2.4.2 (Dec 12, 2026): Voice note button right beside Video, on each person and at the top of each conversation.
   v2.4.1 (Dec 12, 2026): Jane and Joracel can sign in to the Team page (setter.thebossmaker.com/team.html) for messages, voice notes and video calls only.
   v2.4.0 (Dec 12, 2026): Busy status in the Team tab (Busy for 15 min, 30 min, 1 hour or until changed); while busy, calls do not ring and the caller is told to leave a voice note or message. Team page (/team.html) for VAs who do not use a desk: messages, voice notes and video calls only, no leads.
   v2.3.1 (Dec 12, 2026): The Team list shows everyone from the start, not only people who have opened the new desk.
@@ -3561,5 +3563,5 @@ window.bmSyncHL=bmSyncHL;
   setInterval(function(){hook();mount();if(inp&&inp.value)apply()},2000); /* other layers re-wrap qRender; keep the search on top */
 })();
 </script>
-<script src="team-inbox.js?v=2.4.0" data-desk="setter"></script>
+<script src="team-inbox.js?v=2.5.0" data-desk="setter"></script>
 </body></html>

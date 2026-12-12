@@ -1,5 +1,11 @@
 # Closing Desk changelog
 
+## 5.6.0 (Dec 12, 2026)
+- Team tab: Message, Note, Call (voice only) and Video on each person. New messages pop up on screen (Reply or dismiss), and the Team tab and unread people pulse until read. Silent while busy, on a live sales call or on a team call. Everything runs inside the page, so pop-up and tracker blockers do not stop it.
+
+## 5.5.1 (Dec 12, 2026)
+- Team tab: a Voice button right beside Video starts a voice note to that person in one click.
+
 ## 5.5.0 (Dec 12, 2026)
 - Busy status: set it in the Team tab, and during a live sales call you show as "On a sales call" automatically. While busy, calls do not ring you (the caller is told to leave a voice note or message) and new-message chimes are muted.
 - VAs (Jane, Joracel) can join the Team inbox through the Setter Desk Team page, without access to any desk.
