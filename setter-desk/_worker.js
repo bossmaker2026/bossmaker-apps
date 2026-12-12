@@ -81,6 +81,12 @@ export default {
       if (p0.startsWith('/api/')) { const seg = p0.split('/')[2]; if (seg !== 'inbox' && seg !== 'events') return json({ error: 'This sign-in is for the Team page only.' }, 403); }
       else if (p0 !== '/team.html' && p0 !== '/team' && !p0.startsWith('/team-inbox.js')) return Response.redirect(url.origin + '/team.html', 302);
     }
+    // v2.6.0: Sean (Retell voice agent) checks Errol's open times and books on the consultation calendar.
+    // /voice/* is reached by Retell, not a signed-in person: it needs a Cloudflare Access bypass for /voice
+    // and checks the shared key VOICE_FN_SECRET sent by Retell in the X-Voice-Key header.
+    if (url.pathname.startsWith('/voice/')) {
+      try { return await voiceRoute(request, env, url); } catch (e) { return json({ error: e.message || String(e) }, e.status || 500); }
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
     const allowed = (env.ALLOWED_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
@@ -1120,6 +1126,78 @@ function stripHtml(s) {
 }
 
 function enc(s) { return encodeURIComponent(s); }
+
+// ==== Voice agent (Sean) booking: v2.6.0 ====
+// Settings: VOICE_FN_SECRET (secret, same value as the X-Voice-Key header on Sean's Retell functions),
+// VOICE_CALENDAR_ID (default: Consultation Call v2.0). GHL_TOKEN needs View/Edit Calendar Events + Edit Contacts.
+const VOICE_CALENDAR_DEFAULT = 'R3zVS21uFquMEHFNPLtq';
+function voiceKeyOk(request, env) {
+  const want = String(env.VOICE_FN_SECRET || '');
+  const got = String(request.headers.get('X-Voice-Key') || '');
+  if (!want || want.length !== got.length) return false;
+  let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return d === 0;
+}
+const TZ_ALIASES = { eastern: 'America/New_York', et: 'America/New_York', est: 'America/New_York', edt: 'America/New_York', central: 'America/Chicago', ct: 'America/Chicago', cst: 'America/Chicago', cdt: 'America/Chicago', mountain: 'America/Denver', mt: 'America/Denver', mst: 'America/Denver', mdt: 'America/Denver', arizona: 'America/Phoenix', pacific: 'America/Los_Angeles', pt: 'America/Los_Angeles', pst: 'America/Los_Angeles', pdt: 'America/Los_Angeles', alaska: 'America/Anchorage', hawaii: 'Pacific/Honolulu' };
+function voiceTz(t) {
+  const s = String(t || '').trim();
+  if (!s) return 'America/New_York';
+  if (s.includes('/')) return s;
+  return TZ_ALIASES[s.toLowerCase().replace(/ time$/, '')] || 'America/New_York';
+}
+function voiceSay(iso, tz) {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric' });
+  const time = d.toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  const et = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  return tz === 'America/New_York' ? `${day} at ${time} Eastern` : `${day} at ${time} their time (${et} Eastern)`;
+}
+async function voiceRoute(request, env, url) {
+  if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (!voiceKeyOk(request, env)) return json({ error: 'Not allowed' }, 401);
+  if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
+  const body = await request.json().catch(() => ({}));
+  const args = body.args || body || {};
+  const call = body.call || {};
+  const cal = String(env.VOICE_CALENDAR_ID || VOICE_CALENDAR_DEFAULT).trim();
+  const tz = voiceTz(args.timezone);
+  const which = url.pathname.replace(/\/+$/, '').split('/')[2];
+
+  if (which === 'slots') {
+    const start = Date.now();
+    const end = start + 6 * DAY;
+    const data = await ghl(env, `/calendars/${enc(cal)}/free-slots?startDate=${start}&endDate=${end}&timezone=${enc(tz)}`, '2021-04-15');
+    let all = [];
+    for (const [k, v] of Object.entries(data || {})) { if (v && Array.isArray(v.slots)) all = all.concat(v.slots); }
+    all.sort();
+    const want = String(args.preferred_day || '').toLowerCase();
+    let pick = all;
+    if (want) {
+      const f = all.filter(s => voiceSay(s, tz).toLowerCase().includes(want));
+      if (f.length) pick = f;
+    }
+    const slots = pick.slice(0, 6).map(s => ({ start_iso: s, say: voiceSay(s, tz) }));
+    return json({ timezone: tz, slots, note: slots.length ? 'Offer two of these. Only book a time from this list.' : 'No open times in the next few days. Tell them Andrae will text a time.' });
+  }
+
+  if (which === 'book') {
+    const startIso = String(args.start_iso || '').trim();
+    if (!startIso || isNaN(Date.parse(startIso))) return json({ booked: false, reason: 'Missing start_iso. Call check_availability first and use a start_iso from it.' });
+    const phone = String(args.phone || (call.direction === 'inbound' ? call.from_number : call.to_number) || '').trim();
+    const name = String(args.name || '').trim();
+    const [firstName, ...rest] = name.split(/\s+/);
+    const contactBody = { locationId: env.GHL_LOCATION_ID, phone: phone || undefined, email: args.email || undefined, firstName: firstName || undefined, lastName: rest.join(' ') || undefined, tags: ['booked-by-sean'], source: 'Sean (AI voice)' };
+    const up = await ghl(env, '/contacts/upsert', '2021-07-28', { method: 'POST', body: JSON.stringify(contactBody) });
+    const contactId = (up.contact && up.contact.id) || up.id;
+    if (!contactId) return json({ booked: false, reason: 'Could not find or create the contact.' });
+    const appt = await ghl(env, '/calendars/events/appointments', '2021-04-15', {
+      method: 'POST',
+      body: JSON.stringify({ calendarId: cal, locationId: env.GHL_LOCATION_ID, contactId, startTime: startIso, title: `${name || 'Lead'} (booked by Sean)`, appointmentStatus: 'confirmed' }),
+    });
+    return json({ booked: true, appointment_id: appt.id || (appt.appointment && appt.appointment.id) || null, say: voiceSay(startIso, tz) });
+  }
+  return json({ error: 'Unknown voice action' }, 404);
+}
 
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
