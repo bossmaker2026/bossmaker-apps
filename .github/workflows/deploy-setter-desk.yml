@@ -1,0 +1,24 @@
+name: Deploy setter-desk
+
+# Publishes setter-desk/ to the Cloudflare Pages project bm-setter-desk whenever a change to that folder lands on main.
+# Domains and secrets stay in Cloudflare; nothing secret lives in this repo.
+on:
+  push:
+    branches: [main]
+    paths: ["setter-desk/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-setter-desk
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 63f10cdf4593a44f98be6448c3f0a2d2
+          command: pages deploy setter-desk --project-name=bm-setter-desk --branch=main --commit-dirty=true

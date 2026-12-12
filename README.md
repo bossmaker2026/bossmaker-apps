@@ -21,7 +21,7 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 - Every change bumps the app's version number (header, changelog, and the commit message), so builds can be told apart.
 - Secrets (HighLevel, Slack, Sendblue keys) never go in this repo. They stay in each Cloudflare project's settings.
 - Server code (`_worker.js`, `functions/`) is committed alongside the page it serves.
-- Deploys: today by hand (Cloudflare, project, Create deployment, upload the folder). Planned: automatic deploy from GitHub Actions to the same Cloudflare projects, so domains and secrets stay as they are.
+- Deploys: automatic. A change pushed to main in setter-desk/ or closing-desk/ publishes that folder to its Cloudflare Pages project (GitHub Actions, secret CLOUDFLARE_API_TOKEN). Run a deploy by hand from the Actions tab with "Run workflow".
 
 ## Status
 
