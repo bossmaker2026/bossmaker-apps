@@ -28,3 +28,8 @@ Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI u
 ## Consent and calling window (Dec 12, 2026)
 - Consent line is live on both /apply split-test pages (Survey and Survey B) in the global "Footer - New" section, small text above the copyright. Errol chose small at the bottom.
 - Calling window (Errol approved): Sean only calls 9 AM to 8 PM in the lead's local time. Leads who apply outside that window get the normal text right away and Sean's call at 9 AM their time. Build this into the HighLevel workflow that triggers the Retell call (wait step until the window opens, based on the contact's time zone).
+
+## Phone number (Dec 12, 2026)
+- Sean's number: +1 (347) 746-5906, Brooklyn, bought in Retell via Bandwidth, $2/month (Errol approved). Calls only, no SMS.
+- Outbound agent: Sean - Speed to Lead (test), "Latest Created". Inbound: not assigned yet.
+- Retell account is now Pay As You Go (Errol added the card; ID verified via Persona).
