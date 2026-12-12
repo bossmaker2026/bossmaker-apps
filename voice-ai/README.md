@@ -76,3 +76,4 @@ Speakers split by pitch and matched to the Retell transcript; one short sample, 
 - Sean told Dana there are no starter packages or payment plans (made up). New rule: never state what payment options exist; Errol covers options. Also: don't agree to floated numbers; say booking time in their zone and Eastern; Andrae confirms.
 - Voice: ElevenLabs Flash V2.5 (less dramatic than V4 Turbo, faster, $0.04/min), speed 1.00, temperature 0.24.
 - 5:45 PM: speed 1.00 -> 0.96 (Errol: a bit fast). Interruption sensitivity 0.65 -> 0.45 (still cut off mid-word, e.g. "No" then "No worries"). After-silence message was a canned "Hello, how can I help you today?" (said at 0:10 of the Priya test); now dynamic from the prompt, after 4.2 s of silence instead of 10 s.
+- 5:50 PM: speed 0.96 -> 0.94, response wait 300 -> 450 ms (Errol: a smidgen slower, pauses a bit quick).
