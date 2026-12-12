@@ -42,3 +42,4 @@ Prompt: retell-speed-to-lead-prompt.md (Errol's relaxed voice; says it's an AI u
 ## Errol voice clone (Dec 12, 4:26 PM)
 - Errol uploaded his own clone ("Shawn") and set it on Sean.
 - Too fast and upbeat: speed 1.08 -> 0.92, voice temperature 1.00 -> 0.60 (calmer), prompt now asks for calm, unhurried, low-key delivery.
+- 4:30 PM: upward intonation on questions. Fix: questions written with periods, not question marks (flat delivery); temperature 0.60 -> 0.40. Speed 0.92 and reply timing unchanged.
