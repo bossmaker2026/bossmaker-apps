@@ -1,5 +1,9 @@
 # Closing Desk changelog
 
+## 5.5.0 (Dec 12, 2026)
+- Busy status: set it in the Team tab, and during a live sales call you show as "On a sales call" automatically. While busy, calls do not ring you (the caller is told to leave a voice note or message) and new-message chimes are muted.
+- VAs (Jane, Joracel) can join the Team inbox through the Setter Desk Team page, without access to any desk.
+
 ## 5.4.1 (Dec 12, 2026)
 - The Team list shows everyone from the start, not only people who have opened a desk since the update.
 

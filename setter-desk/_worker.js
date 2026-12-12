@@ -72,11 +72,19 @@ function appliedAtOf(c, f) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // v2.4.0: TEAM_ONLY_EMAILS (comma list) can sign in for the Team page only (messages, voice notes, video calls):
+    // they never see the queue, leads or any HighLevel data. Their Cloudflare Access policy must include them too.
+    const user = (request.headers.get('Cf-Access-Authenticated-User-Email') || '').toLowerCase();
+    const teamOnly = (env.TEAM_ONLY_EMAILS || '').toLowerCase().split(',').map(s => s.split('=')[0].trim()).filter(Boolean).includes(user); // entries: email or email=Name
+    if (teamOnly) {
+      const p0 = url.pathname;
+      if (p0.startsWith('/api/')) { const seg = p0.split('/')[2]; if (seg !== 'inbox' && seg !== 'events') return json({ error: 'This sign-in is for the Team page only.' }, 403); }
+      else if (p0 !== '/team.html' && p0 !== '/team' && !p0.startsWith('/team-inbox.js')) return Response.redirect(url.origin + '/team.html', 302);
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
-    const user = (request.headers.get('Cf-Access-Authenticated-User-Email') || '').toLowerCase();
     const allowed = (env.ALLOWED_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
-    if (!user || (allowed.length && !allowed.includes(user))) {
+    if (!user || (!teamOnly && allowed.length && !allowed.includes(user))) {
       return json({ error: 'Not signed in. Open the desk through its login page.' }, 401);
     }
     const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
@@ -1192,6 +1200,7 @@ async function touches(request, env, parts, user) {
 //   POST /api/inbox/answer               { id, answer: joined|declined }
 //   GET  /api/inbox/audio/:id            the voice note (only for its sender or receiver)
 //   POST /api/inbox/room                 { url }        the team's standing Google Meet room (Errol; optional now)
+//   POST /api/inbox/status               { status: busy|available, minutes? }   busy: calls don't ring (409 to the caller)
 //   POST /api/inbox/rtc                  { to, offer }  start an in-app video call (WebRTC, browser to browser); rings `to`
 //   GET  /api/inbox/rtc/:id              { state, offer, answer }   both sides poll this while the call is set up / running
 //   POST /api/inbox/rtc/:id              { answer } | { state: 'ended'|'declined' }
@@ -1226,6 +1235,7 @@ async function inboxSetup(env) {
     env.DB.prepare('CREATE INDEX IF NOT EXISTS events_at ON events (at)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))'),
   ]);
+  for (const col of ['status TEXT', 'status_until TEXT', 'oncall INTEGER']) { try { await env.DB.prepare('ALTER TABLE team ADD COLUMN ' + col).run(); } catch (e) { /* already there */ } }
   inboxReady = true;
 }
 async function inboxName(env, email) {
@@ -1235,6 +1245,12 @@ async function inboxName(env, email) {
   if (t && t.name) return t.name;
   const local = email.split('@')[0].split(/[._+-]/)[0].replace(/[^a-z]/gi, '');
   return local ? local.charAt(0).toUpperCase() + local.slice(1).toLowerCase() : email;
+}
+// 'oncall' while the Closing Desk shows a live sales call (and the desk checked in within 70 s); 'busy' when set by hand.
+function inboxBusy(t, now) {
+  if (t.oncall && t.last_seen && t.last_seen >= new Date(Date.now() - 70 * 1000).toISOString()) return 'oncall';
+  if (t.status === 'busy' && (!t.status_until || t.status_until > now)) return 'busy';
+  return '';
 }
 function inboxJson(o, s) { return new Response(JSON.stringify(o), { status: s || 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } }); }
 async function inboxRoute(request, env, url, parts, rawUser) {
@@ -1253,16 +1269,21 @@ async function inboxRoute(request, env, url, parts, rawUser) {
   if (request.method === 'GET' && !sub) {
     const desk = String(url.searchParams.get('desk') || '').slice(0, 20);
     const myName = await inboxName(env, me);
-    await env.DB.prepare('INSERT INTO team (email, name, desk, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name, desk = excluded.desk, last_seen = excluded.last_seen').bind(me, myName, desk, now).run();
-    const seed = [...new Set(INBOX_SEED.concat(String(env.ALLOWED_EMAILS || '').split(',').map(x => inboxWho(x, env)).filter(x => x.endsWith(INBOX_DOMAIN))))];
+    const oncall = url.searchParams.get('oncall') === '1' ? 1 : 0; // the Closing Desk sends 1 while a sales call is live
+    await env.DB.prepare('INSERT INTO team (email, name, desk, last_seen, oncall) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name, desk = excluded.desk, last_seen = excluded.last_seen, oncall = excluded.oncall').bind(me, myName, desk, now, oncall).run();
+    const seed = [...new Set(INBOX_SEED.concat(String(env.ALLOWED_EMAILS || '').split(',').map(x => inboxWho(x, env)).filter(x => x.endsWith(INBOX_DOMAIN)).concat(String(env.TEAM_ONLY_EMAILS || '').split(',').map(x => inboxWho(x.split('=')[0].trim(), env)).filter(x => x.includes('@')))))];
+    // TEAM_ONLY_EMAILS entries may carry a name: va@example.com=Jane
+    String(env.TEAM_ONLY_EMAILS || '').split(',').forEach(x => { const [e, n] = x.split('='); if (e && n) INBOX_NAMES[inboxWho(e.trim(), env)] = n.trim(); });
     for (const e of seed) await env.DB.prepare('INSERT OR IGNORE INTO team (email, name, desk, last_seen) VALUES (?, ?, ?, ?)').bind(e, INBOX_NAMES[e] || await inboxName(env, e), '', '').run();
-    const { results: team } = await env.DB.prepare('SELECT email, name, desk, last_seen FROM team ORDER BY name').all();
+    const { results: team } = await env.DB.prepare('SELECT email, name, desk, last_seen, status, status_until, oncall FROM team ORDER BY name').all();
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const { results: msgs } = await env.DB.prepare("SELECT id, to_addr, from_addr, from_name, kind, body, meet, CASE WHEN audio IS NULL THEN 0 ELSE 1 END AS has_audio, created_at, read_at, answer FROM inbox WHERE (to_addr = ? OR from_addr = ? OR to_addr = 'team') AND created_at >= ? ORDER BY created_at DESC LIMIT 300").bind(me, me, since).all();
     const room = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind('teamconfig', 'meet').first();
     const ringCut = new Date(Date.now() - 90 * 1000).toISOString();
     const ring = (msgs || []).find(m => m.kind === 'ring' && m.to_addr === me && !m.answer && m.created_at >= ringCut) || null;
-    return inboxJson({ me: { email: me, name: myName }, team: (team || []).map(t => ({ ...t, online: t.last_seen >= new Date(Date.now() - 70 * 1000).toISOString() })), messages: msgs || [], room: room ? JSON.parse(room.data).url : '', ring, now });
+    const view = t => { const online = !!t.last_seen && t.last_seen >= new Date(Date.now() - 70 * 1000).toISOString(); return { email: t.email, name: t.name, desk: t.desk, last_seen: t.last_seen, online, busy: inboxBusy(t, now), busy_until: t.status === 'busy' ? (t.status_until || '') : '' }; };
+    const mine = (team || []).find(t => t.email === me);
+    return inboxJson({ me: { email: me, name: myName, busy: mine ? inboxBusy(mine, now) : '', busy_until: mine && mine.status === 'busy' ? (mine.status_until || '') : '' }, team: (team || []).map(view), messages: msgs || [], room: room ? JSON.parse(room.data).url : '', ring, now });
   }
   if (request.method === 'POST' && !sub) {
     const b = await request.json().catch(() => ({}));
@@ -1309,11 +1330,25 @@ async function inboxRoute(request, env, url, parts, rawUser) {
     await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)').bind(now, me, '', 'team.delete', sub, '{}').run();
     return inboxJson({ ok: true });
   }
+  if (request.method === 'POST' && sub === 'status') { // { status: 'busy'|'available', minutes? }  (no minutes = until changed)
+    const b = await request.json().catch(() => ({}));
+    const busy = b.status === 'busy', mins = Math.max(0, Math.min(24 * 60, parseInt(b.minutes, 10) || 0));
+    const until = busy && mins ? new Date(Date.now() + mins * 60000).toISOString() : '';
+    await env.DB.prepare('UPDATE team SET status = ?, status_until = ? WHERE email = ?').bind(busy ? 'busy' : '', until, me).run();
+    await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)').bind(now, me, '', busy ? 'team.busy' : 'team.available', '', JSON.stringify({ minutes: mins })).run();
+    return inboxJson({ ok: true, busy: busy ? 'busy' : '', busy_until: until });
+  }
   if (sub === 'rtc') {
     const cid = parts[3] || '';
     if (request.method === 'POST' && !cid) {
       const b = await request.json().catch(() => ({}));
-      const to = inboxWho(b.to), offer = String(b.offer || '');
+      const to = inboxWho(b.to, env), offer = String(b.offer || '');
+      const callee = await env.DB.prepare('SELECT * FROM team WHERE email = ?').bind(to).first();
+      const busyNow = callee ? inboxBusy(callee, now) : '';
+      if (busyNow) {
+        await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)').bind(now, me, String(b.desk || '').slice(0, 20), 'team.videocall.busy', to, '{}').run();
+        return inboxJson({ busy: busyNow, error: (callee.name || 'They') + (busyNow === 'oncall' ? ' is on a sales call right now.' : ' is busy right now.') + ' Leave a voice note or a message.' }, 409);
+      }
       if (!/^[^@\s]+@[^@\s]+$/.test(to) || offer.length < 50 || offer.length > 60000) return inboxJson({ error: 'Bad call request.' }, 400);
       const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       await env.DB.prepare('INSERT INTO rtc (id, from_addr, to_addr, offer, state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, me, to, offer, 'ringing', now, now).run();

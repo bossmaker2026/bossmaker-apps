@@ -5,9 +5,9 @@
 (function () {
   'use strict';
   if (window.BMTeam) return;
-  var me0 = document.currentScript, DESK = (me0 && me0.getAttribute('data-desk')) || 'desk';
+  var me0 = document.currentScript, DESK = (me0 && me0.getAttribute('data-desk')) || 'desk', FULL = !!(me0 && me0.getAttribute('data-full'));
   var ERROL = 'hello@thebossmaker.com';
-  var T = window.BMTeam = { open: false, data: null, sel: null, err: '', calling: null, rec: null };
+  var T = window.BMTeam = { open: FULL, data: null, sel: null, err: '', calling: null, rec: null };
   var LS_SEEN = 'bmteam.seenRing';
 
   // ---------- activity log ----------
@@ -39,6 +39,19 @@
   function when(iso) { var d = new Date(iso), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
   function nameOf(email) { if (email === 'team') return 'Whole team'; if (email === myEmail()) return 'Notes to self'; var p = T.data && T.data.team.find(function (t) { return t.email === email; }); return p ? p.name : email === ERROL ? 'Errol' : email.split('@')[0]; }
   function myEmail() { return T.data ? T.data.me.email : ''; }
+  function person(email) { return T.data && T.data.team.find(function (t) { return t.email === email; }); }
+  function busyText(p) { if (!p || !p.busy) return ''; return p.busy === 'oncall' ? 'On a sales call' : 'Busy' + (p.busy_until ? ' until ' + new Date(p.busy_until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''); }
+  function setBusy(mins) { // mins: 0 = available, -1 = busy until changed
+    post('/api/inbox/status', mins === 0 ? { status: 'available' } : { status: 'busy', minutes: mins > 0 ? mins : 0 }).then(function () { T.statusMenu = false; load(); }, function (e) { T.err = e.message; draw(); });
+  }
+  function statusControl() {
+    var me = T.data.me, b = me.busy;
+    var btn = el('button', { cls: 'bmt-b' + (b ? ' busy' : ' g'), title: 'Busy: calls do not ring you; people are told to leave a voice note or message', onclick: function () { T.statusMenu = !T.statusMenu; draw(); } }, b ? '● ' + busyText(me) : '● Available');
+    if (!T.statusMenu) return btn;
+    var opt = function (label, m) { return el('button', { cls: 'bmt-opt', onclick: function () { setBusy(m); } }, label); };
+    return el('span', { style: 'position:relative' }, btn, el('div', { cls: 'bmt-menu' }, opt('Available', 0), opt('Busy for 15 min', 15), opt('Busy for 30 min', 30), opt('Busy for 1 hour', 60), opt('Busy until I change it', -1),
+      el('div', { cls: 'bmt-note', style: 'padding:6px 8px', text: 'During a live call on the Closing Desk you show as "On a sales call" automatically.' })));
+  }
   function other(m) { return m.to_addr === 'team' ? 'team' : m.from_addr === myEmail() ? m.to_addr : m.from_addr; }
   function unreadFrom(w) { return (T.data ? T.data.messages : []).filter(function (m) { return !m.read_at && m.from_addr !== myEmail() && other(m) === w && m.kind !== 'ring'; }).length; }
   function unreadAll() { return (T.data ? T.data.messages : []).filter(function (m) { return !m.read_at && m.from_addr !== myEmail() && m.kind !== 'ring'; }).length; }
@@ -47,9 +60,13 @@
   var css = '.bmt-tab{position:fixed;right:0;top:42%;z-index:9990;writing-mode:vertical-rl;transform:rotate(180deg);background:#18212c;color:#e8edf2;border:1px solid #31404f;border-right:0;border-radius:0 8px 8px 0;padding:12px 7px;font:700 12px/1 Inter,-apple-system,"Segoe UI",sans-serif;letter-spacing:.08em;cursor:pointer;box-shadow:-4px 4px 14px rgba(0,0,0,.35)}' +
     '.bmt-tab:hover{border-color:#8fbcea}.bmt-tab b{display:inline-block;transform:rotate(180deg);background:#ef7a6d;color:#0c1016;border-radius:99px;padding:3px 6px;margin-bottom:6px;font-size:11px}' +
     '.bmt{position:fixed;right:0;top:0;bottom:0;width:min(420px,100vw);z-index:9995;background:#131a23;color:#e8edf2;border-left:1px solid #31404f;display:flex;flex-direction:column;font:14px/1.45 Inter,-apple-system,"Segoe UI",sans-serif;box-shadow:-20px 0 40px rgba(0,0,0,.45)}' +
+    '.bmt.full{left:50%;transform:translateX(-50%);width:min(760px,100vw);border-right:1px solid #31404f;box-shadow:none}.bmt.full .bmt-close{display:none}' +
     '.bmt *{box-sizing:border-box}.bmt button{font:inherit;cursor:pointer}.bmt-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #253140}.bmt-hd h3{margin:0;font-size:16px;flex:1}' +
     '.bmt-b{border:1px solid #31404f;background:#18212c;color:#e8edf2;border-radius:8px;padding:6px 11px;font-weight:600;font-size:13px}.bmt-b:hover{border-color:#8fbcea}.bmt-b.p{background:#8fbcea;color:#0c1016;border-color:#8fbcea}.bmt-b.g{border-color:#2f6b4a;color:#5fc48b}.bmt-b.r{border-color:#6b3530;color:#ef7a6d}' +
     '.bmt-list{overflow:auto;flex:1}.bmt-p{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #1f2a36;cursor:pointer}.bmt-p:hover{background:#18212c}.bmt-dot{width:9px;height:9px;border-radius:50%;background:#4a5868;flex:none}.bmt-dot.on{background:#5fc48b}' +
+    '.bmt-dot.busy{background:#e6b450}.bmt-b.busy{border-color:#6b5524;color:#e6b450}.bmt-b[disabled]{opacity:.5;cursor:not-allowed}' +
+    '.bmt-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:2;width:230px;background:#131a23;border:1px solid #31404f;border-radius:10px;padding:5px;box-shadow:0 12px 30px rgba(0,0,0,.5)}' +
+    '.bmt-opt{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:7px;padding:7px 9px;color:#e8edf2;font:inherit}.bmt-opt:hover{background:#18212c}' +
     '.bmt-p .n{flex:1;min-width:0}.bmt-p .s{font-size:12px;color:#93a1b0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bmt-badge{background:#ef7a6d;color:#0c1016;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:700}' +
     '.bmt-thread{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px}.bmt-m{max-width:85%;padding:8px 11px;border-radius:10px;background:#18212c;border:1px solid #253140;white-space:pre-wrap;word-wrap:break-word}' +
     '.bmt-m.mine{align-self:flex-end;background:#17283a;border-color:#3a5878}.bmt-m .t{font-size:11px;color:#6b7a8a;margin-top:3px}.bmt-m.agenda{max-width:100%;border-color:#6b5524;background:#1d1809}.bmt-m.call{background:transparent;border-style:dashed;color:#93a1b0;font-size:13px}' +
@@ -70,14 +87,15 @@
   var tab = el('div', { cls: 'bmt-tab', title: 'Team: messages, voice notes and calls', onclick: function () { T.open = !T.open; draw(); } });
   var panel = null, ringBox = null, agendaBar = null, timer = null, lastRingId = '';
   function load() {
-    return api('/api/inbox?desk=' + encodeURIComponent(DESK)).then(function (j) {
+    var live = 0; try { live = window.CD && window.CD.S && window.CD.S.screen === 'live' ? 1 : 0; } catch (e) { }
+    return api('/api/inbox?desk=' + encodeURIComponent(DESK) + '&oncall=' + live).then(function (j) {
       var before = T.data ? unreadAll() : 0; T.data = j; T.err = '';
-      if (T.data && unreadAll() > before && before >= 0 && T.loadedOnce) chime(2);
+      if (T.data && unreadAll() > before && before >= 0 && T.loadedOnce && !T.data.me.busy) chime(2);
       T.loadedOnce = true; ring(); agenda(); draw(true);
     }, function (e) { T.err = e.message; draw(true); });
   }
   function schedule() { clearTimeout(timer); timer = setTimeout(function () { load().then(schedule, schedule); }, document.visibilityState === 'hidden' ? 30000 : (T.calling || T.video ? 4000 : 12000)); }
-  function mount() { if (document.body && !tab.parentNode) document.body.appendChild(tab); }
+  function mount() { if (document.body && !tab.parentNode && !FULL) document.body.appendChild(tab); if (FULL) draw(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { mount(); load().then(schedule, schedule); }); else { mount(); load().then(schedule, schedule); }
 
   // ---------- sounds ----------
@@ -160,6 +178,7 @@
   }
   function call(to) {
     if (V) { T.err = 'You are already on a call.'; draw(); return; }
+    var pp = person(to); if (pp && pp.busy) { T.note = pp.name + (pp.busy === 'oncall' ? ' is on a sales call right now.' : ' is busy right now.') + ' Leave a voice note or a message.'; T.open = true; T.sel = to; draw(); return; }
     if (!window.RTCPeerConnection || !navigator.mediaDevices) { T.err = 'This browser cannot make video calls. Use Chrome.'; draw(); return; }
     var win = callWindow(nameOf(to));
     V = T.video = { role: 'caller', with: to, win: win };
@@ -173,7 +192,7 @@
         if (!V) return; V.id = j.id; T.calling = { id: j.ringId, to: to }; win.status.textContent = 'Ringing ' + nameOf(to) + '…'; watch(j.id);
         V.ringTimer = setTimeout(function () { if (V && V.id === j.id && !V.answered) { post('/api/inbox', { to: to, kind: 'missed', body: 'Missed video call from ' + (T.data ? T.data.me.name : '') + '.', desk: DESK }).catch(function () { }); hangup(true, nameOf(to) + " didn't pick up. Leave a voice note or a message."); } }, 60000);
       });
-    }).catch(function (e) { hangup(false); T.err = 'Could not start the call: ' + (e && e.name === 'NotAllowedError' ? 'camera and microphone are blocked for this site.' : (e && e.message || e)); draw(); });
+    }).catch(function (e) { if (e && /voice note or a message/.test(e.message)) { hangup(false, e.message); return; } hangup(false); T.err = 'Could not start the call: ' + (e && e.name === 'NotAllowedError' ? 'camera and microphone are blocked for this site.' : (e && e.message || e)); draw(); });
   }
   function answer(r) {
     var id = String(r.meet || '').slice(4);
@@ -228,27 +247,27 @@
 
   // ---------- panel ----------
   function draw(soft) {
-    var n = unreadAll(); tab.innerHTML = ''; if (n) tab.appendChild(el('b', { text: String(n) })); tab.appendChild(document.createTextNode('TEAM'));
+    var n = unreadAll(); tab.innerHTML = ''; if (n) tab.appendChild(el('b', { text: String(n) })); tab.appendChild(document.createTextNode(T.data && T.data.me.busy ? 'TEAM · BUSY' : 'TEAM'));
     if (!T.open) { if (panel) { panel.remove(); panel = null; } return; }
     var oldTa = panel && panel.querySelector('textarea'), keepTxt = oldTa ? oldTa.value : '', hadFocus = !!(oldTa && document.activeElement === oldTa), caret = oldTa ? oldTa.selectionStart : 0;
     var oldTh = panel && panel.querySelector('.bmt-thread'), atBottom = !oldTh || oldTh.scrollTop + oldTh.clientHeight >= oldTh.scrollHeight - 30, keepScroll = oldTh ? oldTh.scrollTop : 0;
     T._restore = { focus: hadFocus, caret: caret, atBottom: atBottom, scroll: keepScroll };
     if (panel) panel.remove();
-    panel = el('div', { cls: 'bmt' }); document.body.appendChild(panel);
-    if (!T.data) { panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), el('button', { cls: 'bmt-b', onclick: function () { T.open = false; draw(); } }, 'Close'))); panel.appendChild(el('div', { style: 'padding:14px', cls: T.err ? 'bmt-err' : 'bmt-note', text: T.err || 'Loading…' })); return; }
+    panel = el('div', { cls: 'bmt' + (FULL ? ' full' : '') }); document.body.appendChild(panel);
+    if (!T.data) { panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), el('button', { cls: 'bmt-b bmt-close', onclick: function () { T.open = false; draw(); } }, 'Close'))); panel.appendChild(el('div', { style: 'padding:14px', cls: T.err ? 'bmt-err' : 'bmt-note', text: T.err || 'Loading…' })); return; }
     if (T.sel) return thread(keepTxt);
     var people = T.data.team.filter(function (t) { return t.email !== myEmail(); });
     if (T.data.messages.some(function (m) { return m.from_addr === myEmail() && m.to_addr === myEmail(); })) people.push({ email: myEmail(), name: 'Notes to self', online: false });
     if (!people.some(function (p) { return p.email === ERROL; }) && myEmail() !== ERROL) people.unshift({ email: ERROL, name: 'Errol', online: false });
-    panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), el('button', { cls: 'bmt-b', onclick: function () { T.open = false; draw(); } }, 'Close')));
+    panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), statusControl(), el('button', { cls: 'bmt-b bmt-close', onclick: function () { T.open = false; draw(); } }, 'Close')));
     var list = el('div', { cls: 'bmt-list' });
     [{ email: 'team', name: 'Whole team', online: false, desk: '' }].concat(people).forEach(function (p) {
       var last = T.data.messages.find(function (m) { return other(m) === p.email; }), u = unreadFrom(p.email);
       list.appendChild(el('div', { cls: 'bmt-p', onclick: function () { T.sel = p.email; draw(); } },
-        el('span', { cls: 'bmt-dot' + (p.online ? ' on' : ''), title: p.online ? 'On a desk now' : (p.last_seen ? 'Last seen ' + when(p.last_seen) : '') }),
-        el('div', { cls: 'n' }, el('b', { text: p.name }), el('div', { cls: 's', text: last ? (last.kind === 'voice' ? '🎙 Voice note' : last.kind === 'ring' ? 'Video call' : last.body) : (p.desk ? 'Uses the ' + p.desk + ' desk' : (p.email !== 'team' ? "Hasn't opened the new desk yet" : '')) })),
+        el('span', { cls: 'bmt-dot' + (p.busy ? ' busy' : p.online ? ' on' : ''), title: p.busy ? busyText(p) : p.online ? 'On a desk now' : (p.last_seen ? 'Last seen ' + when(p.last_seen) : '') }),
+        el('div', { cls: 'n' }, el('b', { text: p.name }), p.busy ? el('div', { cls: 's', style: 'color:#e6b450', text: busyText(p) }) : null, el('div', { cls: 's', text: last ? (last.kind === 'voice' ? '🎙 Voice note' : last.kind === 'ring' ? 'Video call' : last.body) : (p.desk ? 'Uses the ' + p.desk + ' desk' : (p.email !== 'team' ? "Hasn't opened the new desk yet" : '')) })),
         u ? el('span', { cls: 'bmt-badge', text: String(u) }) : null,
-        p.email !== 'team' ? el('button', { cls: 'bmt-b g', title: 'Video call, right here in the desk', onclick: function (e) { e.stopPropagation(); call(p.email); } }, 'Video') : null));
+        p.email !== 'team' && p.email !== myEmail() ? el('button', { cls: 'bmt-b g', disabled: p.busy ? 'disabled' : null, title: p.busy ? busyText(p) + ': leave a voice note or a message' : 'Video call, right here in the desk', onclick: function (e) { e.stopPropagation(); call(p.email); } }, 'Video') : null));
     });
     panel.appendChild(list);
     if (window.Notification && Notification.permission === 'default') panel.appendChild(el('div', { cls: 'bmt-cmp' }, el('button', { cls: 'bmt-b', onclick: function () { Notification.requestPermission().then(function () { draw(); }); } }, 'Turn on call alerts for this computer')));
@@ -258,8 +277,8 @@
     var w = T.sel, msgs = T.data.messages.filter(function (m) { return other(m) === w; }).slice().reverse();
     if (unreadFrom(w)) { post('/api/inbox/read', { with: w }).then(function () { T.data.messages.forEach(function (m) { if (other(m) === w && m.from_addr !== myEmail()) m.read_at = m.read_at || new Date().toISOString(); }); draw(true); }, function () { }); }
     panel.appendChild(el('div', { cls: 'bmt-hd' }, el('button', { cls: 'bmt-b', onclick: function () { T.sel = null; T.note = ''; draw(); } }, '←'), el('h3', { text: nameOf(w) }),
-      w !== 'team' ? el('button', { cls: 'bmt-b g', onclick: function () { call(w); } }, V && V.with === w ? 'On call' : 'Video call') : null,
-      el('button', { cls: 'bmt-b', onclick: function () { T.open = false; draw(); } }, 'Close')));
+      w !== 'team' && w !== myEmail() ? el('button', { cls: 'bmt-b g', disabled: person(w) && person(w).busy ? 'disabled' : null, title: person(w) && person(w).busy ? busyText(person(w)) : '', onclick: function () { call(w); } }, V && V.with === w ? 'On call' : person(w) && person(w).busy ? busyText(person(w)) : 'Video call') : null,
+      el('button', { cls: 'bmt-b bmt-close', onclick: function () { T.open = false; draw(); } }, 'Close')));
     var th = el('div', { cls: 'bmt-thread' });
     if (!msgs.length) th.appendChild(el('div', { cls: 'bmt-note', text: 'No messages yet.' }));
     msgs.forEach(function (m) {
