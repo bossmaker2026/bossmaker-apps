@@ -1,0 +1,31 @@
+name: Deploy command-center
+
+# Publishes command-center/ to the Cloudflare Pages project bm-command-center whenever a change to that folder lands on main.
+# Domains and secrets stay in Cloudflare; nothing secret lives in this repo.
+on:
+  push:
+    branches: [main]
+    paths: ["command-center/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-command-center
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the Pages project the first time (fails harmlessly once it exists)
+        uses: cloudflare/wrangler-action@v3
+        continue-on-error: true
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 63f10cdf4593a44f98be6448c3f0a2d2
+          command: pages project create bm-command-center --production-branch=main
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 63f10cdf4593a44f98be6448c3f0a2d2
+          command: pages deploy command-center --project-name=bm-command-center --branch=main --commit-dirty=true
