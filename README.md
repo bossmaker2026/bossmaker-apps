@@ -26,4 +26,5 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 ## Status
 
 - Repo created Dec 12, 2026. App folders are added as each app's latest source is supplied.
+- closing-desk: as supplied Dec 12, 2026 (closing-desk-v5-followups.zip: root app plus /v4 and /v5 pages).
 - setter-desk: v2.0.5 in repo (queue scrolls in its own box); v2.0.4 is live until v2.0.5 is uploaded.

@@ -1,0 +1,675 @@
+// Boss Maker Closing Desk <-> HighLevel bridge (Cloudflare Pages, "advanced mode" _worker.js).
+//
+// Serves the Closing Desk (index.html) and a small /api/* that talks to HighLevel with a
+// Private Integration token kept in an encrypted Pages secret. The token never reaches the browser.
+//
+// Required settings (Pages > Settings > Variables and Secrets):
+//   GHL_TOKEN       (secret)  HighLevel Private Integration token, sub-account "The Boss Maker"
+//   GHL_LOCATION_ID           WvkHlM6U3y7H35pOKYLg
+//   CALENDAR_IDS              R3zVS21uFquMEHFNPLtq,v1Mitiui8YH5T4mnQ8kY   (Consultation Call v2.0, Consultation Call)
+//   ALLOWED_EMAILS            comma list of people allowed to use the API, e.g. owner@example.com
+//   TIME_ZONE                 America/New_York  (which "day" the call list uses)
+//   ANTHROPIC_API_KEY (secret) for "Fill from recording" (reads a Fathom transcript, fills blank desk fields, scores the call)
+//   DB              (binding, optional) D1 database, same one as the Setter Desk (bm-setter-store): closer scores land in it
+//
+// The whole project must sit behind Cloudflare Access (Zero Trust > Access > Applications).
+// Access adds the Cf-Access-Authenticated-User-Email header; requests without it are refused.
+
+const GHL = 'https://services.leadconnectorhq.com';
+const STATUSES = new Set(['showed', 'noshow', 'cancelled', 'confirmed']);
+const HANDOFF_MARK = 'BOSS MAKER HAND-OFF';
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+
+    const user = (request.headers.get('Cf-Access-Authenticated-User-Email') || '').toLowerCase();
+    const allowed = (env.ALLOWED_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+    if (!user || (allowed.length && !allowed.includes(user))) {
+      return json({ error: 'Not signed in. Open the desk through its Cloudflare Access login.' }, 401);
+    }
+    const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+    if (parts[1] === 'recording') {
+      try { return await recording(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
+    if (parts[1] === 'store') {
+      try { return await store(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
+    }
+    if (parts[1] === 'touches' || parts[1] === 'whoami') {
+      try { return await touches(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
+    }
+    if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
+
+    try {
+      if (request.method === 'GET' && parts[1] === 'followups' && parts.length === 2) {
+        return json(await followups(env));
+      }
+      if (request.method === 'GET' && parts[1] === 'appointments' && parts.length === 2) {
+        return json(await listAppointments(env, url.searchParams.get('date')));
+      }
+      if (request.method === 'GET' && parts[1] === 'contact' && parts[2]) {
+        return json(await getContact(env, parts[2]));
+      }
+      if (request.method === 'POST' && parts[1] === 'appointments' && parts[2] && parts[3] === 'status') {
+        const body = await request.json().catch(() => ({}));
+        const status = String(body.status || '').toLowerCase();
+        if (!STATUSES.has(status)) return json({ error: 'Status must be showed, noshow, cancelled or confirmed.' }, 400);
+        await ghl(env, `/calendars/events/appointments/${enc(parts[2])}`, '2021-04-15', {
+          method: 'PUT',
+          body: JSON.stringify({ appointmentStatus: status }),
+        });
+        return json({ ok: true, id: parts[2], status, by: user });
+      }
+      // Move an appointment to a new time (closer picked it with the prospect). Keeps the original length.
+      if (request.method === 'POST' && parts[1] === 'appointments' && parts[2] && parts[3] === 'reschedule') {
+        const body = await request.json().catch(() => ({}));
+        const start = new Date(String(body.startTime || ''));
+        if (isNaN(start.getTime())) return json({ error: 'New start time is missing or not a date.' }, 400);
+        if (start.getTime() < Date.now() - 5 * 60000) return json({ error: 'New start time is in the past.' }, 400);
+        let mins = 45;
+        try {
+          const cur = await ghl(env, `/calendars/events/appointments/${enc(parts[2])}`, '2021-04-15');
+          const ev = cur.appointment || cur.event || cur;
+          const d = (new Date(ev.endTime).getTime() - new Date(ev.startTime).getTime()) / 60000;
+          if (d >= 5 && d <= 480) mins = Math.round(d);
+        } catch (e) { /* keep 45 minutes */ }
+        const end = new Date(start.getTime() + mins * 60000);
+        await ghl(env, `/calendars/events/appointments/${enc(parts[2])}`, '2021-04-15', {
+          method: 'PUT',
+          body: JSON.stringify({ startTime: start.toISOString(), endTime: end.toISOString(), appointmentStatus: 'confirmed', ignoreFreeSlotValidation: true, ignoreDateRange: true }),
+        });
+        return json({ ok: true, id: parts[2], startTime: start.toISOString(), endTime: end.toISOString(), minutes: mins, by: user });
+      }
+      return json({ error: 'Not found' }, 404);
+    } catch (e) {
+      return json({ error: e.message || String(e) }, e.status || 502);
+    }
+  },
+};
+
+const EXTRA_CALENDAR_IDS = ['PqNoPcbrdT1Cbaaax8hV']; // Boss Maker - Strategy Session
+
+async function listAppointments(env, date) {
+  const tz = env.TIME_ZONE || 'America/New_York';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : todayIn(tz);
+  const start = zonedMidnight(day, tz);
+  const end = start + 24 * 60 * 60 * 1000 - 1;
+  // Dec 11, 2026: 'Boss Maker - Strategy Session' is always read too, so strategy sessions show without a settings change.
+  const ids = [...new Set((env.CALENDAR_IDS || '').split(',').concat(EXTRA_CALENDAR_IDS).map(s => s.trim()).filter(Boolean))];
+  const out = [];
+  const failed = [];
+  for (const calendarId of ids) {
+    const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, calendarId, startTime: String(start), endTime: String(end) });
+    let data;
+    try { data = await ghl(env, `/calendars/events?${q}`, '2021-04-15'); }
+    catch (e) { failed.push(calendarId); if (failed.length === ids.length) throw e; continue; }
+    for (const ev of data.events || []) {
+      out.push({
+        id: ev.id,
+        title: ev.title || '',
+        contactId: ev.contactId || '',
+        calendarId: ev.calendarId || calendarId,
+        startTime: ev.startTime,
+        status: ev.appointmentStatus || ev.status || '',
+      });
+    }
+  }
+  out.sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
+  return { date: day, timeZone: tz, appointments: out, calendarsFailed: failed };
+}
+
+async function getContact(env, contactId) {
+  const [c, defs, notes] = await Promise.all([
+    ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28'),
+    customFieldNames(env),
+    ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28').catch(() => ({ notes: [] })),
+  ]);
+  const contact = c.contact || c;
+  const fields = {};
+  for (const f of contact.customFields || contact.customField || []) {
+    const name = defs[f.id] || f.id;
+    const v = Array.isArray(f.value) ? f.value.join(', ') : f.value;
+    if (v !== undefined && v !== null && String(v).trim() !== '') fields[name] = String(v);
+  }
+  const handoffs = (notes.notes || [])
+    .map(n => ({ text: stripHtml(n.body || ''), date: n.dateAdded || '' }))
+    .filter(n => n.text.includes(HANDOFF_MARK))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  // v4.8.3: the Setter Desk now writes "Setter: ..." fields. When they exist they are the freshest hand-off,
+  // so build the hand-off text from them (same line format as the Setter Desk's note); else use the newest note.
+  const fromFields = handoffFromFields(contact, fields);
+  if (fromFields) handoffs.unshift({ text: fromFields, date: new Date().toISOString() });
+  const attr = contact.attributionSource || {};
+  return {
+    id: contact.id,
+    name: [contact.firstName, contact.lastName].filter(Boolean).join(' ') || contact.contactName || contact.name || '',
+    firstName: contact.firstName || '',
+    phone: contact.phone || '',
+    email: contact.email || '',
+    timezone: contact.timezone || '',
+    companyName: contact.companyName || '',
+    utmContent: attr.utmContent || attr.utm_content || fields['utm_content'] || fields['UTM Content'] || '',
+    campaign: attr.campaign || attr.utmCampaign || '',
+    origin: originOf(fields, attr),
+    fields,
+    handoff: handoffs[0] ? handoffs[0].text : '',
+    handoffDate: handoffs[0] ? handoffs[0].date : '',
+  };
+}
+
+// One plain line saying where the lead came from, read from the contact's Utm fields (same rule as the Setter Desk).
+// Cold email = utm_source "coldemail" or a campaign starting "cold-" (the training page's Apply button rewrites
+// the source to "webinar" but keeps the campaign).
+function originOf(fields, attr) {
+  const get = name => {
+    const want = name.toLowerCase();
+    for (const k of Object.keys(fields)) if (k.trim().toLowerCase().replace(/[\s_]+/g, '_') === want) return String(fields[k]).trim();
+    return '';
+  };
+  const srcRaw = get('utm_source') || String(attr.utmSource || '').trim();
+  const src = srcRaw.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const camp = get('utm_campaign') || String(attr.utmCampaign || attr.campaign || '').trim();
+  const content = get('utm_content') || String(attr.utmContent || '').trim();
+  const lc = camp.toLowerCase();
+  if (src === 'coldemail' || lc.indexOf('cold-') === 0) {
+    return 'Cold email' + (camp ? ' (' + camp + ')' : '') + (src === 'webinar' ? ', watched the training first' : ', straight to the application');
+  }
+  if (content.toLowerCase().indexOf('partner-') === 0) return 'Partner link (' + content + ')';
+  if (src === 'fbad') return 'Meta ad' + (content ? ' (' + content + ')' : '');
+  if (src === 'webinar') return 'Expendable training' + (camp && lc !== 'expendable' ? ' (campaign ' + camp + ')' : '');
+  if (srcRaw) return srcRaw + (camp ? ' (' + camp + ')' : '');
+  return '';
+}
+
+function handoffFromFields(contact, f) {
+  const s = k => String(f['Setter: ' + k] || '').trim();
+  const keys = Object.keys(f).filter(k => k.indexOf('Setter: ') === 0 && String(f[k]).trim() !== '' && k !== 'Setter: Price Asked');
+  if (!keys.length) return '';
+  const name = [contact.firstName, contact.lastName].filter(Boolean).join(' ') || contact.contactName || '';
+  const app = k => String(f[k] || '').trim();
+  const lines = [HANDOFF_MARK + ' — ' + (name || '(no name)') + (contact.phone ? ' · ' + contact.phone : '')];
+  const add = (label, v, fallback) => { if (v) lines.push(label + ': ' + v); else if (fallback !== undefined) lines.push(label + ': ' + fallback); };
+  add('Lead source', s('Lead Source'));
+  add('What changed', s('What Changed'));
+  add('Desired business', s('Desired Business'), 'Not captured');
+  add('Professional situation', s('Professional Situation') || app('App: Background'));
+  add('Goals', s('Goals'), 'Not captured');
+  add('Why now', s('Why Now'), 'Not captured');
+  add('Primary obstacle', s('Primary Obstacle'));
+  add('Timeline', s('Timeline') || app('App: Start Timing'), 'Not captured');
+  add('Time available', s('Time Available'), 'Not captured');
+  add('Commitment answer', app('App: Investment Readiness'), 'Not captured');
+  const dm = s('Decision Makers') || app('App: Decision Makers');
+  lines.push('Decision-makers: ' + (dm || 'Not captured') + (s('DM Can Join') ? ' (' + s('DM Can Join') + ')' : ''));
+  add('Decision-maker support', s('DM Support'));
+  add('Restrictions', s('Restrictions'), 'None noted');
+  add('Main objection', s('Main Objection'), 'None noted');
+  add('Next action', s('Next Action'), 'Not captured');
+  add('Triage', s('Triage'));
+  if (s('Call Notes')) lines.push('Setter notes: ' + s('Call Notes').split(/\s*\n+\s*/).join(' | '));
+  add('Booking', s('Booking State'));
+  lines.push('Human confirmation: ' + (s('Confirmation') || 'Not captured') + (s('Confirmed Appointment') ? ' — appointment ' + s('Confirmed Appointment') : ''));
+  const asked = Number(f['Setter: Price Asked'] || 0);
+  lines.push(asked >= 2 ? 'Price asked ' + asked + 'x — escalated to Errol; setter introduced no number.'
+    : asked === 1 ? 'Price asked once — used the script; setter introduced no number.' : 'Never asked about price.');
+  return lines.join('\n');
+}
+
+let fieldCache = null;
+async function customFieldNames(env) {
+  if (fieldCache && Date.now() - fieldCache.at < 10 * 60 * 1000) return fieldCache.map;
+  const data = await ghl(env, `/locations/${enc(env.GHL_LOCATION_ID)}/customFields`, '2021-07-28');
+  const map = {};
+  for (const f of data.customFields || []) map[f.id] = f.name;
+  fieldCache = { at: Date.now(), map };
+  return map;
+}
+
+async function ghl(env, path, version, init = {}) {
+  const res = await fetch(GHL + path, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${env.GHL_TOKEN}`,
+      Version: version,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+  if (!res.ok) {
+    const where = path.split('?')[0].replace(/\/[A-Za-z0-9]{15,}/g, '/:id');
+    const err = new Error(`HighLevel ${res.status} on ${(init.method || 'GET')} ${where}: ${data.message || data.error || text.slice(0, 200)}`);
+    err.status = res.status === 401 || res.status === 403 ? 502 : res.status;
+    throw err;
+  }
+  return data;
+}
+
+// ---------- Fill from recording (V4.9.1) ----------
+// POST /api/recording  body: { url?: Fathom share link, transcript?: pasted text,
+//                              fields: [{key,label,kind:'text'|'select'|'choice'|'date'|'datetime',options?:[]}],
+//                              known?: {label: value}, closer?: name, scoreOnly?: bool }
+//   -> { fields: {key: value}, score: {...}, source: {kind,title,date,chars} }
+// The transcript comes from the Fathom share page (its "copy transcript" JSON, no sign-in needed) or from pasted text.
+// Claude fills only the fields the desk sent (the blank ones) and scores the closer against the rubric below.
+const CLAUDE_MODEL = 'claude-sonnet-5-5';
+const RUBRIC = [
+  ['frame', 'Frame', 10, 'Set the agenda, time and purpose; took control of the call politely.'],
+  ['whynow', 'Why now', 15, 'Found the trigger: what changed and why the prospect is looking now.'],
+  ['outcome', 'Outcome', 15, 'Got a specific desired outcome: revenue number, lifestyle, timeline.'],
+  ['gap', 'Current gap', 15, 'Explored what they tried, why it failed, what is missing; the cost of waiting.'],
+  ['money', 'Money and decision', 15, 'Checked funding and who decides before presenting; no price dropped early.'],
+  ['close', 'Recommend and close', 20, 'Clear recommendation tied to their words; asked for the decision once objections were cleared, or booked a dated follow-up to finish clearing them; handled silence.'],
+  ['obj', 'Objections', 10, 'Found the real objection behind the stated one; isolated and answered it without arguing.'],
+];
+
+async function recording(request, env, user) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project (Settings > Variables and Secrets).' }, 500);
+  const body = await request.json().catch(() => ({}));
+  const fields = Array.isArray(body.fields) ? body.fields.filter(f => f && f.key && f.label).slice(0, 80) : [];
+  let source;
+  if (body.url) source = await fathomTranscript(String(body.url));
+  else if (body.transcript && String(body.transcript).trim().length > 200) source = { kind: 'pasted', title: '', date: '', text: String(body.transcript) };
+  else return json({ error: 'Send a Fathom share link or paste the transcript.' }, 400);
+  const text = source.text.slice(0, 180000);
+  const known = body.known && typeof body.known === 'object' ? body.known : {};
+
+  const props = {};
+  const lines = [];
+  for (const f of fields) {
+    const k = String(f.key).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60);
+    if (f.kind === 'select' || f.kind === 'choice') {
+      const opts = (f.options || []).map(String).filter(Boolean).slice(0, 30);
+      props[k] = { type: 'string', enum: opts.concat(['']), description: f.label + '. Pick the one option that fits, or "" if the call does not say.' };
+      lines.push(`- ${k}: ${f.label} (one of: ${opts.join(' | ')})`);
+    } else if (f.kind === 'date') {
+      props[k] = { type: 'string', description: f.label + '. YYYY-MM-DD, or "" if not stated.' };
+      lines.push(`- ${k}: ${f.label} (date YYYY-MM-DD)`);
+    } else if (f.kind === 'datetime') {
+      props[k] = { type: 'string', description: f.label + '. YYYY-MM-DDTHH:MM in the prospect\'s local time, or "" if not stated.' };
+      lines.push(`- ${k}: ${f.label} (YYYY-MM-DDTHH:MM)`);
+    } else if (f.kind === 'number') {
+      props[k] = { type: 'string', description: f.label + '. Plain figure like "10000" (monthly, USD) or "" if not stated.' };
+      lines.push(`- ${k}: ${f.label} (figure)`);
+    } else {
+      props[k] = { type: 'string', description: f.label + '. One or two short sentences in the prospect\'s own words where possible; "" if the call does not cover it.' };
+      lines.push(`- ${k}: ${f.label}`);
+    }
+  }
+  const scoreProps = {};
+  for (const r of RUBRIC) scoreProps[r[0]] = { type: 'integer', minimum: 0, maximum: r[2], description: `${r[1]} (0-${r[2]}): ${r[3]}` };
+  const tool = {
+    name: 'fill_desk',
+    description: 'Fill the blank Closing Desk fields from the call transcript and score the closer.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        fields: { type: 'object', properties: props, additionalProperties: false },
+        score: {
+          type: 'object',
+          properties: {
+            scores: { type: 'object', properties: scoreProps, required: RUBRIC.map(r => r[0]), additionalProperties: false },
+            outcome: { type: 'string', description: 'How the call ended, in under 8 words (e.g. "Enrolled DFY", "Follow-up Nov 12", "Not a fit").' },
+            prospect: { type: 'string', description: 'Prospect first and last name as said on the call.' },
+            note: { type: 'string', description: 'Two sentences for the closer: the single biggest thing to fix next call, with a quote or moment from this call.' },
+            weak: { type: 'array', items: { type: 'string' }, description: 'Up to three specific moments where points were lost (timestamp if known, what happened, what to do instead).' },
+            red_line: { type: 'string', description: 'A red line if crossed (promised an outcome, pressured a non-fit, misquoted price/terms); else "".' },
+          },
+          required: ['scores', 'outcome', 'prospect', 'note', 'weak', 'red_line'],
+        },
+      },
+      required: ['fields', 'score'],
+    },
+  };
+  const knownLines = Object.keys(known).filter(k => String(known[k]).trim()).map(k => `- ${k}: ${String(known[k]).trim().slice(0, 300)}`);
+  const system = `You read a transcript of a Boss Maker sales consultation call and fill the closer's desk.
+The Boss Maker helps experienced professionals turn their expertise into a premium online service business. The closer (usually Errol, the founder, or a closer he trained) runs a 45-minute call: frame, why now, desired outcome, current gap, money and decision-maker, recommendation (DFY done-for-you program; DWY done-with-you), close, objections.
+Rules for fields: use only what the transcript says. Quote or closely paraphrase the prospect for their-words fields. Never invent numbers, dates or names. Leave a field "" when the call does not cover it. Keep each text field to one or two short sentences. Money fields: plain figures. For option fields pick exactly one of the given options or "".
+Rules for the score: score the CLOSER, not the prospect. Be strict and specific; a typical decent call lands 60-75. Points come off for skipped steps, leading questions, talking over the prospect, pitching before the gap and money were established, no clear ask. Red lines: promising a result or income, pushing someone who is clearly not a fit, misquoting the offer. Mention timestamps from the transcript where you can.
+How Boss Maker closers are coached on price: hold the price until every objection and barrier is worked out, then disclose it. Not stating the price on a call, or booking a follow-up before the price, is the method, not a mistake (it also lifts show rates on follow-ups). Do not take points off for it, and do not count it as "no clear ask". Judge instead whether the closer surfaced and cleared the real objections before the price, and whether a follow-up was booked for a specific day and time. If the prospect asks the price early, answering it once plainly is correct.
+Always answer by calling the fill_desk tool once, with no other text.`;
+  const userMsg = `Fields to fill (key: meaning). Fill only these; they are the ones still blank on the desk:\n${lines.join('\n') || '(none; score only)'}\n\n` +
+    (knownLines.length ? `Already known from the application and earlier notes (do not repeat these in other fields unless the call adds to them):\n${knownLines.join('\n')}\n\n` : '') +
+    (body.closer ? `Closer on this call: ${body.closer}.\n\n` : '') +
+    `TRANSCRIPT${source.title ? ' — ' + source.title : ''}${source.date ? ' (' + source.date + ')' : ''}:\n${text}`;
+
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: env.CLAUDE_MODEL || CLAUDE_MODEL,
+      max_tokens: 8000,
+      system,
+      tools: [tool],
+      tool_choice: { type: 'auto' },
+      messages: [{ role: 'user', content: userMsg }],
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = (data.error && data.error.message) || res.statusText;
+    const err = new Error(`Claude ${res.status}: ${msg}`); err.status = res.status === 401 ? 500 : 502; throw err;
+  }
+  let use = (data.content || []).find(c => c.type === 'tool_use');
+  if (!use || !use.input) {
+    // some models answer in text instead of calling the tool: take the JSON object out of the text
+    const t = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
+    const m = t.match(/\{[\s\S]*\}/);
+    if (m) { try { use = { input: JSON.parse(m[0]) }; } catch { use = null; } }
+    if (!use || !use.input) throw new Error('Claude returned no fields.');
+  }
+  const out = {};
+  for (const f of fields) {
+    const k = String(f.key).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60);
+    const v = use.input.fields && use.input.fields[k];
+    if (v !== undefined && v !== null && String(v).trim() !== '') out[f.key] = String(v).trim();
+  }
+  const sc = use.input.score || (use.input.scores ? use.input : {});
+  if (!sc.scores && use.input.scores) sc.scores = use.input.scores;
+  const scores = {};
+  let total = 0;
+  for (const r of RUBRIC) { const n = Math.max(0, Math.min(r[2], Math.round(Number((sc.scores || {})[r[0]] || 0)))); scores[r[0]] = n; total += n; }
+  const score = {
+    date: (source.date || new Date().toISOString()).slice(0, 10),
+    prospect: String(sc.prospect || known['Name'] || '').slice(0, 80),
+    closer: String(body.closer || user || '').slice(0, 80),
+    total, scores,
+    outcome: String(sc.outcome || '').slice(0, 60),
+    note: String(sc.note || '').slice(0, 600),
+    weak: Array.isArray(sc.weak) ? sc.weak.map(String).slice(0, 3) : [],
+    redLine: String(sc.red_line || '').slice(0, 200),
+    source: source.kind === 'fathom' ? String(body.url) : 'pasted transcript',
+    by: user,
+    model: data.model || CLAUDE_MODEL,
+  };
+  let stored = false;
+  if (env.DB) {
+    try {
+      await ensureStore(env);
+      const id = 'c' + Date.now().toString(36);
+      await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)')
+        .bind('closerscores', id, JSON.stringify(score), new Date().toISOString(), user).run();
+      score.id = id; stored = true;
+    } catch (e) { score.storeError = e.message; }
+  }
+  const meta = { stop: data.stop_reason || '', parts: (data.content || []).map(c => c.type), inputKeys: Object.keys(use.input || {}), scoreKeys: Object.keys(use.input.score || {}) };
+  return json({ fields: out, score, stored, meta, source: { kind: source.kind, title: source.title, date: source.date, chars: source.text.length } });
+}
+
+// Fathom share page -> transcript text. The page carries a data-page JSON with copyTranscriptUrl; that URL returns
+// {html, plain_text} without a login as long as the share link is valid.
+async function fathomTranscript(link) {
+  const m = link.match(/https?:\/\/(?:www\.)?fathom\.video\/share\/([A-Za-z0-9_-]{8,})/);
+  if (!m) { const e = new Error('Only Fathom share links work here (https://fathom.video/share/...). For a Zoom recording, paste the transcript text instead.'); e.status = 400; throw e; }
+  const shareUrl = 'https://fathom.video/share/' + m[1];
+  const page = await fetch(shareUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) BossMakerDesk/1.0', Accept: 'text/html' } });
+  const html = await page.text();
+  if (!page.ok) { const e = new Error(`Fathom answered ${page.status} for that link. Is the share link still valid?`); e.status = 502; throw e; }
+  const dp = html.match(/data-page="([^"]+)"/);
+  let props = null;
+  if (dp) { try { props = JSON.parse(decodeEntities(dp[1])).props; } catch { props = null; } }
+  let copyUrl = props && props.copyTranscriptUrl;
+  if (!copyUrl) {
+    const cm = html.match(/https:\/\/fathom\.video\/calls\/\d+\/copy_transcript\?token=[A-Za-z0-9_-]+/);
+    copyUrl = cm ? cm[0] : '';
+  }
+  if (!copyUrl) { const e = new Error('Fathom page loaded but no transcript link was found (the share may need a sign-in).'); e.status = 502; throw e; }
+  const tr = await fetch(copyUrl, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) BossMakerDesk/1.0', Referer: shareUrl } });
+  const tj = await tr.json().catch(() => ({}));
+  const text = (tj.plain_text && String(tj.plain_text).trim()) || (tj.html ? stripHtml(String(tj.html)) : '');
+  if (!tr.ok || text.length < 200) { const e = new Error(`Fathom transcript not available (${tr.status}). Open the share page, Transcript tab, copy it and paste it into the notes instead.`); e.status = 502; throw e; }
+  const call = (props && props.call) || {};
+  return { kind: 'fathom', title: call.title || '', date: (call.started_at || '').slice(0, 10), text };
+}
+
+function decodeEntities(s) {
+  return s.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+// ---------- shared store (same table and routes as the Setter Desk; needs the DB binding) ----------
+const STORE_COLLS = new Set(['closerscores', 'closercalls']); // closercalls: V5 call records
+const STORE_ID = /^[A-Za-z0-9._:@+-]{1,200}$/;
+let storeReady = false;
+async function ensureStore(env) {
+  if (storeReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+  storeReady = true;
+}
+async function store(request, env, url, parts, user) {
+  if (!env.DB) return json({ error: 'Shared store not connected (no DB binding on bm-closing-desk).' }, 503);
+  await ensureStore(env);
+  const coll = parts[2] || '', id = parts[3] || '';
+  if (!STORE_COLLS.has(coll) || parts.length > 4) return json({ error: 'Not found' }, 404);
+  if (id && !STORE_ID.test(id)) return json({ error: 'Bad id' }, 400);
+  if (request.method === 'GET' && id) {
+    const r = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind(coll, id).first();
+    return json(r ? { exists: true, data: JSON.parse(r.data) } : { exists: false });
+  }
+  if (request.method === 'PUT' && id) {
+    const text = await request.text();
+    if (text.length > 100000) return json({ error: 'Too large' }, 413);
+    let obj; try { obj = JSON.parse(text); } catch (e) { return json({ error: 'Not JSON' }, 400); }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return json({ error: 'Not an object' }, 400);
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind(coll, id, JSON.stringify(obj), new Date().toISOString(), user).run();
+    return json({ ok: true });
+  }
+  if (request.method === 'DELETE' && id) {
+    await env.DB.prepare('DELETE FROM docs WHERE coll = ? AND id = ?').bind(coll, id).run();
+    return json({ ok: true });
+  }
+  if (request.method === 'GET' && !id) {
+    const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '200', 10) || 200));
+    const { results } = await env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? ORDER BY updated_at DESC LIMIT ?').bind(coll, limit).all();
+    return json({ docs: (results || []).map(r => ({ id: r.id, data: JSON.parse(r.data) })) });
+  }
+  return json({ error: 'Method not allowed' }, 405);
+}
+
+function stripHtml(s) {
+  return s
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function todayIn(tz) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+// Epoch ms of 00:00 on `day` in time zone `tz` (handles daylight saving).
+function zonedMidnight(day, tz) {
+  const guess = Date.parse(`${day}T00:00:00Z`);
+  const offsetMin = tzOffsetMinutes(guess, tz);
+  const t = guess - offsetMin * 60000;
+  return guess - tzOffsetMinutes(t, tz) * 60000;
+}
+
+function tzOffsetMinutes(epoch, tz) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(epoch));
+  const g = t => Number(parts.find(p => p.type === t).value);
+  const asUtc = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second'));
+  return Math.round((asUtc - epoch) / 60000);
+}
+
+function enc(s) { return encodeURIComponent(s); }
+
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+
+// ---------- shared called-log (both desks; D1 collection "touches", one doc per HighLevel contact) ----------
+// Dec 11, 2026 (Errol): the closer and the setter must see each other's calls so the same person is not
+// contacted twice. Either desk's "Mark called" writes here; both desks read it. Needs the DB binding
+// (D1 bm-setter-store, the same database on both Pages projects). Nothing here talks to HighLevel.
+//   GET  /api/whoami                 -> { name }   a first-name guess from the Access sign-in, for the "who" label
+//   GET  /api/touches                -> { touches: { <contactId>: { name, count, last, log:[newest first, max 5] } } }  (last 14 days)
+//   POST /api/touches/<contactId>    body { outcome: noanswer|spoke|voicemail, who, desk: setter|closing, name }
+//                                    -> { ok, touch, previous }   previous = the last call before this one, if any
+const TOUCH_OUTCOMES = new Set(['noanswer', 'spoke', 'voicemail']);
+const TOUCH_DESKS = new Set(['setter', 'closing']);
+const TOUCH_KEEP_DAYS = 14;
+const TOUCH_ID = /^[A-Za-z0-9]{6,60}$/;
+let touchReady = false;
+function touchGuessName(email) {
+  const local = String(email || '').split('@')[0].split(/[._+-]/)[0].replace(/[^a-z]/gi, '');
+  if (!local || /^(hello|info|admin|team|sales|support|office)$/i.test(local)) return '';
+  return local.charAt(0).toUpperCase() + local.slice(1).toLowerCase();
+}
+function touchView(d) {
+  const log = Array.isArray(d.log) ? d.log : [];
+  return { name: d.name || '', count: log.length, last: log[0] || null, log: log.slice(0, 5) };
+}
+async function touches(request, env, parts, user) {
+  if (parts[1] === 'whoami') return json({ name: touchGuessName(user) });
+  if (!env.DB) return json({ error: 'Shared store not connected (no DB binding).' }, 503);
+  if (!touchReady) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+    touchReady = true;
+  }
+  if (request.method === 'GET' && parts.length === 2) {
+    const since = new Date(Date.now() - TOUCH_KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const { results } = await env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? AND updated_at >= ? ORDER BY updated_at DESC LIMIT 500').bind('touches', since).all();
+    const out = {};
+    for (const r of results || []) { try { out[r.id] = touchView(JSON.parse(r.data)); } catch (e) { /* skip a bad row */ } }
+    return json({ at: new Date().toISOString(), touches: out });
+  }
+  if (request.method === 'POST' && parts[2] && parts.length === 3) {
+    const id = parts[2];
+    if (!TOUCH_ID.test(id)) return json({ error: 'Bad contact id.' }, 400);
+    const body = await request.json().catch(() => ({}));
+    const outcome = String(body.outcome || '').toLowerCase();
+    const desk = String(body.desk || '').toLowerCase();
+    if (!TOUCH_OUTCOMES.has(outcome)) return json({ error: 'Outcome must be noanswer, spoke or voicemail.' }, 400);
+    if (!TOUCH_DESKS.has(desk)) return json({ error: 'Desk must be setter or closing.' }, 400);
+    const who = String(body.who || '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 30) || touchGuessName(user) || (desk === 'closing' ? 'Closer' : 'Setter');
+    const row = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind('touches', id).first();
+    let doc = { contactId: id, name: '', log: [] };
+    if (row) { try { const d = JSON.parse(row.data); if (d && Array.isArray(d.log)) doc = d; } catch (e) { /* start fresh */ } }
+    const previous = doc.log[0] || null;
+    const now = new Date().toISOString();
+    doc.contactId = id;
+    doc.name = String(body.name || doc.name || '').slice(0, 120);
+    doc.log.unshift({ at: now, who, desk, outcome });
+    doc.log = doc.log.slice(0, 20);
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind('touches', id, JSON.stringify(doc), now, user).run();
+    return json({ ok: true, touch: touchView(doc), previous });
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
+// ---------- qualified, didn't book: the closer's between-calls list (Dec 11, 2026) ----------
+// GET /api/followups -> { at, items: [{ contactId, name, phone, timezone, appliedAt, commitment, startTiming,
+//                                       background, origin, priority, noText }] }
+// Same rule as the Setter Desk's "Qualified - didn't book" lane: tag app-v2-qualified, applied in the last
+// 14 days, no live appointment from yesterday on. Read-only: this writes nothing to HighLevel.
+const FU_TAG = 'app-v2-qualified';
+const FU_DAYS = 14;
+const FU_DAY = 24 * 60 * 60 * 1000;
+const FU_SKIP = ['app-v2-not-a-fit', 'setter-skip'];
+function fuNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function fuPick(fields, words) {
+  const keys = Object.keys(fields || {});
+  for (const w0 of words) { const w = fuNorm(w0); for (const k of keys) if (fuNorm(k).indexOf(w) !== -1) return fields[k]; }
+  return '';
+}
+function fuFields(contact, defs) {
+  const out = {};
+  for (const f of contact.customFields || contact.customField || []) {
+    const name = defs[f.id] || f.id;
+    const raw = f.value !== undefined ? f.value : f.fieldValue;
+    const v = Array.isArray(raw) ? raw.join(', ') : raw;
+    if (v !== undefined && v !== null && String(v).trim() !== '') out[name] = String(v);
+  }
+  return out;
+}
+// "Most Recent Application Date" is date-only; same reading as the Setter Desk bridge.
+function fuApplied(c, f) {
+  let raw = String(fuPick(f, ['most recent application date']) || '').trim();
+  if (/^\d{10,13}$/.test(raw)) {
+    const ms = Number(raw) * (raw.length === 10 ? 1000 : 1);
+    if (ms % FU_DAY === 0) raw = new Date(ms).toISOString().slice(0, 10);
+  } else if (/^\d{4}-\d{2}-\d{2}T00:00:00(\.000)?Z$/.test(raw)) raw = raw.slice(0, 10);
+  const created = Date.parse(c.dateAdded || '') || 0;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const etDay = created ? new Date(created).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : '';
+    return etDay === raw ? created : Date.parse(raw + 'T12:00:00-05:00');
+  }
+  return Date.parse(raw) || created || 0;
+}
+function fuOrigin(f) {
+  const src = fuNorm(fuPick(f, ['utm source']));
+  const camp = String(fuPick(f, ['utm campaign']) || '').trim();
+  const content = String(fuPick(f, ['utm content', 'utm_content']) || '').trim();
+  if (src === 'coldemail' || camp.toLowerCase().indexOf('cold-') === 0) return 'Cold email';
+  if (src === 'fb ad') return 'Meta ad' + (content ? ' (' + content + ')' : '');
+  if (src === 'webinar') return 'Expendable training';
+  return src ? String(fuPick(f, ['utm source'])) : '';
+}
+async function followups(env) {
+  const now = Date.now();
+  const ids = [...new Set((env.CALENDAR_IDS || '').split(',').concat(EXTRA_CALENDAR_IDS).map(s => s.trim()).filter(Boolean))];
+  const [defs, found, ...cals] = await Promise.all([
+    customFieldNames(env),
+    ghl(env, '/contacts/search', '2021-07-28', {
+      method: 'POST',
+      body: JSON.stringify({
+        locationId: env.GHL_LOCATION_ID, pageLimit: 100,
+        filters: [{ field: 'tags', operator: 'contains', value: FU_TAG }],
+        sort: [{ field: 'dateAdded', direction: 'desc' }],
+      }),
+    }),
+    ...ids.map(calendarId => {
+      const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, calendarId, startTime: String(now - FU_DAY), endTime: String(now + FU_DAYS * FU_DAY) });
+      return ghl(env, `/calendars/events?${q}`, '2021-04-15').then(d => d.events || []).catch(() => []);
+    }),
+  ]);
+  const booked = new Set();
+  for (const a of cals.flat()) {
+    const st = String(a.appointmentStatus || a.status || '').toLowerCase();
+    if (st === 'cancelled' || st === 'invalid') continue;
+    if (a.contactId) booked.add(a.contactId);
+  }
+  const items = [];
+  for (const c of found.contacts || []) {
+    const tags = (c.tags || []).map(t => String(t).toLowerCase());
+    if (booked.has(c.id) || tags.some(t => FU_SKIP.includes(t) || t.indexOf('purchased') === 0)) continue;
+    const f = fuFields(c, defs);
+    const applied = fuApplied(c, f);
+    if (!applied || now - applied > FU_DAYS * FU_DAY) continue;
+    items.push({
+      contactId: c.id,
+      name: [c.firstName, c.lastName].filter(Boolean).join(' ') || c.contactName || c.name || '',
+      phone: c.phone || '',
+      timezone: c.timezone || '',
+      appliedAt: new Date(applied).toISOString(),
+      commitment: fuPick(f, ['investment readiness', 'commitment']),
+      startTiming: fuPick(f, ['start timing', 'decide and get started']),
+      background: fuPick(f, ['app background', 'background']) || fuPick(f, ['industry']),
+      origin: fuOrigin(f),
+      priority: tags.includes('setter-priority'),
+      noText: !!c.dnd || tags.includes('sms unsubscribed'),
+    });
+  }
+  items.sort((a, b) => (a.appliedAt < b.appliedAt ? 1 : -1));
+  return { at: new Date(now).toISOString(), items };
+}
