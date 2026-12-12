@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.4.1 (Dec 12, 2026)
+- The Team list shows everyone from the start, not only people who have opened a desk since the update.
+
 ## 5.4.0 (Dec 12, 2026)
 - In-app video calls in the Team tab (browser to browser, free, no Google Meet): the other desk rings, Answer opens a video window with Mute, Camera off, Bigger and Hang up. Unanswered after 60 s: a missed-call note and a prompt for a voice note.
 - Messages can be deleted: by the sender, or by Errol for any message he is part of.

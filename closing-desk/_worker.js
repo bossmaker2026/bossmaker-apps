@@ -768,11 +768,24 @@ async function live(request, env, parts, user) {
 //   GET  /api/inbox/rtc/:id              { state, offer, answer }   both sides poll this while the call is set up / running
 //   POST /api/inbox/rtc/:id              { answer } | { state: 'ended'|'declined' }
 //   POST /api/events                     { events: [{ type, ref?, data? }] }   activity log for Command Center
+// One person, one address. Extra sign-ins for the same person can be linked with the optional TEAM_ALIASES
+// setting on a desk (other@example.com=person@thebossmaker.com, comma separated).
 const INBOX_ALIASES = { 'errol.henry@gmail.com': 'hello@thebossmaker.com' };
-const INBOX_NAMES = { 'hello@thebossmaker.com': 'Errol' };
+const INBOX_NAMES = { 'hello@thebossmaker.com': 'Errol', 'andrae@thebossmaker.com': 'Andrae' };
+// The Team list shows these from day one, plus every company address on the desk's ALLOWED_EMAILS,
+// before they first open a desk. Anyone else appears once they sign in.
+const INBOX_SEED = ['hello@thebossmaker.com', 'andrae@thebossmaker.com'];
+const INBOX_DOMAIN = '@thebossmaker.com';
 const INBOX_KINDS = new Set(['text', 'voice', 'ring', 'agenda', 'missed']);
-let inboxReady = false;
-function inboxWho(email) { const e = String(email || '').toLowerCase(); return INBOX_ALIASES[e] || e; }
+let inboxReady = false, inboxEnvAliases = null;
+function inboxWho(email, env) {
+  const e = String(email || '').toLowerCase();
+  if (env && inboxEnvAliases === null) {
+    inboxEnvAliases = {};
+    String(env.TEAM_ALIASES || '').split(',').forEach(p => { const [a, b] = p.split('='); if (a && b) inboxEnvAliases[a.trim().toLowerCase()] = b.trim().toLowerCase(); });
+  }
+  return INBOX_ALIASES[e] || (inboxEnvAliases && inboxEnvAliases[e]) || e;
+}
 async function inboxSetup(env) {
   if (inboxReady) return;
   await env.DB.batch([
@@ -799,7 +812,7 @@ function inboxJson(o, s) { return new Response(JSON.stringify(o), { status: s ||
 async function inboxRoute(request, env, url, parts, rawUser) {
   if (!env.DB) return inboxJson({ error: 'Team inbox needs the shared database (DB binding).' }, 503);
   await inboxSetup(env);
-  const me = inboxWho(rawUser), now = new Date().toISOString();
+  const me = inboxWho(rawUser, env), now = new Date().toISOString();
   if (parts[1] === 'events') {
     if (request.method !== 'POST') return inboxJson({ error: 'Method not allowed' }, 405);
     const b = await request.json().catch(() => ({}));
@@ -813,6 +826,8 @@ async function inboxRoute(request, env, url, parts, rawUser) {
     const desk = String(url.searchParams.get('desk') || '').slice(0, 20);
     const myName = await inboxName(env, me);
     await env.DB.prepare('INSERT INTO team (email, name, desk, last_seen) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET name = excluded.name, desk = excluded.desk, last_seen = excluded.last_seen').bind(me, myName, desk, now).run();
+    const seed = [...new Set(INBOX_SEED.concat(String(env.ALLOWED_EMAILS || '').split(',').map(x => inboxWho(x, env)).filter(x => x.endsWith(INBOX_DOMAIN))))];
+    for (const e of seed) await env.DB.prepare('INSERT OR IGNORE INTO team (email, name, desk, last_seen) VALUES (?, ?, ?, ?)').bind(e, INBOX_NAMES[e] || await inboxName(env, e), '', '').run();
     const { results: team } = await env.DB.prepare('SELECT email, name, desk, last_seen FROM team ORDER BY name').all();
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const { results: msgs } = await env.DB.prepare("SELECT id, to_addr, from_addr, from_name, kind, body, meet, CASE WHEN audio IS NULL THEN 0 ELSE 1 END AS has_audio, created_at, read_at, answer FROM inbox WHERE (to_addr = ? OR from_addr = ? OR to_addr = 'team') AND created_at >= ? ORDER BY created_at DESC LIMIT 300").bind(me, me, since).all();

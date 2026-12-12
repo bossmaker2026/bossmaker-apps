@@ -246,7 +246,7 @@
       var last = T.data.messages.find(function (m) { return other(m) === p.email; }), u = unreadFrom(p.email);
       list.appendChild(el('div', { cls: 'bmt-p', onclick: function () { T.sel = p.email; draw(); } },
         el('span', { cls: 'bmt-dot' + (p.online ? ' on' : ''), title: p.online ? 'On a desk now' : (p.last_seen ? 'Last seen ' + when(p.last_seen) : '') }),
-        el('div', { cls: 'n' }, el('b', { text: p.name }), el('div', { cls: 's', text: last ? (last.kind === 'voice' ? '🎙 Voice note' : last.kind === 'ring' ? 'Video call' : last.body) : (p.desk ? 'Uses the ' + p.desk + ' desk' : '') })),
+        el('div', { cls: 'n' }, el('b', { text: p.name }), el('div', { cls: 's', text: last ? (last.kind === 'voice' ? '🎙 Voice note' : last.kind === 'ring' ? 'Video call' : last.body) : (p.desk ? 'Uses the ' + p.desk + ' desk' : (p.email !== 'team' ? "Hasn't opened the new desk yet" : '')) })),
         u ? el('span', { cls: 'bmt-badge', text: String(u) }) : null,
         p.email !== 'team' ? el('button', { cls: 'bmt-b g', title: 'Video call, right here in the desk', onclick: function (e) { e.stopPropagation(); call(p.email); } }, 'Video') : null));
     });
