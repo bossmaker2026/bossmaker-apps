@@ -1174,6 +1174,16 @@ async function voiceRoute(request, env, url) {
     const dayName = (ms) => new Date(ms).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long' }).toLowerCase();
     if (want === 'today') want = dayName(start);
     if (want === 'tomorrow') want = dayName(start + DAY);
+    // Optional time-of-day window in the lead's own time, 0-23 (e.g. after_hour 21 for "after 9 at night").
+    const hourIn = (s) => Number(new Date(s).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
+    const after = args.after_hour === undefined || args.after_hour === '' ? null : Number(args.after_hour);
+    const before = args.before_hour === undefined || args.before_hour === '' ? null : Number(args.before_hour);
+    let windowMiss = false;
+    if (after !== null || before !== null) {
+      const w = all.filter(s => { const h = hourIn(s); return (after === null || h >= after) && (before === null || h < before); });
+      if (w.length) all = w; else windowMiss = true;
+    }
+    if (windowMiss) return json({ timezone: tz, slots: [], note: 'Nothing open in that time window this week. Do not offer other times they already ruled out. Lock their window (for example evenings after 9) and say Andre will text them the closest time that works.' });
     let pick = all;
     let matched = true;
     if (want) {
