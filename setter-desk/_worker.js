@@ -1539,7 +1539,7 @@ async function voiceRoute(request, env, url) {
       try { await setBookedTime(env, contactId, voiceSay(startIso, tz)); await retag(env, contactId, 'sean-booked-confirm'); } catch (e) { /* booking still stands */ }
       if (call.call_type !== 'web_call') {
         const first = (name.split(/\s+/)[0] || '').trim();
-        const msg = `${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. You're set with Errol for ${voiceSay(startIso, tz)}. He'll call you at this number, so have a quiet spot at a computer for the 45 minutes. If anything changes, just reply here.`;
+        const msg = `${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. You're set with our team for ${voiceSay(startIso, tz)}. Your advisor will call you at this number, so have a quiet spot at a computer for the 45 minutes. If anything changes, just reply here.`;
         await guardedSend(env, contactId, { channel: 'sms', message: msg }, 'Sean (AI)').catch(() => null);
       }
     }
