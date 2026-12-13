@@ -1463,7 +1463,9 @@ async function voiceRoute(request, env, url) {
     const pauseMs = Math.min(3000, Math.max(0, Number(env.VOICE_SLOTS_PAUSE_MS || 1500)));
     const fetchStart = Date.now();
     const start = Date.now();
-    const end = start + 6 * DAY;
+    // v2.7.9: look two weeks ahead when they named a day or a time window, so "weekends" or "after 7" can still find a fit.
+    const narrowed = !!(String(args.preferred_day || '').trim() || (args.after_hour !== undefined && args.after_hour !== '') || (args.before_hour !== undefined && args.before_hour !== ''));
+    const end = start + (narrowed ? 14 : 6) * DAY;
     const data = await ghl(env, `/calendars/${enc(cal)}/free-slots?startDate=${start}&endDate=${end}&timezone=${enc(tz)}`, '2021-04-15');
     let all = [];
     for (const [k, v] of Object.entries(data || {})) { if (v && Array.isArray(v.slots)) all = all.concat(v.slots); }
@@ -1484,12 +1486,15 @@ async function voiceRoute(request, env, url) {
     if (windowMiss) {
       const w2 = Date.now() - fetchStart;
       if (w2 < pauseMs) await new Promise((r) => setTimeout(r, pauseMs - w2));
-      return json({ timezone: tz, slots: [], note: 'Nothing open in that time window this week. Do not offer other times they already ruled out. Lock their window (for example evenings after 9) and say Andre will text them the closest time that works.' });
+      return json({ timezone: tz, slots: [], note: 'Nothing open in that time window in the next two weeks. Say so plainly. Do not offer other times they already ruled out. Lock their window (for example evenings after 9) and say Andre will text them the closest time that works.' });
     }
     let pick = all;
     let matched = true;
     if (want) {
-      const f = all.filter(s => voiceSay(s, tz).toLowerCase().includes(want));
+      const isWeekend = (s) => ['saturday', 'sunday'].includes(dayName(Date.parse(s)));
+      const f = /weekend/.test(want) ? all.filter(isWeekend)
+        : /weekday|weeknight/.test(want) ? all.filter((s) => !isWeekend(s))
+        : all.filter(s => voiceSay(s, tz).toLowerCase().includes(want));
       if (f.length) pick = f; else matched = false;
     }
     // Spread the options: at most 2 per day, so Sean can offer real choices.
@@ -1504,7 +1509,7 @@ async function voiceRoute(request, env, url) {
     const slots = spread.map(s => ({ start_iso: s, say: voiceSay(s, tz) }));
     const waited = Date.now() - fetchStart;
     if (waited < pauseMs) await new Promise((r) => setTimeout(r, pauseMs - waited));
-    if (want && !matched && slots.length) return json({ timezone: tz, slots, note: `Nothing open ${want}. Offer two of these instead. Only book a time from this list.` });
+    if (want && !matched) return json({ timezone: tz, slots: [], note: `Nothing open ${want} in the next two weeks. Say so plainly. Never offer times on days or hours they ruled out. Ask once if any other day or time could work; if yes, check again with that. If not, lock their preference (for example Saturday mornings with his wife) and say Andre will text them the closest time that fits.` });
     return json({ timezone: tz, slots, note: slots.length ? 'Offer two of these. Only book a time from this list.' : 'No open times in the next few days. Tell them Andrae will text a time.' });
   }
 
