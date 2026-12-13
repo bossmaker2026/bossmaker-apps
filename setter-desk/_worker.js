@@ -1185,6 +1185,9 @@ async function voiceLog(request, env, url, which) {
       successful: c.call_analysis ? c.call_analysis.call_successful : null,
       sentiment: (c.call_analysis && c.call_analysis.user_sentiment) || null,
       transcript: keep(c.transcript), tools,
+      opener: (c.metadata && c.metadata.opener) || (c.retell_llm_dynamic_variables && c.retell_llm_dynamic_variables.opener) || null,
+      purpose: (c.metadata && c.metadata.purpose) || 'new_lead',
+      booked: tools.some((t) => /"booked"\s*:\s*true/.test(t.content)),
     };
     const now = new Date().toISOString();
     await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
@@ -1196,7 +1199,7 @@ async function voiceLog(request, env, url, which) {
     const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
     const { results } = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND updated_at >= ? ORDER BY updated_at ASC LIMIT 60').bind('sean_calls', since).all();
     const calls = (results || []).map((r) => { try { return JSON.parse(r.data); } catch { return null; } }).filter(Boolean);
-    return json({ since, count: calls.length, calls });
+    return json({ since, count: calls.length, openers: await openerStats(env).catch(() => null), calls });
   }
   return json({ error: 'Unknown' }, 404);
 }
@@ -1212,6 +1215,7 @@ async function voiceDial(request, env, url) {
   const contactId = String(body.contact_id || body.contactId || (body.contact && body.contact.id) || url.searchParams.get('contact_id') || '').trim();
   if (!contactId) return json({ called: false, reason: 'No contact_id in the request.' }, 400);
   const dry = url.searchParams.get('dry') === '1';
+  const purpose = (url.searchParams.get('purpose') || body.purpose || 'new_lead') === 'reminder' ? 'reminder' : 'new_lead';
   const c = await getContact(env, contactId);
   if (c.dnd) return json({ called: false, reason: 'Contact is on Do Not Disturb.' });
   if (!c.phone) return json({ called: false, reason: 'Contact has no phone number.' });
@@ -1220,13 +1224,65 @@ async function voiceDial(request, env, url) {
   const tz = c.timezone || 'America/New_York';
   const hour = Number(new Date().toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
   const inWindow = hour >= 9 && hour < 20;
-
-  if (env.DB) {
-    await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
-    const prev = await env.DB.prepare('SELECT updated_at FROM docs WHERE coll = ? AND id = ?').bind('sean_dials', contactId).first();
-    if (!dry && prev && Date.now() - Date.parse(prev.updated_at) < 12 * 3600 * 1000) return json({ called: false, reason: 'Sean already called this lead in the last 12 hours.' });
+  await seanTable(env);
+  const dialKey = purpose === 'reminder' ? 'reminder:' + contactId : contactId;
+  if (env.DB && !dry) {
+    const prev = await env.DB.prepare('SELECT updated_at FROM docs WHERE coll = ? AND id = ?').bind('sean_dials', dialKey).first();
+    if (prev && Date.now() - Date.parse(prev.updated_at) < 12 * 3600 * 1000) return json({ called: false, reason: 'Sean already made this call in the last 12 hours.' });
   }
 
+  const vars = await seanVars(env, c);
+  vars.call_purpose = purpose;
+  if (purpose === 'reminder') {
+    // Andre makes reminder calls in his hours; Sean covers only the rest (evenings, early mornings, weekends).
+    if (andreAvailable() === 'yes' && !dry) return json({ called: false, reason: 'Andre handles reminder calls during his hours.' });
+    const ap = await ghl(env, `/contacts/${enc(contactId)}/appointments`, '2021-07-28').catch(() => ({}));
+    const next = (ap.events || ap.appointments || []).map((e) => e.startTime).filter((s) => s && Date.parse(s) > Date.now()).sort()[0];
+    if (!next && !dry) return json({ called: false, reason: 'No upcoming appointment found for this contact.' });
+    vars.appointment = next ? voiceSay(next, tz) : '';
+  }
+  const variant = await openerPick(env);
+  vars.opener = variant;
+  if (dry) return json({ called: false, dry: true, in_window: inWindow, local_hour: hour, timezone: tz, to: c.phone, variables: vars });
+  if (!inWindow) return json({ called: false, reason: `Outside the 9 AM - 8 PM calling window (${hour}:00 in ${tz}).` });
+  if (!env.RETELL_API_KEY) return json({ called: false, reason: 'RETELL_API_KEY is not set on the Setter Desk.' }, 503);
+
+  const res = await fetch('https://api.retellai.com/v2/create-phone-call', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: variant, purpose } }),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) return json({ called: false, reason: `Retell ${res.status}: ${out.message || out.error_message || JSON.stringify(out).slice(0, 200)}` }, 502);
+  if (env.DB) {
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind('sean_dials', dialKey, JSON.stringify({ call_id: out.call_id, opener: variant, purpose, at: new Date().toISOString() }), new Date().toISOString(), 'dialer').run();
+  }
+  return json({ called: true, call_id: out.call_id || null, opener: variant });
+}
+
+async function seanTable(env) {
+  if (env.DB) await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+}
+
+// Andre works Monday-Friday, 9 AM - 6 PM Eastern.
+function andreAvailable(now = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value]));
+  const h = Number(p.hour) % 24;
+  return !['Sat', 'Sun'].includes(p.weekday) && h >= 9 && h < 18 ? 'yes' : 'no';
+}
+
+// Sean's last calls with this person (by contact or phone), newest first, so he can pick up where they left off.
+async function seanHistory(env, contactId, phone) {
+  if (!env.DB) return [];
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  const { results } = await env.DB.prepare(
+    "SELECT data FROM docs WHERE coll = 'sean_calls' AND ((? <> '' AND json_extract(data, '$.contact_id') = ?) OR (? <> '' AND (substr(replace(json_extract(data, '$.to'), '+', ''), -10) = ? OR substr(replace(json_extract(data, '$.from'), '+', ''), -10) = ?))) ORDER BY updated_at DESC LIMIT 3"
+  ).bind(contactId || '', contactId || '', digits, digits, digits).all().catch(() => ({ results: [] }));
+  return (results || []).map((r) => { try { return JSON.parse(r.data); } catch { return null; } }).filter((d) => d && d.summary && (d.duration_s || 0) >= 20);
+}
+
+async function seanVars(env, c) {
   const f = c.fields || {};
   const a = c.app || {};
   const finished = !!(a.background || a.helpType || a.startTiming || pick(f, ['problems solved']));
@@ -1239,7 +1295,9 @@ async function voiceDial(request, env, url) {
   ].filter(Boolean).join('; ');
   const noteText = (c.notes || []).slice(0, 2).map((n) => clip(n.text, 220)).join(' | ');
   const talkedBefore = !!(setterNotes || noteText || pick(f, ['first human attempt']));
-  const vars = {
+  const hist = await seanHistory(env, c.id, c.phone);
+  const ago = (iso) => { const d = Math.round((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'earlier today' : d === 1 ? 'yesterday' : d + ' days ago'; };
+  return {
     first_name: firstName,
     reason: finished ? 'finished your application' : 'started your application',
     app_status: finished ? 'finished the application' : 'started the application but did not finish it',
@@ -1251,29 +1309,62 @@ async function voiceDial(request, env, url) {
     decision_makers: clip(a.decisionMakers, 80),
     investment_readiness: clip(a.commitment, 120),
     prior_contact: talkedBefore ? clip(['Talked with the team before.', setterNotes, noteText].filter(Boolean).join(' '), 500) : 'none',
+    last_call: hist.length ? clip(hist.map((h) => `${ago(h.start || h.end)}: ${h.summary}`).join(' | '), 700) : 'none',
+    andre_available: andreAvailable(),
+    call_purpose: 'new_lead',
+    appointment: '',
+    opener: 'A',
   };
-  if (dry) return json({ called: false, dry: true, in_window: inWindow, local_hour: hour, timezone: tz, to: c.phone, variables: vars });
-  if (!inWindow) return json({ called: false, reason: `Outside the 9 AM - 8 PM calling window (${hour}:00 in ${tz}).` });
-  if (!env.RETELL_API_KEY) return json({ called: false, reason: 'RETELL_API_KEY is not set on the Setter Desk.' }, 503);
+}
 
-  const res = await fetch('https://api.retellai.com/v2/create-phone-call', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId } }),
-  });
-  const out = await res.json().catch(() => ({}));
-  if (!res.ok) return json({ called: false, reason: `Retell ${res.status}: ${out.message || out.error_message || JSON.stringify(out).slice(0, 200)}` }, 502);
-  if (env.DB) {
-    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
-      .bind('sean_dials', contactId, JSON.stringify({ call_id: out.call_id, at: new Date().toISOString() }), new Date().toISOString(), 'dialer').run();
+// Two openers, tested automatically. 50/50 until each has 25 answered calls; then the one that books more
+// gets 80% of calls (the other keeps 20% so the test keeps learning). Results show in the morning review.
+async function openerStats(env) {
+  if (!env.DB) return null;
+  const { results } = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'sean_calls' AND updated_at >= ?").bind(new Date(Date.now() - 45 * 86400000).toISOString()).all().catch(() => ({ results: [] }));
+  const s = { A: { answered: 0, booked: 0 }, B: { answered: 0, booked: 0 } };
+  for (const r of results || []) {
+    let d; try { d = JSON.parse(r.data); } catch { continue; }
+    const v = d.opener; if (!s[v] || d.purpose === 'reminder' || (d.duration_s || 0) < 20) continue;
+    s[v].answered++; if (d.booked) s[v].booked++;
   }
-  return json({ called: true, call_id: out.call_id || null });
+  for (const v of ['A', 'B']) s[v].rate = s[v].answered ? Math.round((s[v].booked / s[v].answered) * 1000) / 10 : 0;
+  let leader = null;
+  if (s.A.answered >= 25 && s.B.answered >= 25 && Math.abs(s.A.rate - s.B.rate) >= 5) leader = s.A.rate > s.B.rate ? 'A' : 'B';
+  return { ...s, leader, split: leader ? `${leader} 80% / ${leader === 'A' ? 'B' : 'A'} 20%` : '50/50' };
+}
+async function openerPick(env) {
+  const st = await openerStats(env).catch(() => null);
+  if (st && st.leader) return Math.random() < 0.8 ? st.leader : (st.leader === 'A' ? 'B' : 'A');
+  return Math.random() < 0.5 ? 'A' : 'B';
+}
+
+// Retell inbound webhook (set on Sean's phone number): when someone calls Sean's number, look them up so
+// Sean knows who it is and what was said before. Returns Retell's call_inbound shape.
+async function voiceInbound(request, env, url) {
+  if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
+  const body = await request.json().catch(() => ({}));
+  const inb = body.call_inbound || body;
+  const from = String(inb.from_number || '').trim();
+  let vars = { first_name: '', reason: 'reached out', app_status: 'unknown', prior_contact: 'none', last_call: 'none', andre_available: andreAvailable(), call_purpose: 'inbound', appointment: '', opener: 'A' };
+  let contactId = '';
+  try {
+    if (from) {
+      const dup = await ghl(env, `/contacts/search/duplicate?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, number: from })}`, '2021-07-28');
+      contactId = (dup.contact && dup.contact.id) || '';
+    }
+    if (contactId) { vars = { ...(await seanVars(env, await getContact(env, contactId))), call_purpose: 'inbound' }; }
+    else { const hist = await seanHistory(env, '', from); if (hist.length) vars.last_call = clip(hist.map((h) => h.summary).join(' | '), 700); }
+  } catch (e) { /* answer anyway with what we have */ }
+  return json({ call_inbound: { dynamic_variables: vars, metadata: { contact_id: contactId || null, purpose: 'inbound' } } });
 }
 
 async function voiceRoute(request, env, url) {
   const which0 = url.pathname.replace(/\/+$/, '').split('/')[2];
   if (which0 === 'postcall' || which0 === 'digest') return voiceLog(request, env, url, which0);
   if (which0 === 'dial') return voiceDial(request, env, url);
+  if (which0 === 'inbound') return voiceInbound(request, env, url);
+  if (which0 === 'openers') { if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401); await seanTable(env); return json(await openerStats(env)); }
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
   if (!voiceKeyOk(request, env)) return json({ error: 'Not allowed' }, 401);
   if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
