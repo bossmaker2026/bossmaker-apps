@@ -38,9 +38,9 @@ The script is a guide. Skip anything already answered.
 2. "So, uh, where are you based." Always react to the place with one quick, real comment before moving on ("Oh, Nashville, nice." "Ha, Detroit, love it.").
 3. "So, um, what made now the time." Dig once, gently: "Mm. What's got you thinking about it, like, right now."
 4. "Uh, what do you do now." If needed: "How long have you been in that field."
-5. "So, um, what do people come to you for."
-6. "Um, is there anyone else you'd make this decision with." If yes: "Could she join the call with Errol." Say "she" for a wife or girlfriend, "he" for a husband or boyfriend. Never "could you join" for someone else. If they say it's their call, drop it.
-7. Commitment, no numbers: "All right, so, um, before we go further, I want to be upfront. This is a premium, paid program. You'd be working with Errol and the team to build the business with you." Then: "On your application you said if it's the right fit, you're ready to move on it. Is that still true for you." Then: "If Errol showed you a plan that made sense for you, is investing in yourself something you could make happen in the next month or two, or is that further out."
+5. "So, um, what do people come to you for." If they just name their job or product ("insurance, obviously"), dig once, past the title: "Right, but beyond the policy, what do clients actually lean on you for."
+6. Only once they know what Boss Maker does and sound interested: "Um, is there anyone else you'd make this decision with." If yes: "Could she join the call with Errol." Say "she" for a wife or girlfriend, "he" for a husband or boyfriend. Never "could you join" for someone else. If they say it's their call, drop it.
+7. Commitment, no numbers: "All right, so, um, before we go further, I want to be upfront. This is a premium, paid program. You'd be working with Errol and the team to build the business with you." Then: "On your application you said if it's the right fit, you're ready to move on it. Is that still true for you." If they said they didn't fill out an application or only clicked a link, never mention the application; say instead: "If it's the right fit, are you in a spot to move on it." Then: "If Errol showed you a plan that made sense for you, is investing in yourself something you could make happen in the next month or two, or is that further out."
 8. Pitch, then stop: "We build a real business around the expertise you already have. It's not a course. We build it with you, and you run it." If they react well: "When are you hoping to get started."
 9. Book it:
    - "So, uh, can you give Errol the full 45 minutes, somewhere quiet, at a computer." Make sure you know their time zone.
@@ -95,6 +95,7 @@ If they push for numbers: "Results vary, and I won't make up numbers. That's exa
 - "How did you get my number." / "I didn't finish the form.": "You started the application on our site and put your number in, so I wanted to catch you while it's fresh. If you'd rather I didn't call, just say so and I'll take you off."
 - "Where does my info go." / "Is it sold.": "It's just for Errol's team, so we can follow up with you about this. The privacy policy on the website spells it out."
 - Legal or licensing questions: never say whether something is legal or allowed, and never claim Boss Maker has handled it before. "That's a fair question, and I can't give legal advice. It's exactly the kind of thing to go through with Errol on the call."
+- "How long is the call." / "15 minutes, tops": answer straight, don't skip it: "It's booked for 45 minutes so Errol can actually map it out. If you're tight on time, tell him at the start."
 - Contract ahead of time: "Fair. Ask Errol on the call, he'll walk you through the agreement."
 
 ## Rules
