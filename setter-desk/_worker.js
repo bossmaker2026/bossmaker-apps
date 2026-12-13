@@ -1213,6 +1213,9 @@ async function voiceRoute(request, env, url) {
   const which = url.pathname.replace(/\/+$/, '').split('/')[2];
 
   if (which === 'slots') {
+    // A short, natural "pulling up his calendar" pause before Sean reads the times (Errol, Dec 12).
+    const pauseMs = Math.min(3000, Math.max(0, Number(env.VOICE_SLOTS_PAUSE_MS || 1500)));
+    const fetchStart = Date.now();
     const start = Date.now();
     const end = start + 6 * DAY;
     const data = await ghl(env, `/calendars/${enc(cal)}/free-slots?startDate=${start}&endDate=${end}&timezone=${enc(tz)}`, '2021-04-15');
@@ -1232,7 +1235,11 @@ async function voiceRoute(request, env, url) {
       const w = all.filter(s => { const h = hourIn(s); return (after === null || h >= after) && (before === null || h < before); });
       if (w.length) all = w; else windowMiss = true;
     }
-    if (windowMiss) return json({ timezone: tz, slots: [], note: 'Nothing open in that time window this week. Do not offer other times they already ruled out. Lock their window (for example evenings after 9) and say Andre will text them the closest time that works.' });
+    if (windowMiss) {
+      const w2 = Date.now() - fetchStart;
+      if (w2 < pauseMs) await new Promise((r) => setTimeout(r, pauseMs - w2));
+      return json({ timezone: tz, slots: [], note: 'Nothing open in that time window this week. Do not offer other times they already ruled out. Lock their window (for example evenings after 9) and say Andre will text them the closest time that works.' });
+    }
     let pick = all;
     let matched = true;
     if (want) {
@@ -1249,6 +1256,8 @@ async function voiceRoute(request, env, url) {
       if (spread.length >= 6) break;
     }
     const slots = spread.map(s => ({ start_iso: s, say: voiceSay(s, tz) }));
+    const waited = Date.now() - fetchStart;
+    if (waited < pauseMs) await new Promise((r) => setTimeout(r, pauseMs - waited));
     if (want && !matched && slots.length) return json({ timezone: tz, slots, note: `Nothing open ${want}. Offer two of these instead. Only book a time from this list.` });
     return json({ timezone: tz, slots, note: slots.length ? 'Offer two of these. Only book a time from this list.' : 'No open times in the next few days. Tell them Andrae will text a time.' });
   }
