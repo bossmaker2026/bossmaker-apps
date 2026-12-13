@@ -1152,7 +1152,56 @@ function voiceSay(iso, tz) {
   const et = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
   return tz === 'America/New_York' ? `${day} at ${time} Eastern` : `${day} at ${time} their time (${et} Eastern)`;
 }
+function voiceQueryKeyOk(url, env) {
+  const want = String(env.VOICE_FN_SECRET || '');
+  const got = String(url.searchParams.get('k') || '');
+  if (!want || want.length !== got.length) return false;
+  let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return d === 0;
+}
+// Sean's call log: Retell posts each finished call here (agent webhook URL .../voice/postcall?k=<key>),
+// and the morning review reads the last day back from /voice/digest?k=<key>&hours=24.
+async function voiceLog(request, env, url, which) {
+  if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
+  if (!env.DB) return json({ error: 'No DB binding' }, 503);
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+  if (which === 'postcall') {
+    if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+    const body = await request.json().catch(() => ({}));
+    const c = body.call || {};
+    if (!c.call_id) return json({ ok: true, skipped: 'no call' });
+    const keep = (t) => String(t || '').slice(0, 40000);
+    const tools = (c.transcript_with_tool_calls || []).filter((u) => u && /tool/.test(u.role || '')).map((u) => ({ role: u.role, name: u.name, content: String(u.content || u.arguments || '').slice(0, 600) }));
+    const doc = {
+      call_id: c.call_id, agent_id: c.agent_id, event: body.event, call_type: c.call_type, direction: c.direction,
+      from: c.from_number || null, to: c.to_number || null,
+      start: c.start_timestamp ? new Date(c.start_timestamp).toISOString() : null,
+      end: c.end_timestamp ? new Date(c.end_timestamp).toISOString() : null,
+      duration_s: c.start_timestamp && c.end_timestamp ? Math.round((c.end_timestamp - c.start_timestamp) / 1000) : null,
+      disconnection: c.disconnection_reason || null,
+      latency_p50_ms: (c.latency && c.latency.e2e && c.latency.e2e.p50) || null,
+      summary: (c.call_analysis && c.call_analysis.call_summary) || null,
+      successful: c.call_analysis ? c.call_analysis.call_successful : null,
+      sentiment: (c.call_analysis && c.call_analysis.user_sentiment) || null,
+      transcript: keep(c.transcript), tools,
+    };
+    const now = new Date().toISOString();
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind('sean_calls', c.call_id, JSON.stringify(doc), now, 'retell').run();
+    return json({ ok: true });
+  }
+  if (which === 'digest') {
+    const hours = Math.min(168, Math.max(1, Number(url.searchParams.get('hours')) || 24));
+    const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+    const { results } = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND updated_at >= ? ORDER BY updated_at ASC LIMIT 60').bind('sean_calls', since).all();
+    const calls = (results || []).map((r) => { try { return JSON.parse(r.data); } catch { return null; } }).filter(Boolean);
+    return json({ since, count: calls.length, calls });
+  }
+  return json({ error: 'Unknown' }, 404);
+}
 async function voiceRoute(request, env, url) {
+  const which0 = url.pathname.replace(/\/+$/, '').split('/')[2];
+  if (which0 === 'postcall' || which0 === 'digest') return voiceLog(request, env, url, which0);
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
   if (!voiceKeyOk(request, env)) return json({ error: 'Not allowed' }, 401);
   if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
