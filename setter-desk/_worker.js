@@ -1153,12 +1153,17 @@ function voiceSay(iso, tz) {
   const et = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
   return tz === 'America/New_York' ? `${day} at ${time} Eastern` : `${day} at ${time} their time (${et} Eastern)`;
 }
+// v2.7.7: links (?k=) accept VOICE_LINK_KEY, a letters-and-numbers key made for URLs, or VOICE_FN_SECRET.
+// Retell's function headers keep using VOICE_FN_SECRET, which may contain symbols.
 function voiceQueryKeyOk(url, env) {
-  const want = String(env.VOICE_FN_SECRET || '');
   const got = String(url.searchParams.get('k') || '');
-  if (!want || want.length !== got.length) return false;
-  let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
-  return d === 0;
+  const same = (want) => {
+    want = String(want || '');
+    if (!want || want.length !== got.length) return false;
+    let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
+    return d === 0;
+  };
+  return same(env.VOICE_LINK_KEY) || same(env.VOICE_FN_SECRET);
 }
 // Sean's call log: Retell posts each finished call here (agent webhook URL .../voice/postcall?k=<key>),
 // and the morning review reads the last day back from /voice/digest?k=<key>&hours=24.
