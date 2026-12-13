@@ -1224,6 +1224,7 @@ async function voiceLog(request, env, url, which) {
       const already = await env.DB.prepare('SELECT 1 FROM docs WHERE coll = ? AND id = ?').bind('sean_missed', doc.contact_id).first();
       if (!already) {
         await retag(env, doc.contact_id, 'sean-missed-call').catch(() => null);
+        await seanMissedFollowup(env, doc.contact_id, c).catch(() => null);
         await env.DB.prepare('INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('sean_missed', doc.contact_id, JSON.stringify({ call_id: c.call_id }), now, 'retell').run();
       }
     }
@@ -1313,6 +1314,28 @@ async function setBookedTime(env, contactId, text) {
     fieldCache = null;
   }
   if (id) await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ customFields: [{ id, field_value: text }] }) });
+}
+
+// After a missed first call: text right away, then one more call about 3 hours later if that still lands
+// before 7 PM in the lead's time zone (Retell places it at that time). Texts go out through HighLevel's
+// guarded SMS (consent, DND, STOP and 8 AM - 9 PM checks apply).
+async function seanMissedFollowup(env, contactId, call) {
+  const c = await getContact(env, contactId);
+  const first = (c.name || '').split(' ')[0] || '';
+  const msg = `${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. Just tried you about your application. When's a good time to call you back.`;
+  await guardedSend(env, contactId, { channel: 'sms', message: msg }, 'Sean (AI)').catch(() => null);
+  if (!env.RETELL_API_KEY || !c.phone || c.dnd) return;
+  const tz = c.timezone || 'America/New_York';
+  const at = Date.now() + 3 * 3600 * 1000;
+  const h = Number(new Date(at).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
+  if (h < 9 || h >= 19) return;
+  const vars = await seanVars(env, c);
+  vars.opener = (call.metadata && call.metadata.opener) || 'A';
+  await fetch('https://api.retellai.com/create-batch-call', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: `Sean retry ${contactId}`, from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, trigger_timestamp: at, tasks: [{ to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: vars.opener, purpose: 'retry' } }] }),
+  });
 }
 
 async function seanTable(env) {
@@ -1499,6 +1522,11 @@ async function voiceRoute(request, env, url) {
     if (apptId) {
       // Confirmation text: HighLevel workflow "Sean booked: confirmation text" fires on this tag and texts the time.
       try { await setBookedTime(env, contactId, voiceSay(startIso, tz)); await retag(env, contactId, 'sean-booked-confirm'); } catch (e) { /* booking still stands */ }
+      if (call.call_type !== 'web_call') {
+        const first = (name.split(/\s+/)[0] || '').trim();
+        const msg = `${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. You're set with Errol for ${voiceSay(startIso, tz)}. He'll call you at this number, so have a quiet spot at a computer for the 45 minutes. If anything changes, just reply here.`;
+        await guardedSend(env, contactId, { channel: 'sms', message: msg }, 'Sean (AI)').catch(() => null);
+      }
     }
     return json({ booked: !!apptId, appointment_id: apptId, say: voiceSay(startIso, tz), reason: apptId ? undefined : 'The calendar did not accept that time. Say the exact time back and that Andre will text to confirm.' });
   }
