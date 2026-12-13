@@ -1368,7 +1368,8 @@ async function openerPick(env) {
 // Sean knows who it is and what was said before. Returns Retell's call_inbound shape.
 async function voiceInbound(request, env, url) {
   const { ok, body } = await retellAuthed(request, env, url);
-  if (!ok) return json({ error: 'Not allowed' }, 401);
+  // Never block a real caller: without a valid signature, answer with no lead details (just Andre's hours).
+  if (!ok) return json({ call_inbound: { dynamic_variables: { andre_available: andreAvailable(), call_purpose: 'inbound', prior_contact: 'none', last_call: 'none', app_status: 'unknown' } } });
   const inb = body.call_inbound || body;
   const from = String(inb.from_number || '').trim();
   let vars = { first_name: '', reason: 'reached out', app_status: 'unknown', prior_contact: 'none', last_call: 'none', andre_available: andreAvailable(), call_purpose: 'inbound', appointment: '', opener: 'A' };
