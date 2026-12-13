@@ -722,6 +722,7 @@ async function getContact(env, contactId) {
     phone: contact.phone || '',
     email: contact.email || '',
     timezone: contact.timezone || '',
+    city: contact.city || '',
     dnd: !!contact.dnd,
     tags: contact.tags || [],
     app: appSummary(f),
@@ -1173,7 +1174,7 @@ async function voiceLog(request, env, url, which) {
     const keep = (t) => String(t || '').slice(0, 40000);
     const tools = (c.transcript_with_tool_calls || []).filter((u) => u && /tool/.test(u.role || '')).map((u) => ({ role: u.role, name: u.name, content: String(u.content || u.arguments || '').slice(0, 600) }));
     const doc = {
-      call_id: c.call_id, agent_id: c.agent_id, event: body.event, call_type: c.call_type, direction: c.direction,
+      call_id: c.call_id, agent_id: c.agent_id, event: body.event, contact_id: (c.metadata && c.metadata.contact_id) || null, call_type: c.call_type, direction: c.direction,
       from: c.from_number || null, to: c.to_number || null,
       start: c.start_timestamp ? new Date(c.start_timestamp).toISOString() : null,
       end: c.end_timestamp ? new Date(c.end_timestamp).toISOString() : null,
@@ -1199,9 +1200,80 @@ async function voiceLog(request, env, url, which) {
   }
   return json({ error: 'Unknown' }, 404);
 }
+// Sean's dialer (v2.7.0): a HighLevel workflow posts a new lead here (.../voice/dial?k=<key>, body with contact_id).
+// It reads the lead's application answers and past notes, checks the 9 AM - 8 PM local calling window and a
+// 12-hour no-repeat rule, then asks Retell to call the lead from Sean's number with that context.
+// Add &dry=1 to see what Sean would be told without calling. Needs the RETELL_API_KEY secret.
+const SEAN_FROM_DEFAULT = '+13477465906';
+function clip(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+async function voiceDial(request, env, url) {
+  if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
+  const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
+  const contactId = String(body.contact_id || body.contactId || (body.contact && body.contact.id) || url.searchParams.get('contact_id') || '').trim();
+  if (!contactId) return json({ called: false, reason: 'No contact_id in the request.' }, 400);
+  const dry = url.searchParams.get('dry') === '1';
+  const c = await getContact(env, contactId);
+  if (c.dnd) return json({ called: false, reason: 'Contact is on Do Not Disturb.' });
+  if (!c.phone) return json({ called: false, reason: 'Contact has no phone number.' });
+  if ((c.tags || []).some((t) => /not.?a.?fit|do.?not.?call|dnc/i.test(t))) return json({ called: false, reason: 'Contact is tagged not to call.' });
+
+  const tz = c.timezone || 'America/New_York';
+  const hour = Number(new Date().toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
+  const inWindow = hour >= 9 && hour < 20;
+
+  if (env.DB) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+    const prev = await env.DB.prepare('SELECT updated_at FROM docs WHERE coll = ? AND id = ?').bind('sean_dials', contactId).first();
+    if (!dry && prev && Date.now() - Date.parse(prev.updated_at) < 12 * 3600 * 1000) return json({ called: false, reason: 'Sean already called this lead in the last 12 hours.' });
+  }
+
+  const f = c.fields || {};
+  const a = c.app || {};
+  const finished = !!(a.background || a.helpType || a.startTiming || pick(f, ['problems solved']));
+  const firstName = (c.name || '').split(' ')[0] || '';
+  const setterNotes = [
+    pick(f, ['setter professional situation']) && 'situation: ' + pick(f, ['setter professional situation']),
+    pick(f, ['setter desired business']) && 'wants to build: ' + pick(f, ['setter desired business']),
+    pick(f, ['setter timeline']) && 'timeline: ' + pick(f, ['setter timeline']),
+    pick(f, ['setter decision makers']) && 'decides with: ' + pick(f, ['setter decision makers']),
+  ].filter(Boolean).join('; ');
+  const noteText = (c.notes || []).slice(0, 2).map((n) => clip(n.text, 220)).join(' | ');
+  const talkedBefore = !!(setterNotes || noteText || pick(f, ['first human attempt']));
+  const vars = {
+    first_name: firstName,
+    reason: finished ? 'finished your application' : 'started your application',
+    app_status: finished ? 'finished the application' : 'started the application but did not finish it',
+    city: clip(c.city || pick(f, ['city']), 60),
+    background: clip(a.background, 200),
+    problems_solved: clip(pick(f, ['problems solved']), 240),
+    help_type: clip(a.helpType, 120),
+    start_timing: clip(a.startTiming, 80),
+    decision_makers: clip(a.decisionMakers, 80),
+    investment_readiness: clip(a.commitment, 120),
+    prior_contact: talkedBefore ? clip(['Talked with the team before.', setterNotes, noteText].filter(Boolean).join(' '), 500) : 'none',
+  };
+  if (dry) return json({ called: false, dry: true, in_window: inWindow, local_hour: hour, timezone: tz, to: c.phone, variables: vars });
+  if (!inWindow) return json({ called: false, reason: `Outside the 9 AM - 8 PM calling window (${hour}:00 in ${tz}).` });
+  if (!env.RETELL_API_KEY) return json({ called: false, reason: 'RETELL_API_KEY is not set on the Setter Desk.' }, 503);
+
+  const res = await fetch('https://api.retellai.com/v2/create-phone-call', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId } }),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) return json({ called: false, reason: `Retell ${res.status}: ${out.message || out.error_message || JSON.stringify(out).slice(0, 200)}` }, 502);
+  if (env.DB) {
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind('sean_dials', contactId, JSON.stringify({ call_id: out.call_id, at: new Date().toISOString() }), new Date().toISOString(), 'dialer').run();
+  }
+  return json({ called: true, call_id: out.call_id || null });
+}
+
 async function voiceRoute(request, env, url) {
   const which0 = url.pathname.replace(/\/+$/, '').split('/')[2];
   if (which0 === 'postcall' || which0 === 'digest') return voiceLog(request, env, url, which0);
+  if (which0 === 'dial') return voiceDial(request, env, url);
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
   if (!voiceKeyOk(request, env)) return json({ error: 'Not allowed' }, 401);
   if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
