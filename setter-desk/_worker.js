@@ -1217,6 +1217,16 @@ async function voiceLog(request, env, url, which) {
     const now = new Date().toISOString();
     await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
       .bind('sean_calls', c.call_id, JSON.stringify(doc), now, 'retell').run();
+    // Missed call: HighLevel workflow "Sean missed call: text + retry" fires on this tag, texts them right away,
+    // waits a few hours and calls /voice/dial?purpose=retry once. Only for Sean's first call to a new lead.
+    const missed = ['dial_no_answer', 'dial_busy', 'voicemail_reached', 'machine_detected'].includes(String(c.disconnection_reason || ''));
+    if (missed && doc.contact_id && doc.direction === 'outbound' && doc.purpose === 'new_lead' && body.event !== 'call_analyzed_retry') {
+      const already = await env.DB.prepare('SELECT 1 FROM docs WHERE coll = ? AND id = ?').bind('sean_missed', doc.contact_id).first();
+      if (!already) {
+        await retag(env, doc.contact_id, 'sean-missed-call').catch(() => null);
+        await env.DB.prepare('INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('sean_missed', doc.contact_id, JSON.stringify({ call_id: c.call_id }), now, 'retell').run();
+      }
+    }
     return json({ ok: true });
   }
   if (which === 'digest') {
@@ -1240,7 +1250,8 @@ async function voiceDial(request, env, url) {
   const contactId = String(body.contact_id || body.contactId || (body.contact && body.contact.id) || url.searchParams.get('contact_id') || '').trim();
   if (!contactId) return json({ called: false, reason: 'No contact_id in the request.' }, 400);
   const dry = url.searchParams.get('dry') === '1';
-  const purpose = (url.searchParams.get('purpose') || body.purpose || 'new_lead') === 'reminder' ? 'reminder' : 'new_lead';
+  const want = String(url.searchParams.get('purpose') || body.purpose || 'new_lead');
+  const purpose = ['reminder', 'retry'].includes(want) ? want : 'new_lead';
   const c = await getContact(env, contactId);
   if (c.dnd) return json({ called: false, reason: 'Contact is on Do Not Disturb.' });
   if (!c.phone) return json({ called: false, reason: 'Contact has no phone number.' });
@@ -1250,14 +1261,15 @@ async function voiceDial(request, env, url) {
   const hour = Number(new Date().toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
   const inWindow = hour >= 9 && hour < 20;
   await seanTable(env);
-  const dialKey = purpose === 'reminder' ? 'reminder:' + contactId : contactId;
+  const dialKey = purpose === 'new_lead' ? contactId : purpose + ':' + contactId;
   if (env.DB && !dry) {
     const prev = await env.DB.prepare('SELECT updated_at FROM docs WHERE coll = ? AND id = ?').bind('sean_dials', dialKey).first();
     if (prev && Date.now() - Date.parse(prev.updated_at) < 12 * 3600 * 1000) return json({ called: false, reason: 'Sean already made this call in the last 12 hours.' });
   }
 
   const vars = await seanVars(env, c);
-  vars.call_purpose = purpose;
+  vars.call_purpose = purpose === 'retry' ? 'new_lead' : purpose;
+  if (purpose === 'retry' && (c.tags || []).some((t) => /booked-by-sean|sean-booked-confirm/i.test(t))) return json({ called: false, reason: 'Already booked.' });
   if (purpose === 'reminder') {
     // Andre makes reminder calls in his hours; Sean covers only the rest (evenings, early mornings, weekends).
     if (andreAvailable() === 'yes' && !dry) return json({ called: false, reason: 'Andre handles reminder calls during his hours.' });
@@ -1284,6 +1296,23 @@ async function voiceDial(request, env, url) {
       .bind('sean_dials', dialKey, JSON.stringify({ call_id: out.call_id, opener: variant, purpose, at: new Date().toISOString() }), new Date().toISOString(), 'dialer').run();
   }
   return json({ called: true, call_id: out.call_id || null, opener: variant });
+}
+
+// Re-adds a tag so a HighLevel "tag added" workflow fires again for the same contact.
+async function retag(env, contactId, tag) {
+  await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'DELETE', body: JSON.stringify({ tags: [tag] }) }).catch(() => null);
+  await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: [tag] }) });
+}
+// Writes Sean's booked time to the contact field "Sean: Booked Time" (created if missing) for the confirmation text.
+async function setBookedTime(env, contactId, text) {
+  const defs = await customFieldNames(env);
+  let id = Object.keys(defs).find((k) => defs[k] === 'Sean: Booked Time');
+  if (!id) {
+    const made = await ghl(env, `/locations/${enc(env.GHL_LOCATION_ID)}/customFields`, '2021-07-28', { method: 'POST', body: JSON.stringify({ name: 'Sean: Booked Time', dataType: 'TEXT', model: 'contact' }) });
+    id = (made.customField && made.customField.id) || made.id;
+    fieldCache = null;
+  }
+  if (id) await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ customFields: [{ id, field_value: text }] }) });
 }
 
 async function seanTable(env) {
@@ -1466,7 +1495,12 @@ async function voiceRoute(request, env, url) {
       method: 'POST',
       body: JSON.stringify({ calendarId: cal, locationId: env.GHL_LOCATION_ID, contactId, startTime: startIso, title: `${name || 'Lead'} (booked by Sean)`, appointmentStatus: 'confirmed' }),
     });
-    return json({ booked: true, appointment_id: appt.id || (appt.appointment && appt.appointment.id) || null, say: voiceSay(startIso, tz) });
+    const apptId = appt.id || (appt.appointment && appt.appointment.id) || null;
+    if (apptId) {
+      // Confirmation text: HighLevel workflow "Sean booked: confirmation text" fires on this tag and texts the time.
+      try { await setBookedTime(env, contactId, voiceSay(startIso, tz)); await retag(env, contactId, 'sean-booked-confirm'); } catch (e) { /* booking still stands */ }
+    }
+    return json({ booked: !!apptId, appointment_id: apptId, say: voiceSay(startIso, tz), reason: apptId ? undefined : 'The calendar did not accept that time. Say the exact time back and that Andre will text to confirm.' });
   }
   return json({ error: 'Unknown voice action' }, 404);
 }
