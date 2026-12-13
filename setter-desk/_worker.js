@@ -1408,6 +1408,8 @@ async function openerStats(env) {
   for (const r of results || []) {
     let d; try { d = JSON.parse(r.data); } catch { continue; }
     const v = d.opener; if (!s[v] || d.purpose === 'reminder' || (d.duration_s || 0) < 20) continue;
+    // v2.8.1: a voicemail or a call nobody picked up is not an answered call, however long it ran.
+    if (['voicemail_reached', 'machine_detected', 'dial_no_answer', 'dial_busy'].includes(String(d.disconnection || ''))) continue;
     s[v].answered++; if (d.booked) s[v].booked++;
   }
   for (const v of ['A', 'B']) s[v].rate = s[v].answered ? Math.round((s[v].booked / s[v].answered) * 1000) / 10 : 0;
