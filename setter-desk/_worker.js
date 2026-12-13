@@ -1162,13 +1162,38 @@ function voiceQueryKeyOk(url, env) {
 }
 // Sean's call log: Retell posts each finished call here (agent webhook URL .../voice/postcall?k=<key>),
 // and the morning review reads the last day back from /voice/digest?k=<key>&hours=24.
+// Retell signs its webhooks with the account's API key (header x-retell-signature: "v=<ms>,d=<hex hmac of body+ms>").
+// Calls from Retell pass with that signature, so the webhook URLs need no key in them. ?k= still works too.
+async function retellSigOk(request, env, raw) {
+  const sig = request.headers.get('x-retell-signature') || '';
+  if (!env.RETELL_API_KEY || !sig) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.RETELL_API_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const hex = async (msg) => [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const m = sig.match(/v=(\d+),d=([0-9a-f]+)/i);
+  let want, got;
+  if (m) {
+    if (Math.abs(Date.now() - Number(m[1])) > 5 * 60 * 1000) return false;
+    want = m[2].toLowerCase(); got = await hex(raw + m[1]);
+  } else { want = sig.toLowerCase(); got = await hex(raw); }
+  if (want.length !== got.length) return false;
+  let diff = 0; for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ want.charCodeAt(i);
+  return diff === 0;
+}
+async function retellAuthed(request, env, url) {
+  const raw = request.method === 'POST' ? await request.text() : '';
+  let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { body = {}; }
+  const ok = voiceQueryKeyOk(url, env) || (await retellSigOk(request, env, raw));
+  return { ok, body };
+}
+
 async function voiceLog(request, env, url, which) {
-  if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
+  const auth = which === 'postcall' ? await retellAuthed(request, env, url) : { ok: voiceQueryKeyOk(url, env), body: {} };
+  if (!auth.ok) return json({ error: 'Not allowed' }, 401);
   if (!env.DB) return json({ error: 'No DB binding' }, 503);
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
   if (which === 'postcall') {
     if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
-    const body = await request.json().catch(() => ({}));
+    const body = auth.body;
     const c = body.call || {};
     if (!c.call_id) return json({ ok: true, skipped: 'no call' });
     const keep = (t) => String(t || '').slice(0, 40000);
@@ -1342,8 +1367,8 @@ async function openerPick(env) {
 // Retell inbound webhook (set on Sean's phone number): when someone calls Sean's number, look them up so
 // Sean knows who it is and what was said before. Returns Retell's call_inbound shape.
 async function voiceInbound(request, env, url) {
-  if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
-  const body = await request.json().catch(() => ({}));
+  const { ok, body } = await retellAuthed(request, env, url);
+  if (!ok) return json({ error: 'Not allowed' }, 401);
   const inb = body.call_inbound || body;
   const from = String(inb.from_number || '').trim();
   let vars = { first_name: '', reason: 'reached out', app_status: 'unknown', prior_contact: 'none', last_call: 'none', andre_available: andreAvailable(), call_purpose: 'inbound', appointment: '', opener: 'A' };
