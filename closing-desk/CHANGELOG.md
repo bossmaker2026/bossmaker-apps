@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.6.3 (Dec 14, 2026)
+- "They rescheduled" → "Move the appointment" no longer double-books. Before moving, it checks the owner's calendar and refuses a time that overlaps another live call ("That overlaps Jean JosephJoseph at 4:00 PM ET. Pick a time that's open."). Rachel had been moved to 4:30 PM on top of Jean's 4:00–4:45 call because the move skipped HighLevel's open-time check.
+
 ## 5.6.2 (Dec 13, 2026)
 - The hand-off now includes Sean's (AI caller) last call: when, the result, his summary and next step, and how many times he has called. If the setter hasn't written a hand-off yet, Sean's lines become the hand-off.
 

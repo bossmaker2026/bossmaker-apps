@@ -81,13 +81,18 @@ export default {
         if (isNaN(start.getTime())) return json({ error: 'New start time is missing or not a date.' }, 400);
         if (start.getTime() < Date.now() - 5 * 60000) return json({ error: 'New start time is in the past.' }, 400);
         let mins = 45;
+        let ev = {};
         try {
           const cur = await ghl(env, `/calendars/events/appointments/${enc(parts[2])}`, '2021-04-15');
-          const ev = cur.appointment || cur.event || cur;
+          ev = cur.appointment || cur.event || cur;
           const d = (new Date(ev.endTime).getTime() - new Date(ev.startTime).getTime()) / 60000;
           if (d >= 5 && d <= 480) mins = Math.round(d);
         } catch (e) { /* keep 45 minutes */ }
         const end = new Date(start.getTime() + mins * 60000);
+        // v5.6.3 (Errol, Dec 14): never move a call on top of another one. Rachel was moved to 4:30 PM over Jean's
+        // 4:00-4:45 call because this move skipped HighLevel's open-time check. Check the same owner's calendar first.
+        const clash = await reschedClash(env, ev, parts[2], start, end);
+        if (clash) return json({ error: `That overlaps ${clash}. Pick a time that's open.` }, 409);
         await ghl(env, `/calendars/events/appointments/${enc(parts[2])}`, '2021-04-15', {
           method: 'PUT',
           body: JSON.stringify({ startTime: start.toISOString(), endTime: end.toISOString(), appointmentStatus: 'confirmed', ignoreFreeSlotValidation: true, ignoreDateRange: true }),
@@ -102,6 +107,28 @@ export default {
 };
 
 const EXTRA_CALENDAR_IDS = ['PqNoPcbrdT1Cbaaax8hV']; // Boss Maker - Strategy Session
+
+// Another live appointment for the same owner (or on the same calendar) that overlaps [start, end), as
+// "Name at 4:00 PM ET", or '' if the time is free. Cancelled and invalid appointments don't count.
+async function reschedClash(env, ev, selfId, start, end) {
+  const q = ev && ev.assignedUserId ? `userId=${enc(ev.assignedUserId)}` : ev && ev.calendarId ? `calendarId=${enc(ev.calendarId)}` : '';
+  if (!q) return '';
+  const res = await ghl(env, `/calendars/events?${q}&startTime=${start.getTime() - 8 * 3600000}&endTime=${end.getTime() + 8 * 3600000}`, '2021-04-15').catch(() => null);
+  const list = (res && res.events) || [];
+  const tz = env.TIME_ZONE || 'America/New_York';
+  for (const e of list) {
+    if (!e || e.id === selfId || e.deleted) continue;
+    const st = String(e.appointmentStatus || e.status || '').toLowerCase();
+    if (st === 'cancelled' || st === 'invalid') continue;
+    const s = new Date(e.startTime).getTime(), f = new Date(e.endTime).getTime();
+    if (isNaN(s) || isNaN(f)) continue;
+    if (s < end.getTime() && f > start.getTime()) {
+      const t = new Date(s).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+      return `${e.title || 'another call'} at ${t}${tz === 'America/New_York' ? ' ET' : ''}`;
+    }
+  }
+  return '';
+}
 
 async function listAppointments(env, date) {
   const tz = env.TIME_ZONE || 'America/New_York';
