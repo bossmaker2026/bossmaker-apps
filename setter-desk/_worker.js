@@ -1442,6 +1442,19 @@ async function seanFeed(env, url) {
 // 12-hour no-repeat rule, then asks Retell to call the lead from Sean's number with that context.
 // Add &dry=1 to see what Sean would be told without calling. Needs the RETELL_API_KEY secret.
 const SEAN_FROM_DEFAULT = '+13477465906';
+// v2.10.0 (Errol, Dec 14): Sean's instant first calls are off. Text (WF4 iMessage) is the first touch again and
+// Andre calls in his hours. SEAN_FIRST_CALLS=on turns new-lead, retry and reminder calls back on.
+// SEAN_AFTERHOURS_AB_PCT (0-100, default 0 = off) is the evening/weekend A/B for when Sean v2 passes testing:
+// that share of after-hours new leads gets Sean's call (plus text), the rest get text only (sticky per contact).
+// Leads who text back asking to talk after hours get an upfront-AI Sean call (/voice/reply, SEAN_UPFRONT_AGENT_ID).
+const SEAN_UPFRONT_AGENT_DEFAULT = 'agent_014bf98a79df9662f72449ffd0';
+function seanFirstCallsOn(env) { return String(env.SEAN_FIRST_CALLS || 'off').trim().toLowerCase() === 'on'; }
+function seanAbPct(env) { const n = Number(env.SEAN_AFTERHOURS_AB_PCT || 0); return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0; }
+function seanBucket(id) { let h = 0; for (const ch of String(id)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0; return h % 100; }
+// A text from the lead that asks us to call them (or says they're free to talk now).
+function seanWantsCall(t) {
+  return /\b(call me|give me a (?:call|ring)|you can call|can you call|could you call|please call|call now|ring me|phone me|let'?s talk|talk now|hop on a call|jump on a call|get on a call|now(?:'s| is) (?:good|fine|ok|okay)|free now|available now|i'?m free)\b/i.test(String(t || ''));
+}
 function clip(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 // The next 9:00 AM in the lead's time zone, as epoch ms (today if it's before 9 there, else tomorrow).
 function seanNextNine(tz, now = Date.now()) {
@@ -1507,6 +1520,21 @@ async function voiceDial(request, env, url) {
   if (!c.phone) return json({ called: false, reason: 'Contact has no phone number.' });
   if ((c.tags || []).some((t) => /not.?a.?fit|do.?not.?call|dnc/i.test(t))) return json({ called: false, reason: 'Contact is tagged not to call.' });
 
+  // v2.10.0: first calls paused unless SEAN_FIRST_CALLS=on, except the after-hours A/B arm when it's switched on.
+  let abArm = '';
+  if (!seanFirstCallsOn(env)) {
+    const pct = seanAbPct(env);
+    if (purpose === 'new_lead' && pct > 0 && andreAvailable() === 'no') {
+      abArm = seanBucket(contactId) < pct ? 'sean' : 'text';
+      if (env.DB && !dry) {
+        await seanTable(env);
+        await env.DB.prepare('INSERT OR IGNORE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)')
+          .bind('sean_ab', contactId, JSON.stringify({ contact_id: contactId, arm: abArm, pct, at: new Date().toISOString() }), new Date().toISOString(), 'dialer').run().catch(() => null);
+      }
+    }
+    if (abArm !== 'sean') return json({ called: false, paused: true, ab_arm: abArm || undefined, reason: 'Sean first calls are paused. Text goes first; Andre calls in his hours.' });
+  }
+
   const tz = c.timezone || 'America/New_York';
   const hour = Number(new Date().toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
   const inWindow = hour >= 9 && hour < 20;
@@ -1567,7 +1595,7 @@ async function voiceDial(request, env, url) {
   const res = await fetch('https://api.retellai.com/v2/create-phone-call', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: variant, purpose } }),
+    body: JSON.stringify({ from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: variant, purpose, ab: abArm || undefined } }),
   });
   const out = await res.json().catch(() => ({}));
   if (!res.ok) return json({ called: false, reason: `Retell ${res.status}: ${out.message || out.error_message || JSON.stringify(out).slice(0, 200)}` }, 502);
@@ -1576,6 +1604,60 @@ async function voiceDial(request, env, url) {
       .bind('sean_dials', dialKey, JSON.stringify({ call_id: out.call_id, opener: variant, purpose, at: new Date().toISOString() }), new Date().toISOString(), 'dialer').run();
   }
   return json({ called: true, call_id: out.call_id || null, opener: variant });
+}
+
+// v2.10.0 (Errol, Dec 14): a lead texts back asking to talk. HighLevel workflow "Sean: reply asks for a call"
+// (trigger Customer Replied) posts here with ?k=KEY and contact_id (message body optional; else the last inbound
+// text is read). Outside Andre's hours (Mon-Fri 9-6 ET) and 8 AM-9 PM their time, Sean calls right away with the
+// upfront-AI agent. In Andre's hours nothing is dialed: Andre sees the reply in his queue.
+async function voiceReply(request, env, url) {
+  if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
+  const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
+  const contactId = String(body.contact_id || body.contactId || (body.contact && body.contact.id) || url.searchParams.get('contact_id') || '').trim();
+  if (!contactId) return json({ called: false, reason: 'No contact_id in the request.' }, 400);
+  const dry = url.searchParams.get('dry') === '1';
+  let text = String((body.message && (body.message.body || (typeof body.message === 'string' ? body.message : ''))) || body.body || body.text || url.searchParams.get('text') || '');
+  if (!text) {
+    const cv = await ghl(env, `/conversations/search?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, contactId, limit: '5' })}`, '2021-04-15').catch(() => ({ conversations: [] }));
+    const conv = (cv.conversations || []).sort((a, b) => (b.lastMessageDate || 0) - (a.lastMessageDate || 0))[0];
+    if (conv && String(conv.lastMessageDirection || '').toLowerCase() === 'inbound') text = String(conv.lastMessageBody || '');
+  }
+  if (!seanWantsCall(text)) return json({ called: false, reason: 'The reply does not ask for a call.' });
+  const c = await getContact(env, contactId);
+  if (c.dnd) return json({ called: false, reason: 'Contact is on Do Not Disturb.' });
+  if (!c.phone) return json({ called: false, reason: 'Contact has no phone number.' });
+  if ((c.tags || []).some((t) => /not.?a.?fit|do.?not.?call|dnc/i.test(t))) return json({ called: false, reason: 'Contact is tagged not to call.' });
+  if (andreAvailable() === 'yes' && url.searchParams.get('force') !== '1') return json({ called: false, reason: "Andre's hours: he handles this reply." });
+  const tz = c.timezone || 'America/New_York';
+  const L = seanLocal(tz, Date.now());
+  if (L.h < 8 || L.h >= 21) return json({ called: false, reason: `Outside 8 AM - 9 PM their time (${L.h}:00 in ${tz}). Andre follows up in the morning.` });
+  await seanTable(env);
+  const dialKey = 'reply:' + contactId;
+  if (env.DB && !dry) {
+    const prev = await env.DB.prepare('SELECT updated_at FROM docs WHERE coll = ? AND id = ?').bind('sean_dials', dialKey).first();
+    if (prev && Date.now() - Date.parse(prev.updated_at) < 6 * 3600 * 1000) return json({ called: false, reason: 'Sean already called back on a reply in the last 6 hours.' });
+  }
+  const vars = await seanVars(env, c);
+  vars.call_purpose = 'new_lead';
+  vars.reason = 'texted us back asking to talk';
+  vars.system_timezone = tz;
+  vars.applied_when = 'recently';
+  vars.opener = 'A';
+  const agent = String(env.SEAN_UPFRONT_AGENT_ID || SEAN_UPFRONT_AGENT_DEFAULT).trim();
+  if (dry) return json({ called: false, dry: true, agent, to: c.phone, text, variables: vars });
+  if (!env.RETELL_API_KEY) return json({ called: false, reason: 'RETELL_API_KEY is not set on the Setter Desk.' }, 503);
+  const res = await fetch('https://api.retellai.com/v2/create-phone-call', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, to_number: c.phone, override_agent_id: agent, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, purpose: 'requested', upfront: true } }),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) return json({ called: false, reason: `Retell ${res.status}: ${out.message || out.error_message || JSON.stringify(out).slice(0, 200)}` }, 502);
+  if (env.DB) {
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind('sean_dials', dialKey, JSON.stringify({ call_id: out.call_id, purpose: 'requested', agent, at: new Date().toISOString() }), new Date().toISOString(), 'reply').run();
+  }
+  return json({ called: true, call_id: out.call_id || null, agent });
 }
 
 // Re-adds a tag so a HighLevel "tag added" workflow fires again for the same contact.
@@ -1737,6 +1819,7 @@ async function voiceRoute(request, env, url) {
   if (which0 === 'postcall' || which0 === 'digest') return voiceLog(request, env, url, which0);
   if (which0 === 'dial') return voiceDial(request, env, url);
   if (which0 === 'inbound') return voiceInbound(request, env, url);
+  if (which0 === 'reply') return voiceReply(request, env, url);
   if (which0 === 'openers') { if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401); await seanTable(env); return json(await openerStats(env)); }
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
   if (!voiceKeyOk(request, env)) return json({ error: 'Not allowed' }, 401);
