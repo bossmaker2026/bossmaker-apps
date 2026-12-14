@@ -1489,8 +1489,8 @@ async function seanMissedFollowup(env, contactId, call) {
   const first = (c.name || '').split(' ')[0] || '';
   // v2.8.6: iMessage (Sendblue) first, to prompt a reply. Non-US numbers (WF11 tag) and anything iMessage can't
   // send fall back to HighLevel SMS. Same guards either way: consent window 8 AM-9 PM, STOP, DND, no link, max unanswered.
-  const parts = [`${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. Just tried calling you about your application.`, 'When\'s a good time for a quick call?'];
-  if (parts[0].length > TEXT_MAX) parts[0] = `Hey, it's Sean with Errol's team. Just tried calling you about your application.`;
+  const parts = [`${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with the Boss Maker team. Just tried calling you about your application.`, 'When\'s a good time for a quick call?'];
+  if (parts[0].length > TEXT_MAX) parts[0] = `Hey, it's Sean with the Boss Maker team. Just tried calling you about your application.`;
   const nonUs = (c.tags || []).some((t) => /non-us-phone/i.test(t));
   // Errol (Dec 13): Boss Maker gets fewer than 10 new leads a day, well under Sendblue's 10-new-contacts-a-day
   // limit, so Sean may start an iMessage thread with anyone (US numbers). SMS only for non-US numbers or if iMessage can't go.
@@ -1706,7 +1706,7 @@ async function voiceRoute(request, env, url) {
       try { await setBookedTime(env, contactId, voiceSay(startIso, tz)); await retag(env, contactId, 'sean-booked-confirm'); } catch (e) { /* booking still stands */ }
       if (call.call_type !== 'web_call') {
         const first = (name.split(/\s+/)[0] || '').trim();
-        const msg = `${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. You're set with our team for ${voiceSay(startIso, tz)}. Your advisor will call you at this number, so have a quiet spot at a computer for the 45 minutes. If anything changes, just reply here.`;
+        const msg = `${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with the Boss Maker team. You're set with our team for ${voiceSay(startIso, tz)}. Your advisor will call you at this number, so have a quiet spot at a computer for the 45 minutes. If anything changes, just reply here.`;
         await guardedSend(env, contactId, { channel: 'sms', message: msg }, 'Sean (AI)').catch(() => null);
       }
     }
