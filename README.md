@@ -13,7 +13,7 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 | eee-listen/ | Errol Eats Everything listen page | eee-listen (Pages) | custom domain on eee-listen |
 | blueprint-store/ | Blueprint store | bm-blueprint-store (Worker) | workers.dev |
 | research/ | Research | bm-research (Worker) | workers.dev |
-| command-center/ | Command Center | to be confirmed | to be confirmed |
+| command-center/ | Command Center (source in command-center-src/) | bm-command-center (Pages) | command.thebossmaker.com (behind Cloudflare Access) |
 | specs/ | Build specs and notes | n/a | n/a |
 
 ## Rules
@@ -28,6 +28,7 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 - Repo created Dec 12, 2026. App folders are added as each app's latest source is supplied.
 - closing-desk: Closing Desk 5.1.0, live (deployed from GitHub Dec 12, 2026). See closing-desk/CHANGELOG.md.
 - setter-desk: v2.0.5, live (deployed from GitHub Dec 12, 2026).
+- command-center: 1.2.0, deployed from GitHub Dec 14, 2026. Build: edit command-center-src/, run `python3 build.py` there, copy dist/index.html and dist/_worker.js into command-center/. Settings in Cloudflare: KV binding PAYROLL; variables ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAILS, SALES_EMAILS, GHL_LOCATION_ID, WHOP_ACCOUNT_ID; secrets GHL_TOKEN, WHOP_API_KEY, FATHOM_API_KEY, META_ACCESS_TOKEN, INSTANTLY_API_KEY (each optional; a missing one shows as "not connected").
 
 ## Shared code
 - shared/team-inbox.js (Team tab: messages, voice notes, Meet calls, agenda, activity log) and shared/inbox-server.js (its /api/inbox and /api/events routes).

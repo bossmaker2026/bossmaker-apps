@@ -1,0 +1,2277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Boss Maker Command Center</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+:root {
+  --color-fg: #1d1d1b; --color-fg-muted: #6b6a66; --color-bg: #faf9f6; --color-panel: #ffffff; --color-border-line: #e7e4dc;
+  --color-ok: #2f7d4f; --color-warn: #b7791f; --color-bad: #c2412d;
+  --c0: #3a6ea5; --c1: #7fb3d5; --c2: #c9a227; --c3: #c8c5bc; --c4: #8a6fb0;
+  --font-anthropic-sans: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  --font-anthropic-serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --cds-font-size-caption: 12.5px; --cds-font-size-body: 14.5px; --cds-font-size-heading: 18px; --cds-font-size-title: 28px; --cds-font-weight-medium: 600;
+  --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 14px; --cds-gap-lg: 20px; --cds-gap-xl: 32px;
+  --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 16px; --cds-pad-xl: 24px; --cds-radius: 10px;
+  --cds-chart-muted: #c8c5bc; --cds-chart-grid: #eeebe4; --cds-chart-axis: #d8d4ca; --cds-chart-reference: #8a8780; --cds-text-secondary: #6b6a66; --cds-chart-status-critical: #c2412d;
+  --cds-surface-popover: #ffffff; --cds-border: #e7e4dc; --cds-shadow-popover: 0 6px 24px rgba(0,0,0,.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-fg: #ecebe6; --color-fg-muted: #a3a199; --color-bg: #1b1b19; --color-panel: #242421; --color-border-line: #36352f;
+    --color-ok: #5fb37e; --color-warn: #e0a84a; --color-bad: #e8735f;
+    --c0: #6ea3d8; --c1: #3f6f96; --c2: #d4b24a; --c3: #55534c; --c4: #a58fd0;
+    --cds-chart-muted: #55534c; --cds-chart-grid: #2e2d29; --cds-chart-axis: #45443d; --cds-chart-reference: #8f8c84; --cds-text-secondary: #a3a199;
+    --cds-surface-popover: #2c2c28; --cds-border: #3d3c36; --cds-shadow-popover: 0 6px 24px rgba(0,0,0,.5);
+  }
+}
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--color-bg); color: var(--color-fg); font-family: var(--font-anthropic-sans); font-size: var(--cds-font-size-body); -webkit-font-smoothing: antialiased; }
+#bm-app { max-width: 1440px; margin: 0 auto; padding: 20px 24px 40px; }
+.bm-userbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bm-errline { font-size: var(--cds-font-size-caption); color: var(--color-warn); margin: 6px 0 0; }
+.dash-skeleton { color: transparent !important; background: var(--color-border-line); border-radius: 6px; min-width: 2.5em; display: inline-block; }
+body[data-role="sales"] .owner-only, body[data-role="sales"] .owner-inline { display: none !important; }
+.bm-login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.bm-login form { width: 100%; max-width: 360px; background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 14px; padding: 28px; display: grid; gap: 14px; }
+.bm-login h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 26px; margin: 0; }
+.bm-login label { display: grid; gap: 6px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.bm-login input { font: inherit; font-size: 15px; padding: 10px 12px; border: 1px solid var(--color-border-line); border-radius: 8px; background: var(--color-bg); color: var(--color-fg); }
+.bm-login button { font: inherit; font-weight: 600; padding: 11px; border-radius: 8px; border: 0; background: var(--color-fg); color: var(--color-bg); cursor: pointer; }
+.bm-login .err { color: var(--color-bad); font-size: var(--cds-font-size-caption); margin: 0; }
+</style>
+</head>
+<body>
+<div class="bm-login" id="bm-login" hidden>
+  <form id="bm-login-form" autocomplete="on">
+    <h1>Boss Maker<br>Command Center</h1>
+    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="bm-login-err" hidden></p>
+    <button type="submit">Sign in</button>
+  </form>
+</div>
+<div id="bm-app" hidden>
+<style>
+.bm { font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+.bm-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--cds-gap-sm); }
+.bm-top h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; }
+.bm-ver { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.bm-takeaway { font-size: var(--cds-font-size-body); line-height: 1.45; margin: var(--cds-gap-xs) 0 var(--cds-gap-md); color: var(--color-fg-muted); max-width: 70rem; }
+.bm-takeaway b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.bm-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--color-border-line); margin: 0 0 var(--cds-gap-lg); }
+.bm-tab { font: inherit; font-size: var(--cds-font-size-body); background: none; border: 0; border-bottom: 2px solid transparent; color: var(--color-fg-muted); padding: 8px 12px; cursor: pointer; margin-bottom: -1px; display: inline-flex; gap: 6px; align-items: center; }
+.bm-tab[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.bm-tab .bm-count { font-size: 11px; line-height: 1; min-width: 18px; padding: 3px 5px; border-radius: 999px; background: var(--color-bad); color: var(--color-bg); text-align: center; }
+.bm-tab .bm-count:empty { display: none; }
+.bm-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: var(--cds-gap-md); align-items: start; }
+.bm-main { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+.bm-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--cds-gap-sm); }
+@media (max-width: 700px) { .bm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bm-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+.bm-tile { padding: var(--cds-pad-md) var(--cds-pad-lg); }
+.bm-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-bottom: 2px; }
+.bm-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.15; min-height: 1.2em; }
+.bm-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: 2px; line-height: 1.45; }
+.bm-sub b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); font-variant-numeric: tabular-nums; }
+.bm-spark { height: 34px; margin-top: 6px; }
+.bm-bad { color: var(--color-bad) !important; }
+.bm-prog { height: 6px; background: var(--color-border-line); border-radius: 3px; overflow: hidden; min-width: 90px; }
+.bm-prog > span { display: block; height: 100%; background: var(--color-ok); }
+.bm-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--cds-gap-sm); }
+.bm-score { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 10px 12px; }
+.bm-score-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.bm-score-r { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption); }
+.bm-ok { color: var(--color-ok) !important; }
+.bm-warn { color: var(--color-warn) !important; }
+.bm-row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--cds-gap-md); }
+.bm-card h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0 0 2px; }
+.bm-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0 0 var(--cds-gap-sm); }
+.bm-scroll { max-height: 340px; overflow: auto; }
+.bm-tablewrap { overflow-x: auto; }
+.bm-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.bm-table th { text-align: left; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: 6px var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; position: sticky; top: 0; background: var(--color-panel); }
+.bm-table td { padding: 6px var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+.bm-table tr:last-child td { border-bottom: 0; }
+.bm-table .num { text-align: right; white-space: nowrap; }
+.bm-table a { color: inherit; }
+.bm-pill { display: inline-block; font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--color-border-line); white-space: nowrap; }
+.bm-pill.bad { color: var(--color-bad); border-color: var(--color-bad); }
+.bm-pill.ok { color: var(--color-ok); border-color: var(--color-ok); }
+.bm-pill.warn { color: var(--color-warn); border-color: var(--color-warn); }
+.bm-empty { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); padding: var(--cds-pad-sm) 0; }
+.bm-chart { position: relative; min-height: 200px; }
+.bm-chart.short { min-height: 64px; }
+.bm-chart svg text, .bm-spark svg text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+.bm-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0 0 var(--cds-gap-xs); }
+.bm-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--sw); }
+.bm-tip { position: absolute; z-index: 2; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 10px; font-size: var(--cds-font-size-caption); white-space: nowrap; }
+.bm-aside { position: sticky; top: 8px; display: grid; gap: var(--cds-gap-md); }
+.bm-ins h3 { display: flex; justify-content: space-between; align-items: baseline; }
+.bm-ins ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cds-gap-sm); }
+.bm-ins li { border-left: 3px solid var(--color-border-line); padding: 2px 0 2px 10px; }
+.bm-ins li.s1 { border-left-color: var(--color-bad); }
+.bm-ins li.s2 { border-left-color: var(--color-warn); }
+.bm-ins li.s3 { border-left-color: var(--cds-chart-reference); }
+.bm-ins li.s4 { border-left-color: var(--color-ok); }
+.bm-ins .t { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); line-height: 1.35; }
+.bm-ins .d { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.45; margin-top: 2px; }
+.bm-ins .a { font-size: var(--cds-font-size-caption); line-height: 1.45; margin-top: 3px; }
+.bm-ins .a::before { content: "Do: "; font-weight: var(--cds-font-weight-medium); }
+.bm-ins .tag { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-fg-muted); margin-right: 6px; }
+.bm-banner { border-radius: var(--cds-radius); padding: var(--cds-pad-sm) var(--cds-pad-md); margin: 0 0 var(--cds-gap-md); border: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption); line-height: 1.45; }
+.bm-banner:empty { display: none; }
+.bm-banner.warn { border-color: var(--color-warn); }
+.bm-banner.bad { border-color: var(--color-bad); }
+.bm-banner strong { font-weight: var(--cds-font-weight-medium); }
+.bm-banner.warn strong { color: var(--color-warn); }
+.bm-banner.bad strong { color: var(--color-bad); }
+.bm-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--cds-gap-sm); }
+.bm-stat .bm-big { font-size: var(--cds-font-size-heading); font-family: var(--font-anthropic-sans); font-weight: var(--cds-font-weight-medium); }
+.bm-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--cds-gap-sm); align-items: end; margin-top: var(--cds-gap-sm); }
+.bm-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.bm-form input { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 8px; min-width: 0; }
+.bm-btn { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 12px; cursor: pointer; }
+.bm-btn.primary { background: var(--color-fg); color: var(--color-bg); border-color: var(--color-fg); }
+.bm-btn.link { border: 0; background: none; padding: 0 6px 0 0; text-decoration: underline; color: var(--color-fg-muted); }
+.bm-msg { font-size: var(--cds-font-size-caption); margin: var(--cds-gap-xs) 0 0; }
+.bm-foot { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-lg); }
+.bm-foot summary { cursor: pointer; }
+.bm-foot li { margin-bottom: 4px; }
+@media (max-width: 900px) { .bm-layout { grid-template-columns: 1fr; } .bm-aside { position: static; order: -1; } }
+@media (max-width: 520px) { .bm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bm-row2 { grid-template-columns: 1fr; } }
+@media print { .bm-tabs { display: none; } .bm-panel { break-before: page; } .bm-scroll { max-height: none; } .bm-aside { position: static; } }
+</style>
+
+<div class="bm">
+  <div class="bm-top" id="top">
+    <h1>Boss Maker Command Center</h1>
+    <div class="bm-userbar">
+      <span id="bm-updated" class="bm-ver">Loading…</span>
+      <button class="bm-btn" id="bm-refresh" type="button">Refresh</button>
+      <span class="bm-ver"><span id="bm-user"></span> · <span id="bm-version"></span></span>
+      <button class="bm-btn link" id="bm-logout" type="button">Sign out</button>
+    </div>
+  </div>
+  <p class="bm-errline" id="bm-errors" hidden></p>
+  <p class="bm-takeaway" id="takeaway">
+    <span class="owner-inline"><b data-draw="h-cash" data-source="cashStats" data-field="thisMonth" data-row="0" class="dash-skeleton">—</b> collected this month ·</span>
+    <b data-draw="h-untouched" data-source="queueStats" data-field="untouched" data-row="0" class="dash-skeleton">—</b> new leads not yet touched by a person ·
+    <b data-draw="h-calls" data-source="callStats" data-field="upcoming7" data-row="0" class="dash-skeleton">—</b> sales calls in the next 7 days ·
+    <b data-draw="h-urgent">—</b> urgent items
+  </p>
+  <div class="bm-banner owner-only" id="payday-banner" data-draw="paydayBanner" data-source="payrollStats cashStats" role="status"></div>
+
+  <div class="bm-tabs" role="tablist" aria-label="Areas">
+    <button class="bm-tab" role="tab" aria-selected="true" data-tab="overview">Overview <span class="bm-count" data-draw="cnt-overview"></span></button>
+    <button class="bm-tab" role="tab" aria-selected="false" data-tab="leads">Leads <span class="bm-count" data-draw="cnt-leads"></span></button>
+    <button class="bm-tab" role="tab" aria-selected="false" data-tab="sales">Sales calls <span class="bm-count" data-draw="cnt-sales"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="ads">Ads <span class="bm-count" data-draw="cnt-ads"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="email">Email <span class="bm-count" data-draw="cnt-email"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="money">Money &amp; clients <span class="bm-count" data-draw="cnt-money"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="team">Team &amp; payday <span class="bm-count" data-draw="cnt-team"></span></button>
+  </div>
+
+  <!-- ================= OVERVIEW ================= -->
+  <section class="bm-panel" id="overview" role="tabpanel" aria-label="Overview">
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-tiles">
+          <div class="bm-card bm-tile owner-only" id="tile-cash">
+            <div class="bm-label">Cash this month</div>
+            <div class="bm-big dash-skeleton" data-draw="cashMonth" data-source="cashStats" data-field="thisMonth" data-row="0">—</div>
+            <div class="bm-sub"><b data-draw="cashPctGoal" data-source="cashStats" data-field="pctGoal" data-row="0">—</b> of <span data-draw="goal">—</span> target · last month <b data-draw="cashLast" data-source="cashStats" data-field="lastMonth" data-row="0">—</b></div>
+            <div class="bm-spark" data-draw="sparkCash" data-source="cashByMonth" role="img" aria-label="Cash by month, last six months"></div>
+          </div>
+          <div class="bm-card bm-tile" id="tile-leads">
+            <div class="bm-label">New leads, last 7 days</div>
+            <div class="bm-big dash-skeleton" data-draw="leadsWeek" data-source="weekStats" data-field="thisWeek" data-row="0">—</div>
+            <div class="bm-sub"><b data-draw="leadsChange" data-source="weekStats" data-field="change" data-row="0">—</b> vs the week before · <b data-draw="qualRate" data-source="weekStats" data-field="qualRate" data-row="0">—</b> qualified</div>
+            <div class="bm-spark" data-draw="sparkLeads" data-source="weekly" role="img" aria-label="New leads per week, last eight weeks"></div>
+          </div>
+          <div class="bm-card bm-tile" id="tile-untouched">
+            <div class="bm-label">Leads with no human touch (3 days)</div>
+            <div class="bm-big dash-skeleton" data-draw="untouched" data-source="queueStats" data-field="untouched" data-row="0">—</div>
+            <div class="bm-sub">Longest wait <b data-draw="oldestWait">—</b> · <b data-draw="touchedCount" data-source="queueStats" data-field="touched" data-row="0">—</b> touched</div>
+          </div>
+          <div class="bm-card bm-tile" id="tile-calls">
+            <div class="bm-label">Sales calls, next 7 days</div>
+            <div class="bm-big dash-skeleton" data-draw="upcoming7" data-source="callStats" data-field="upcoming7" data-row="0">—</div>
+            <div class="bm-sub">Show rate this month <b data-draw="showRate" data-source="callStats" data-field="showRate" data-row="0">—</b> · <b data-draw="unlogged" data-source="callStats" data-field="unlogged" data-row="0">—</b> not logged</div>
+          </div>
+          <div class="bm-card bm-tile owner-only" id="tile-dues">
+            <div class="bm-label">Payments due, next 14 days</div>
+            <div class="bm-big dash-skeleton" data-draw="due14" data-source="dueStats" data-field="due14" data-row="0">—</div>
+            <div class="bm-sub">Count <b data-draw="dueCount" data-source="dueStats" data-field="count14" data-row="0">—</b> · overdue <b data-draw="overdue" data-source="dueStats" data-field="overdue" data-row="0">—</b></div>
+          </div>
+          <div class="bm-card bm-tile owner-only" id="tile-payday">
+            <div class="bm-label">Next payday</div>
+            <div class="bm-big" data-draw="nextPayday">—</div>
+            <div class="bm-sub">Send by <b data-draw="sendBy">—</b> · <b data-draw="payTotal" data-source="payrollStats" data-field="perPayday" data-row="0">—</b> base</div>
+          </div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="ov-weekly-card">
+            <h3>Lead flow by week</h3>
+            <p class="bm-note">New Sales Pipeline leads each week, split by where they are now.</p>
+            <div class="bm-legend"><span style="--sw: var(--bm-c0)">Booked a call</span><span style="--sw: var(--bm-c1)">Qualified, not booked</span><span style="--sw: var(--bm-c2)">Not qualified / incomplete</span></div>
+            <div class="bm-chart" data-draw="weeklyChart" data-source="weekly" role="img" aria-label="New leads per week by outcome"></div>
+          </div>
+          <div class="bm-card owner-only" id="ov-cash-card">
+            <h3>Cash vs costs by month</h3>
+            <p class="bm-note">The dashed line is your monthly fixed costs.</p>
+            <div class="bm-chart" data-draw="cashChart" data-source="cashByMonth cashStats" role="img" aria-label="Cash collected per month against monthly costs"></div>
+          </div>
+        </div>
+        <div class="bm-card owner-only" id="ov-conv-card">
+          <h3>Funnel: ad click to client</h3>
+          <p class="bm-note">Light bars: last 10 days. Dark bars: this month. Red: the step furthest below a typical rate (5% of clicks apply, 40% qualify, 40% of those book, 20% of held calls close).</p>
+          <div class="bm-chart" style="min-height:120px" data-draw="funnelChart" role="img" aria-label="Funnel from ad click to client won"></div>
+          <p class="bm-note" data-draw="funnelNote" style="margin-top:6px"></p>
+        </div>
+        <div class="bm-card" id="ov-funnel-card">
+          <h3>Where every open lead sits</h3>
+          <div class="bm-chart" data-draw="stageChart" data-source="stages" role="img" aria-label="Open leads by pipeline stage"></div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-overview-card">
+          <h3>Today's plan <span class="bm-note" style="margin:0">most important first</span></h3>
+          <ol data-draw="insOverview"></ol>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= LEADS ================= -->
+  <section class="bm-panel" id="leads" role="tabpanel" aria-label="Leads and setters" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-row2">
+          <div class="bm-card" id="daily-card">
+            <h3>New leads per day, last 10 days</h3>
+            <div class="bm-legend"><span style="--sw: var(--bm-c0)">Booked</span><span style="--sw: var(--bm-c1)">Qualified, not booked</span><span style="--sw: var(--bm-c2)">Other</span></div>
+            <div class="bm-chart" data-draw="dailyChart" data-source="leadsByDay" role="img" aria-label="New leads per day by outcome"></div>
+          </div>
+          <div class="bm-card" id="campaign-card">
+            <h3>Which ads bring qualified leads</h3>
+            <p class="bm-note">Leads from each campaign in the last 10 days, and how many are qualified or booked now.</p>
+            <div class="bm-chart" data-draw="campaignChart" data-source="campaigns" role="img" aria-label="Leads and qualified leads by ad campaign"></div>
+          </div>
+        </div>
+        <div class="bm-card" id="queue-card">
+          <h3>Speed to lead: the last 3 days</h3>
+          <p class="bm-note">Leads in Application Submitted, Qualified - Did Not Book or Interested. Red means nobody has called or messaged them and they've waited over 5 minutes. Click a name to open them in HighLevel.</p>
+          <div class="bm-chart short" data-draw="touchBar" data-source="queueStats" role="img" aria-label="Share of new leads touched by a person"></div>
+          <div class="bm-tablewrap bm-scroll">
+            <table class="bm-table" data-source="queue" data-row-key="contactId" aria-label="New leads">
+              <thead><tr><th data-field="name">Lead</th><th data-field="stage">Stage</th><th data-field="createdAt">Came in</th><th>Waiting</th><th data-field="touched">Human touch</th><th data-field="owner">Owner</th><th data-field="phone">Phone</th></tr></thead>
+              <tbody data-draw="queue"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="setter-card">
+            <h3>Setter desk today</h3>
+            <p class="bm-note">Leads each person messaged or called by hand today.</p>
+            <table class="bm-table" data-source="setterToday" data-row-key="owner" aria-label="Setter activity today">
+              <thead><tr><th data-field="owner">Person</th><th data-field="touchedToday" class="num">Touched today</th><th data-field="unread" class="num">Unread</th></tr></thead>
+              <tbody data-draw="setter"></tbody>
+            </table>
+          </div>
+          <div class="bm-card" id="replies-card">
+            <h3>Leads waiting on our reply</h3>
+            <div class="bm-scroll">
+              <table class="bm-table" data-source="replies" data-row-key="contactId" aria-label="Leads waiting on a reply">
+                <thead><tr><th data-field="name">Lead</th><th data-field="lastMessageAt">Waiting</th><th data-field="owner">Owner</th></tr></thead>
+                <tbody data-draw="replies"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-leads-card"><h3>Do this next: leads</h3><ol data-draw="insLeadsList" data-source="insLeads"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= SALES ================= -->
+  <section class="bm-panel" id="sales" role="tabpanel" aria-label="Sales calls" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Held this month</div><div class="bm-big" data-draw="held" data-source="callStats" data-field="held" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">No-shows</div><div class="bm-big" data-draw="noshow" data-source="callStats" data-field="noshow" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cancelled</div><div class="bm-big" data-draw="cancelled" data-source="callStats" data-field="cancelled" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Outcome not logged</div><div class="bm-big" data-draw="unlogged2" data-source="callStats" data-field="unlogged" data-row="0">—</div></div>
+        </div>
+        <div class="bm-card" id="calls-week-card">
+          <h3>Sales calls by week</h3>
+          <div class="bm-legend"><span style="--sw: var(--color-ok)">Showed</span><span style="--sw: var(--color-bad)">No-show</span><span style="--sw: var(--color-warn)">Not logged</span><span style="--sw: var(--cds-chart-muted)">Cancelled</span><span style="--sw: var(--bm-c0)">Booked ahead</span></div>
+          <div class="bm-chart" data-draw="callsWeekChart" data-source="callsByWeek" role="img" aria-label="Sales calls per week by outcome"></div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="upcoming-card">
+            <h3>On the books</h3>
+            <div class="bm-scroll">
+              <table class="bm-table" data-source="calls" data-row-key="id" aria-label="Upcoming calls">
+                <thead><tr><th data-field="start">When</th><th data-field="title">Who</th><th data-field="calendar">Type</th></tr></thead>
+                <tbody data-draw="upcoming"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="bm-card" id="unlogged-card">
+            <h3>Log these outcomes</h3>
+            <p class="bm-note">Past calls still marked confirmed. Mark showed or no-show in HighLevel.</p>
+            <div class="bm-scroll">
+              <table class="bm-table" data-source="calls" data-row-key="id" aria-label="Calls with no outcome logged">
+                <thead><tr><th data-field="start">When</th><th data-field="title">Who</th><th data-field="calendar">Type</th></tr></thead>
+                <tbody data-draw="unloggedList"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="bm-card" id="recordings-card">
+          <h3>Recent recorded calls (Fathom)</h3>
+          <div class="bm-scroll">
+            <table class="bm-table" data-source="fathom" data-row-key="id" aria-label="Recent recorded calls">
+              <thead><tr><th data-field="date">Date</th><th data-field="title">Call</th><th data-field="invitees">With</th></tr></thead>
+              <tbody data-draw="recordings"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-sales-card"><h3>Do this next: sales</h3><ol data-draw="insSalesList" data-source="insSales"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= ADS ================= -->
+  <section class="bm-panel" id="ads" role="tabpanel" aria-label="Ads" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Ad spend, 10 days</div><div class="bm-big" data-draw="ad-spend">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cost per lead</div><div class="bm-big" data-draw="ad-cpl">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cost per qualified lead</div><div class="bm-big" data-draw="ad-cpql">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cost per booked call</div><div class="bm-big" data-draw="ad-cpb">—</div></div>
+        </div>
+        <div class="bm-card" id="ads-chart-card">
+          <h3>Where the money went</h3>
+          <p class="bm-note">Top ads by spend in the last 10 days. Green: scale it. Red: spending with no qualified leads.</p>
+          <div class="bm-chart" style="min-height:120px" data-draw="adsChart" role="img" aria-label="Spend and qualified leads per ad"></div>
+        </div>
+        <div class="bm-card" id="ads-rank-card">
+          <h3>Every ad, ranked</h3>
+          <p class="bm-note">Best first: lowest cost per qualified lead. Leads, qualified and booked come from HighLevel, matched to each ad by its campaign and ad name. Platforms: <span data-draw="ad-platforms">—</span>.</p>
+          <div class="bm-tablewrap bm-scroll">
+            <table class="bm-table" aria-label="Ads ranked">
+              <thead><tr><th class="num">#</th><th>Ad</th><th class="num">Spend</th><th class="num">CTR</th><th class="num">Leads</th><th class="num">Qualified</th><th class="num">Booked</th><th class="num">Per qualified</th><th>Call</th></tr></thead>
+              <tbody data-draw="adsTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-ads-card"><h3>Do this next: ads</h3><ol data-draw="insAdsList"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= EMAIL ================= -->
+  <section class="bm-panel" id="email" role="tabpanel" aria-label="Email campaigns" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Sent, last 14 days</div><div class="bm-big" data-draw="em-sent">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Reply rate (real replies)</div><div class="bm-big" data-draw="em-reply">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Bounce rate</div><div class="bm-big" data-draw="em-bounce">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Interested</div><div class="bm-big" data-draw="em-int">—</div></div>
+        </div>
+        <div class="bm-card" id="email-chart-card">
+          <h3>Sending by day</h3>
+          <p class="bm-note">Emails sent each day, all campaigns, with replies labelled. Cold email from Instantly. In HighLevel, last 10 days: <b data-draw="em-cold">—</b>.</p>
+          <div class="bm-chart" data-draw="emailChart" role="img" aria-label="Emails sent and replies per day"></div>
+        </div>
+        <div class="bm-card" id="email-camp-card">
+          <h3>Campaigns</h3>
+          <p class="bm-note">Reply rate counts real replies only (out-of-office replies left out). Red: replies under 1.5% after 300 contacted, or bounces over 2%.</p>
+          <div class="bm-tablewrap bm-scroll">
+            <table class="bm-table" aria-label="Email campaigns">
+              <thead><tr><th>Campaign</th><th>Status</th><th class="num">Contacted</th><th class="num">Sent</th><th class="num">Replies</th><th class="num">Reply rate</th><th class="num">Bounced</th><th class="num">Interested</th><th class="num">Leads left</th></tr></thead>
+              <tbody data-draw="emailTable"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-card" id="email-inbox-card">
+          <h3>Sending inboxes</h3>
+          <p class="bm-note"><span data-draw="em-inboxes">—</span>. Warm-up score under 80 is shown in red.</p>
+          <div class="bm-scroll">
+            <table class="bm-table" aria-label="Sending inboxes">
+              <thead><tr><th>Inbox</th><th>Sends as</th><th>Status</th><th class="num">Warm-up</th></tr></thead>
+              <tbody data-draw="emailInboxTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-email-card"><h3>Do this next: email</h3><ol data-draw="insEmailList"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= MONEY ================= -->
+  <section class="bm-panel" id="money" role="tabpanel" aria-label="Money" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Cash this month</div><div class="bm-big" data-draw="m-cash" data-source="cashStats" data-field="thisMonth" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Month pace</div><div class="bm-big" data-draw="m-pace" data-source="cashStats" data-field="pace" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Costs covered</div><div class="bm-big" data-draw="pctCosts" data-source="cashStats" data-field="pctCosts" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Open pipeline value</div><div class="bm-big" data-draw="m-pipe" data-source="pipeValue" data-field="value" data-row="0">—</div></div>
+        </div>
+        <div class="bm-card" id="cash-chart-card">
+          <h3>Cash vs costs by month</h3>
+          <p class="bm-note">Stripe (inside HighLevel) and Whop combined, without refunds or your test purchases. Dashed line: monthly costs.</p>
+          <div class="bm-chart" data-draw="cashChart" data-source="cashByMonth cashStats" role="img" aria-label="Cash collected per month against monthly costs"></div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="econ-card">
+            <h3>What a client costs</h3>
+            <p class="bm-note" data-draw="ec-sub">—</p>
+            <div class="bm-stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+              <div class="bm-stat"><div class="bm-label">Cost to win a client (all costs)</div><div class="bm-big" data-draw="ec-client">—</div></div>
+              <div class="bm-stat"><div class="bm-label">Ad spend per client</div><div class="bm-big" data-draw="ec-ads">—</div></div>
+              <div class="bm-stat"><div class="bm-label">Cash per held sales call</div><div class="bm-big" data-draw="ec-call">—</div></div>
+              <div class="bm-stat"><div class="bm-label">Cash back per $1 of ads</div><div class="bm-big" data-draw="ec-roas">—</div></div>
+            </div>
+          </div>
+          <div class="bm-card" id="runway-card">
+            <h3>Runway</h3>
+            <div class="bm-big" data-draw="rw-weeks">—</div>
+            <p class="bm-note" data-draw="rw-sub">—</p>
+            <form class="bm-form" id="runway-form" data-draw="rw-form" autocomplete="off">
+              <label>Cash on hand today ($)<input name="cash" type="number" min="0" step="1" required></label>
+              <div><button class="bm-btn primary" type="submit">Save</button></div>
+              <p class="bm-msg" hidden></p>
+            </form>
+          </div>
+        </div>
+        <div class="bm-card" id="delivery-card">
+          <h3>Client delivery</h3>
+          <p class="bm-note" data-draw="deliveryNote">—</p>
+          <div class="bm-scroll">
+            <table class="bm-table" aria-label="Client delivery">
+              <thead><tr><th>Client</th><th>Phase</th><th class="num">Day</th><th>Progress</th><th>Next step</th></tr></thead>
+              <tbody data-draw="deliveryTable"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="dues-card">
+            <h3>Upcoming payments</h3>
+            <p class="bm-note">Plan installments in Whop, plus $4,300 activations 30 days after a $1,000 deposit.</p>
+            <table class="bm-table" data-source="dues" data-row-key="key" aria-label="Upcoming payments">
+              <thead><tr><th data-field="due">Due</th><th data-field="name">Client</th><th data-field="what">For</th><th data-field="amount" class="num">Amount</th></tr></thead>
+              <tbody data-draw="dues"></tbody>
+            </table>
+          </div>
+          <div class="bm-card" id="failed-card">
+            <h3>Failed payments not recovered</h3>
+            <p class="bm-note">Last 90 days.</p>
+            <table class="bm-table" data-source="failed" data-row-key="key" aria-label="Failed payments">
+              <thead><tr><th data-field="date">Date</th><th data-field="name">Who</th><th data-field="amount" class="num">Amount</th><th data-field="reason">Why</th></tr></thead>
+              <tbody data-draw="failed"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-card" id="refunds-card">
+          <h3>Refunds and disputes</h3>
+          <p class="bm-note">Last 180 days, from HighLevel and Whop. <span data-draw="refundsNote"></span></p>
+          <table class="bm-table" aria-label="Refunds and disputes">
+            <thead><tr><th>Date</th><th>Type</th><th>Who</th><th>Status</th><th class="num">Amount</th></tr></thead>
+            <tbody data-draw="refundsTable"></tbody>
+          </table>
+        </div>
+        <div class="bm-card" id="deals-card">
+          <h3>Clients and deals</h3>
+          <p class="bm-note">Every deal in the DFY, DWY and Strategy Session pipelines.</p>
+          <table class="bm-table" data-source="deals" data-row-key="id" aria-label="Client deals">
+            <thead><tr><th data-field="name">Client</th><th data-field="offer">Offer</th><th data-field="plan">Plan</th><th data-field="status">Status</th><th data-field="value" class="num">Value</th><th data-field="createdAt">Since</th></tr></thead>
+            <tbody data-draw="deals"></tbody>
+          </table>
+        </div>
+        <div class="bm-card" id="ledger-card">
+          <h3>Recent payments</h3>
+          <div class="bm-scroll">
+            <table class="bm-table" data-source="cash" data-row-key="key" aria-label="Recent payments">
+              <thead><tr><th data-field="date">Date</th><th data-field="name">Client</th><th data-field="product">For</th><th data-field="rail">Paid through</th><th data-field="amount" class="num">Amount</th></tr></thead>
+              <tbody data-draw="ledger"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-money-card"><h3>Do this next: money</h3><ol data-draw="insMoneyList"></ol></div>
+        <div class="bm-card bm-ins" id="ins-clients-card"><h3>Do this next: clients</h3><ol data-draw="insClientsList"></ol></div>
+        <div class="bm-card bm-ins" id="ins-delivery-card"><h3>Do this next: delivery</h3><ol data-draw="insDeliveryList"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= TEAM ================= -->
+  <section class="bm-panel" id="team" role="tabpanel" aria-label="Team and payday" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-card" id="score-card">
+          <h3>Scorecards</h3>
+          <p class="bm-note">Each person against today's targets. Green is on target, red is behind.</p>
+          <div class="bm-scores" data-draw="scoreCards"></div>
+          <form class="bm-form" id="score-form" data-draw="sc-form" autocomplete="off" style="max-width:420px">
+            <label>Setter target: leads touched per day<input name="target" type="number" min="1" max="500" step="1" required></label>
+            <div><button class="bm-btn" type="submit">Save target</button></div>
+            <p class="bm-msg" hidden></p>
+          </form>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="payvcash-card">
+            <h3>This month: cash vs what goes out</h3>
+            <div class="bm-chart" data-draw="payVsCash" data-source="cashStats payrollStats" role="img" aria-label="Cash this month compared with payroll and fixed costs"></div>
+          </div>
+          <div class="bm-card" id="payday-schedule">
+            <h3>Paydays</h3>
+            <p class="bm-note">The 5th and 20th for everyone (Andrae's schedule). Weekend paydays move to Monday. Send the ACH 2 business days early.</p>
+            <table class="bm-table" aria-label="Upcoming paydays">
+              <thead><tr><th>Payday</th><th>Send by</th><th>Covers</th><th>In</th></tr></thead>
+              <tbody data-draw="paySchedule"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-card" id="payroll-roster">
+          <h3>Who gets paid</h3>
+          <p class="bm-note">Base pay per payday. Commissions and bonuses are added when earned.</p>
+          <table class="bm-table" data-source="payroll" data-row-key="id" aria-label="Payroll list">
+            <thead><tr><th data-field="name">Name</th><th data-field="role">Role</th><th data-field="amount" class="num">Per payday</th><th data-field="method">Paid by</th><th></th></tr></thead>
+            <tbody data-draw="roster"></tbody>
+          </table>
+          <p class="bm-note" data-draw="rosterNotes" style="margin-top:8px"></p>
+          <form class="bm-form" id="payroll-form" autocomplete="off">
+            <input type="hidden" name="docId" value="">
+            <label>Name<input name="pname" required maxlength="80"></label>
+            <label>Role<input name="role" maxlength="80"></label>
+            <label>Per payday ($)<input name="amount" type="number" min="0" step="1" required></label>
+            <label>Paid by<input name="method" maxlength="80" placeholder="e.g. ACH to Payoneer"></label>
+            <label>Notes<input name="notes" maxlength="200"></label>
+            <div><button class="bm-btn primary" type="submit">Save</button> <button class="bm-btn" type="reset">Clear</button></div>
+          </form>
+          <p class="bm-msg bm-ok" id="payroll-saved" hidden>Saved.</p>
+          <p class="bm-msg bm-bad" id="payroll-unsaved" hidden>That wasn't saved. Only the owner can change the payroll list.</p>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-team-card"><h3>Do this next: team</h3><ol data-draw="insTeamList" data-source="insTeam"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+
+  <details class="bm-foot" id="notes">
+    <summary>How these numbers are worked out</summary>
+    <ul>
+      <li>Numbers refresh every 2 minutes while this page is open; Refresh pulls them straight from HighLevel, Whop, Fathom and your ad platforms.</li>
+      <li>Ads: each ad's spend comes from the ad platform. Its leads come from HighLevel, matched when the lead's utm_campaign and utm_content equal the ad's campaign and ad names.</li>
+      <li>Suggestions are rules applied to the live numbers: red is urgent, amber is worth watching, blue is an opportunity, green is going well.</li>
+      <li>Human touch: a person sent a message or made a call from HighLevel or Sendblue. Automated texts, emails and reminder calls don't count. It's read from the 100 most recently active conversations (about two to three days). "No recent activity to check" means the lead's conversation is older than that.</li>
+      <li>Lead flow by week counts new Sales Pipeline leads by the week they came in, split by the stage they're in now. Qualified means Qualified - Did Not Book, Interested, or any booked or paid stage.</li>
+      <li>Show rate: showed ÷ (showed + no-show). Calls still marked confirmed after they happened aren't counted until logged.</li>
+      <li>Month pace: cash so far this month, projected to the full month at the same daily rate.</li>
+      <li>Open pipeline value: what HighLevel holds as open value in the Sales Pipeline (mostly $9,800 per qualified lead).</li>
+      <li>Email: from Instantly. Real replies leave out automatic replies. Cold-email applications are HighLevel leads whose campaign tag starts with cold-.</li>
+      <li>Funnel: clicks, applications, qualified and booked use the last 10 days; calls held and clients won use this month, so the last two steps aren't the same people as the first four.</li>
+      <li>Cost to win a client: about $16,300 of monthly costs divided by clients won (DFY and DWY) in the last 30 days. Ad spend per client uses the last 10 days of spend times three. Runway uses the cash on hand you enter and the average shortfall of the last three full months.</li>
+      <li>Client delivery: phase, day and tasks from the Fulfillment Desk when it's connected. Day 60 is the end of the program; past day 45 and not yet at Launch counts as at risk.</li>
+      <li>Fixed figures you set: $100K/month cash target, about $16,300/month in costs, the $9,800 DFY price, paydays on the 5th and 20th, and the $4,300 activation 30 days after a $1,000 deposit.</li>
+    </ul>
+  </details>
+</div>
+
+</div>
+
+<script>
+// Minimal runtime for the standalone page: the same dash.* calls the Claude dashboard used,
+// fed from this site's own /api/data.
+window.dash = (function () {
+  const loaders = {}; const calcs = {}; const draws = {}; const made = new WeakMap();
+  let raw = { sources: {}, errors: {} }; let cache = {}; let loading = true;
+  const colors = ['var(--c0)', 'var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
+  function rowsOf(out) { if (Array.isArray(out)) return out; if (out && Array.isArray(out.rows)) return out.rows; if (out && Array.isArray(out.data)) return out.data; return []; }
+  async function loadSource(id) {
+    if (raw.errors[id]) return { status: 'error', data: [], message: raw.errors[id] };
+    if (!(id in raw.sources)) return { status: loading ? 'loading' : 'missing', data: [] };
+    const answer = raw.sources[id];
+    if (!loaders[id]) return { status: 'ok', data: rowsOf(answer) };
+    try {
+      const items = Array.isArray(answer) ? answer : [answer];
+      const out = await loaders[id]({ answer, items, args: {}, call: () => Promise.reject(new Error('not available')) });
+      return { status: 'ok', data: rowsOf(out), truncated: !!(out && out.truncated) };
+    } catch (e) { return { status: 'error', data: [], message: String(e && e.message || e) }; }
+  }
+  async function compute() {
+    const next = {};
+    for (const id of Object.keys(loaders).concat(Object.keys(raw.sources))) if (!next[id]) next[id] = await loadSource(id);
+    const resolve = (id, seen) => {
+      if (next[id]) return next[id];
+      const c = calcs[id]; if (!c) return { status: loading ? 'loading' : 'missing', data: [] };
+      if (seen.has(id)) return { status: 'error', data: null };
+      seen.add(id);
+      const ins = c.inputs.map((i) => resolve(i, seen));
+      let r;
+      if (ins.some((x) => x.status === 'loading')) r = { status: 'loading', data: null };
+      else if (ins.some((x) => x.status !== 'ok')) r = { status: 'error', data: null, message: 'An input did not load' };
+      else { try { r = { status: 'ok', data: c.fn(...ins.map((x) => x.data)) }; } catch (e) { console.error(id, e); r = { status: 'error', data: null, message: String(e && e.message || e) }; } }
+      next[id] = r; return r;
+    };
+    Object.keys(calcs).forEach((id) => resolve(id, new Set()));
+    cache = next;
+  }
+  function runDraws(only) {
+    (only ? [only] : Object.keys(draws)).forEach((name) => {
+      if (!draws[name]) return;
+      document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => {
+        if (el.closest('[hidden]')) return;
+        const d = draws[name];
+        try {
+          if (typeof d === 'function') d(el);
+          else { if (!made.has(el)) made.set(el, d.mount ? d.mount(el) : undefined); if (d.update) d.update(el, made.get(el)); }
+        } catch (e) { console.error('draw ' + name, e); }
+      });
+    });
+  }
+  let resizeT;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => runDraws(), 150); });
+  return {
+    colors,
+    loader: (id, o) => { loaders[id] = o.fn; },
+    calc: (id, o) => { calcs[id] = o; },
+    draw: (name, f) => { if (f === undefined) { runDraws(name); return; } draws[name] = f; },
+    data: (id) => cache[id] || { status: loading ? 'loading' : 'missing', data: [] },
+    params: () => ({}), setParams: () => {}, resetParams: () => {},
+    setLink: (name) => { try { history.replaceState(null, '', '#' + name); } catch (e) {} runDraws(); },
+    refresh: () => {}, onData: () => {},
+    _set: async (payload, stillLoading) => { raw = payload; loading = !!stillLoading; await compute(); runDraws(); },
+    _redraw: async () => { await compute(); runDraws(); },
+    _drawOnly: () => runDraws()
+  };
+})();
+</script>
+
+<script>
+(function () {
+  // Calls window: start of this month through 15 days from today, at day boundaries.
+  const now = new Date();
+  const from = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 15).getTime();
+  const wkTo = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const wkFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  dash.setParams({ callsFrom: String(from), callsTo: String(to), wkFrom: wkFrom.toISOString(), wkTo: wkTo.toISOString() });
+})();
+
+window.BM = {
+  TZ: 'America/New_York',
+  GHL: 'https://app.gohighlevel.com/v2/location/WvkHlM6U3y7H35pOKYLg/contacts/detail/',
+  money(n) { return n == null || isNaN(n) ? '—' : '$' + Math.round(n).toLocaleString('en-US'); },
+  short(n) { if (n == null || isNaN(n)) return '—'; const a = Math.abs(n); return a >= 1000 ? '$' + (n / 1000).toFixed(a >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'K' : '$' + Math.round(n); },
+  pct(x) { return x == null || isNaN(x) ? '—' : Math.round(x * 100) + '%'; },
+  when(iso) { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? '—' : d.toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); },
+  day(iso) { if (!iso) return '—'; const d = new Date(iso.length === 10 ? iso + 'T12:00:00Z' : iso); return isNaN(d) ? '—' : d.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' }); },
+  ago(iso) { if (!iso) return '—'; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); if (m < 60) return m + ' min'; const h = Math.floor(m / 60); if (h < 24) return h + 'h ' + (m % 60) + 'm'; const d = Math.floor(h / 24); return d + 'd ' + (h % 24) + 'h'; },
+  one(id) { const s = dash.data(id); return s.status === 'ok' && Array.isArray(s.data) && s.data.length ? s.data[0] : null; },
+  text(el, id, f) { const s = dash.data(id); if (s.status === 'loading') { el.textContent = '—'; return; } el.classList.remove('dash-skeleton'); el.textContent = s.status === 'ok' ? f(s) : '—'; },
+  cell(tr, text, cls) { const td = document.createElement('td'); if (cls) td.className = cls; if (text instanceof Node) td.appendChild(text); else td.textContent = text == null || text === '' ? '—' : String(text); tr.appendChild(td); return td; },
+  pill(text, kind) { const s = document.createElement('span'); s.className = 'bm-pill' + (kind ? ' ' + kind : ''); s.textContent = text; return s; },
+  link(text, url) { if (!/^https?:\/\//.test(url || '')) { const s = document.createElement('span'); s.textContent = text; return s; } const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; return a; },
+  table(tbody, id, rows, cols, fill, emptyText) {
+    const s = dash.data(id);
+    tbody.replaceChildren();
+    if (s.status !== 'ok') {
+      if (s.status === 'error') { const tr = document.createElement('tr'); const td = BM.cell(tr, "Couldn't load this."); td.colSpan = cols; td.className = 'bm-empty'; tbody.appendChild(tr); }
+      return;
+    }
+    if (!rows.length) { const tr = document.createElement('tr'); const td = BM.cell(tr, emptyText); td.colSpan = cols; td.className = 'bm-empty'; tbody.appendChild(tr); return; }
+    rows.forEach((r) => { const tr = document.createElement('tr'); fill(tr, r); tbody.appendChild(tr); });
+  }
+};
+
+// Series colors for legends drawn in HTML.
+document.querySelectorAll('.bm').forEach((el) => { ['--bm-c0', '--bm-c1', '--bm-c2'].forEach((v, i) => el.style.setProperty(v, dash.colors[i === 2 ? 3 : i] || 'gray')); });
+</script>
+
+<script>
+// ---------- Loaders: turn each connector answer into rows ----------
+dash.loader('leads', {
+  description: 'Flattens each HighLevel opportunity into one row, with its stage and owner named.',
+  fn: ({ answer }) => {
+    if (!answer || answer.success === false) throw new Error((answer && (answer.error && (answer.error.message || answer.error))) || 'HighLevel returned no data');
+    const d = answer.data || answer;
+    const st = { '2ce43fe9-53d1-44da-8a9e-ed42480cd4fb': 'Application Submitted', '7e09c373-fd40-4b61-9f72-992a315a1ac7': 'Qualified - Did Not Book', '48443b80-5957-461b-a302-9358d33ccbac': 'Interested - Follow Up', '9efd81c6-4772-4c26-b27f-a7e8ee12c736': 'Nurture - Not Now', '3aca3428-5625-457b-91f8-c516858a8ff2': 'Discovery Call Booked', '06aaefa2-9551-444c-a51c-0205549ee9f6': 'Follow-Up Call Booked', '9d48d7ce-f1d3-46e9-a3b1-5c82cf8336ff': 'Extraction Paid' };
+    const who = { tFzOdiAm8cUFhMf5BLVB: 'Andrae', KovStUJUyA20Wy8BacBk: 'Errol', mLi5SuDXRcqqMYuWbD6p: 'Concierge Desk' };
+    const rows = (d.opportunities || []).map((o) => ({
+      id: o.id, contactId: o.contactId, name: o.name || (o.contact && o.contact.name) || '',
+      stage: st[o.pipelineStageId] || 'Other', status: o.status, createdAt: o.createdAt,
+      owner: o.assignedTo ? (who[o.assignedTo] || 'Other') : 'Unassigned',
+      phone: (o.contact && o.contact.phone) || '', source: o.source || '',
+      campaign: (o.attributions && o.attributions[0] && o.attributions[0].utmCampaign) || '',
+      ad: (o.attributions && o.attributions[0] && o.attributions[0].utmContent) || '',
+      adset: (o.attributions && o.attributions[0] && o.attributions[0].utmMedium) || ''
+    }));
+    return { rows, columns: ['id', 'contactId', 'name', 'stage', 'status', 'createdAt', 'owner', 'phone', 'source', 'campaign', 'ad', 'adset'], truncated: (d.total || 0) > rows.length };
+  }
+});
+
+dash.loader('stages', {
+  description: "Reads HighLevel's count of leads in each Sales Pipeline stage, in pipeline order.",
+  fn: ({ answer }) => {
+    if (!answer || answer.success === false) throw new Error((answer && (answer.error && (answer.error.message || answer.error))) || 'HighLevel returned no data');
+    const d = answer.data || answer;
+    const order = [['2ce43fe9-53d1-44da-8a9e-ed42480cd4fb', 'Application Submitted'], ['7e09c373-fd40-4b61-9f72-992a315a1ac7', 'Qualified - Did Not Book'], ['48443b80-5957-461b-a302-9358d33ccbac', 'Interested - Follow Up'], ['9efd81c6-4772-4c26-b27f-a7e8ee12c736', 'Nurture - Not Now'], ['3aca3428-5625-457b-91f8-c516858a8ff2', 'Discovery Call Booked'], ['06aaefa2-9551-444c-a51c-0205549ee9f6', 'Follow-Up Call Booked'], ['9d48d7ce-f1d3-46e9-a3b1-5c82cf8336ff', 'Extraction Paid']];
+    const agg = {}; (d.stageAggregations || []).forEach((a) => { agg[a.pipelineStageId] = a; });
+    const rows = order.map(([id, name], i) => ({ order: i + 1, stage: name, count: agg[id] ? Number(agg[id].totalCount) || 0 : 0, openValue: agg[id] ? Number(agg[id].openValue) || 0 : 0 }));
+    return { rows, columns: ['order', 'stage', 'count', 'openValue'] };
+  }
+});
+
+dash.loader('convos', {
+  description: 'One row per HighLevel conversation: who owns it, when a person last messaged or called, and whether the lead spoke last.',
+  fn: ({ answer }) => {
+    if (!answer || answer.success === false) throw new Error((answer && (answer.error && (answer.error.message || answer.error))) || 'HighLevel returned no data');
+    const d = answer.data || answer;
+    const who = { tFzOdiAm8cUFhMf5BLVB: 'Andrae', KovStUJUyA20Wy8BacBk: 'Errol', mLi5SuDXRcqqMYuWbD6p: 'Concierge Desk' };
+    const iso = (ms) => (ms ? new Date(Number(ms)).toISOString() : '');
+    const rows = (d.conversations || []).filter((c) => c.contactId).map((c) => {
+      const manual = c.lastOutboundMessageAction === 'manual';
+      const human = c.lastManualMessageDate || (manual ? (c.lastCallTimestamp || c.lastMessageDate) : null);
+      return {
+        contactId: c.contactId, name: c.fullName || c.contactName || '',
+        owner: c.assignedTo ? (who[c.assignedTo] || 'Other') : 'Unassigned',
+        lastMessageAt: iso(c.lastMessageDate), lastDirection: c.lastMessageDirection || '',
+        lastHumanTouchAt: iso(human), unread: Number(c.unreadCount) || 0,
+        isLead: Array.isArray(c.opportunities) && c.opportunities.length > 0
+      };
+    });
+    return { rows, columns: ['contactId', 'name', 'owner', 'lastMessageAt', 'lastDirection', 'lastHumanTouchAt', 'unread', 'isLead'], truncated: (d.total || 0) > rows.length };
+  }
+});
+
+dash.loader('calls', {
+  description: "One row per appointment on Errol's HighLevel calendars, with the calendar named.",
+  fn: ({ answer }) => {
+    if (!answer || answer.success === false) throw new Error((answer && (answer.error && (answer.error.message || answer.error))) || 'HighLevel returned no data');
+    const d = answer.data || answer;
+    const cal = { R3zVS21uFquMEHFNPLtq: 'Sales call', v1Mitiui8YH5T4mnQ8kY: 'Sales call', PqNoPcbrdT1Cbaaax8hV: 'Strategy session', Qp09H2O6oUIJK8naDESV: 'Extraction session', '5aebrsBElsGhb1SQJ33X': 'Implementation', uWQhmW2JtFgjZFILP23n: 'Boss Maker review', wh14DtoqhKmwz9eCjHKg: "Founder's session", '9PwmDaoK5SZRhXwpvKv3': 'Complimentary session', ncfncayKri0zhNm1RHPj: 'Customer support', kruKvmstZ3AIUSvjwau4: 'Quick call (Andrae)', qFncvkoPDtI2S2zwgX59: 'Lane review' };
+    const rows = (d.events || []).filter((e) => !e.deleted).map((e) => ({
+      id: e.id, contactId: e.contactId || '', title: e.title || '', calendar: cal[e.calendarId] || 'Other',
+      start: e.startTime ? new Date(e.startTime).toISOString() : '', status: e.appointmentStatus || e.appoinmentStatus || ''
+    }));
+    rows.sort((a, b) => a.start.localeCompare(b.start));
+    return { rows, columns: ['id', 'contactId', 'title', 'calendar', 'start', 'status'] };
+  }
+});
+
+dash.loader('txns', {
+  description: 'One row per HighLevel payment transaction (Stripe and Whop-routed).',
+  fn: ({ answer }) => {
+    if (!answer || answer.success === false) throw new Error((answer && (answer.error && (answer.error.message || answer.error))) || 'HighLevel returned no data');
+    const d = answer.data || answer;
+    const list = Array.isArray(d.data) ? d.data : [];
+    const rows = list.map((t) => ({
+      id: t._id, date: t.createdAt || '', name: t.contactName || '', email: (t.contactEmail || '').toLowerCase(),
+      product: t.entitySourceName || '', amount: Number(t.amount) || 0, refunded: Number(t.amountRefunded) || 0,
+      status: t.status || '', provider: t.paymentProviderType === 'stripe' ? 'Stripe' : (t.customProvider && /whop/i.test(t.customProvider.name || '') ? 'Whop' : (t.paymentProviderType || '')),
+      chargeId: t.chargeId || '',
+      reason: (t.chargeSnapshot && t.chargeSnapshot.last_payment_error && t.chargeSnapshot.last_payment_error.decline_code) || ''
+    }));
+    return { rows, columns: ['id', 'date', 'name', 'email', 'product', 'amount', 'refunded', 'status', 'provider', 'chargeId', 'reason'], truncated: (Number(d.totalCount) || 0) > rows.length };
+  }
+});
+
+dash.loader('whopPay', {
+  description: 'One row per Whop payment, with the buyer name from the billing address.',
+  fn: ({ answer, items }) => {
+    const all = items && items.length ? items : [answer];
+    const bad = all.find((x) => x && x.error); if (bad) throw new Error(bad.error.message || String(bad.error));
+    const a = all.find((x) => x && Array.isArray(x.data));
+    if (!a) throw new Error('Whop returned no payment list');
+    const list = a.data;
+    const rows = list.map((p) => ({
+      id: p.id, date: p.paid_at || p.created_at || '', name: (p.billing_address && p.billing_address.name) || (p.user && p.user.name) || '',
+      email: (p.customer_email || '').toLowerCase(),
+      product: (p.line_items && p.line_items[0] && p.line_items[0].product_title) || '',
+      amount: Number(p.usd_total && p.usd_total.amount) || 0, refunded: Number(p.refunded_amount && p.refunded_amount.amount) || 0,
+      status: p.status || '', substatus: p.substatus || '', membershipId: p.membership_id || '',
+      viaHighLevel: !!(p.metadata && p.metadata.source === 'gohighlevel'), reason: p.failure_message || ''
+    }));
+    return { rows, columns: ['id', 'date', 'name', 'email', 'product', 'amount', 'refunded', 'status', 'substatus', 'membershipId', 'viaHighLevel', 'reason'], truncated: !!(a.page_info && a.page_info.has_next_page) };
+  }
+});
+
+dash.loader('whopMem', {
+  description: 'One row per live Whop membership, with how many plan payments are made and owed.',
+  fn: ({ answer, items }) => {
+    const all = items && items.length ? items : [answer];
+    const bad = all.find((x) => x && x.error); if (bad) throw new Error(bad.error.message || String(bad.error));
+    const a = all.find((x) => x && Array.isArray(x.data));
+    if (!a) throw new Error('Whop returned no membership list');
+    const list = a.data;
+    const rows = list.map((m) => ({
+      id: m.id, product: (m.product && m.product.title) || '', status: m.status || '',
+      renewal: Number(m.renewal_price && m.renewal_price.amount) || 0,
+      paymentsMade: m.split_pay_current_payments == null ? null : Number(m.split_pay_current_payments),
+      paymentsRequired: m.split_pay_required_payments == null ? null : Number(m.split_pay_required_payments),
+      periodEnd: m.current_period_end || '', cancelAtPeriodEnd: !!m.cancel_at_period_end
+    }));
+    return { rows, columns: ['id', 'product', 'status', 'renewal', 'paymentsMade', 'paymentsRequired', 'periodEnd', 'cancelAtPeriodEnd'] };
+  }
+});
+
+dash.loader('deals', {
+  description: 'One row per deal in the DFY, DWY and Strategy Session pipelines, with the offer and plan named.',
+  fn: ({ answer }) => {
+    if (!answer || answer.success === false) throw new Error((answer && (answer.error && (answer.error.message || answer.error))) || 'HighLevel returned no data');
+    const d = answer.data || answer;
+    const pipe = { bFXHti2GcN3TSLYbeZsc: 'DFY ($9,800)', QCJUMmsS3xDuSxycFX3E: 'DFY ($12K series)', oosMogPqwj49WvkLwmMZ: 'DWY', tK04xBQ1lBEEyexVC8J5: 'Strategy Session' };
+    const st = { 'c8e47a22-3b64-4201-b33a-7e163db71d62': 'Pay in full', '418197ee-8e12-496f-b18b-6238d8cce574': '2-pay', 'fee9d9a3-f25d-42c5-ae99-d14aba97f554': '3-pay', 'd4f364f1-436f-42b1-97cf-a7a8f4ed4adf': '4-pay', 'e9022e50-2f6d-49cf-b84b-cf7e47adf5df': 'Deposit', '49bc8b59-1b21-441d-bcc9-d93b4ae3ab5a': 'Pay in full', 'ef926d55-ee98-4bf1-b338-990645847623': 'Payment plan', '53851c54-53a3-44a9-bd97-e9ace5e4a98c': '2-pay', '55590302-bd72-47cc-92f7-74230daeefa1': '$4K x 3', '9a03e69a-6dff-4c97-bd71-3ec909e9245a': '$3K x 4', 'cb2ae1da-e01d-4141-933d-af3bc48d5c91': 'Bridge', 'b0417b59-77ee-419b-9f53-48a86acc429b': 'Deposit', '0a265e5a-3db8-48a6-9508-c23cfa13aa30': 'Pay in full', '483ca8cd-1680-4ddc-bb47-7dcf609d1da2': 'Payment plan', '80f86c96-9225-4609-8c8d-485242808131': 'Call booked', '07635478-1eec-4320-b13b-29df626c544c': 'WhatsApp', '9be0d5eb-097c-4bc9-9b9f-e106257d577b': 'Slack', 'cf99b9a2-7f2d-4d8d-a815-152eddefd3b1': 'Onboarding complete', 'd86cddfc-70d3-453d-a476-3f3c1f09f454': 'Card failed (plan)', 'd65b85fe-e233-4ee6-a19b-f3b8c7e920b3': 'Purchased', 'f79bb14b-b2fa-467e-9483-766bc74b3350': 'Call booked', '7759f403-95e6-475f-be4c-f7b59acf4f0a': 'WhatsApp' };
+    const rows = (d.opportunities || []).map((o) => ({
+      id: o.id, contactId: o.contactId, name: o.name || '', offer: pipe[o.pipelineId] || 'Other', plan: st[o.pipelineStageId] || 'Other',
+      status: o.status || '', value: Number(o.monetaryValue) || 0, createdAt: o.createdAt || ''
+    }));
+    return { rows, columns: ['id', 'contactId', 'name', 'offer', 'plan', 'status', 'value', 'createdAt'], truncated: (d.total || 0) > rows.length };
+  }
+});
+
+dash.loader('fathom', {
+  description: "Fathom's recent meetings, one row each.",
+  fn: ({ answer }) => {
+    const items = (answer && answer.items) || [];
+    return { rows: items.map((m) => ({
+      id: String(m.recording_id || ''), date: (m.recording_start_time || m.created_at || m.scheduled_start_time || '').slice(0, 10),
+      title: m.title || m.meeting_title || 'Meeting', url: m.share_url || m.url || '',
+      invitees: (m.calendar_invitees || []).filter((p) => p.is_external).map((p) => p.name || p.email).join(', ')
+    })).sort((a, b) => b.date.localeCompare(a.date)), columns: ['id', 'date', 'title', 'url', 'invitees'] };
+  }
+});
+</script>
+
+<script>
+// ---------- Calculations ----------
+dash.calc('queue', {
+  title: 'New leads and first human touch',
+  description: 'Leads from the last 72 hours in the early pipeline stages, matched to their conversation to see whether a person has touched them.',
+  inputs: ['leads', 'convos'],
+  fn: (leads, convos) => {
+    const byContact = {}; convos.forEach((c) => { byContact[c.contactId] = c; });
+    const since = Date.now() - 72 * 3600 * 1000;
+    const early = ['Application Submitted', 'Qualified - Did Not Book', 'Interested - Follow Up'];
+    return leads
+      .filter((l) => early.indexOf(l.stage) >= 0 && l.status === 'open' && new Date(l.createdAt).getTime() >= since)
+      .map((l) => {
+        const c = byContact[l.contactId];
+        const touchedAt = c && c.lastHumanTouchAt ? c.lastHumanTouchAt : '';
+        return { contactId: l.contactId, name: l.name, stage: l.stage, createdAt: l.createdAt, touched: touchedAt ? 'Yes' : (c ? 'No' : 'Unknown'), lastHumanTouchAt: touchedAt, owner: l.owner, phone: l.phone };
+      })
+      .sort((a, b) => { const rank = { No: 0, Unknown: 1, Yes: 2 }; return rank[a.touched] - rank[b.touched] || (a.touched === 'Yes' ? b.lastHumanTouchAt.localeCompare(a.lastHumanTouchAt) : a.createdAt.localeCompare(b.createdAt)); });
+  }
+});
+
+dash.calc('queueStats', {
+  title: 'Speed-to-lead totals',
+  description: 'How many of the last 72 hours of new leads have and haven\'t had a human touch.',
+  inputs: ['queue'],
+  fn: (queue) => {
+    const waiting = queue.filter((q) => q.touched === 'No');
+    const oldest = waiting.reduce((m, q) => (!m || q.createdAt < m ? q.createdAt : m), '');
+    return [{ untouched: waiting.length, touched: queue.filter((q) => q.touched === 'Yes').length, unknown: queue.filter((q) => q.touched === 'Unknown').length, total: queue.length, oldestUntouchedAt: oldest }];
+  }
+});
+
+dash.calc('setterToday', {
+  title: 'Setter activity today',
+  description: 'Leads each person messaged or called by hand today, and unread replies, from the most recent conversations.',
+  inputs: ['convos'],
+  fn: (convos) => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const by = {};
+    convos.filter((c) => c.isLead).forEach((c) => {
+      const o = c.owner; by[o] = by[o] || { owner: o, touchedToday: 0, unread: 0 };
+      if (c.lastHumanTouchAt && new Date(c.lastHumanTouchAt) >= start) by[o].touchedToday += 1;
+      by[o].unread += c.unread;
+    });
+    return Object.values(by).sort((a, b) => b.touchedToday - a.touchedToday);
+  }
+});
+
+dash.calc('replies', {
+  title: 'Leads waiting on our reply',
+  description: 'Lead conversations where the lead sent the last message.',
+  inputs: ['convos'],
+  fn: (convos) => convos
+    .filter((c) => c.isLead && c.lastDirection === 'inbound')
+    .map((c) => ({ contactId: c.contactId, name: c.name, lastMessageAt: c.lastMessageAt, owner: c.owner }))
+    .sort((a, b) => a.lastMessageAt.localeCompare(b.lastMessageAt))
+});
+
+dash.calc('callStats', {
+  title: 'Call totals',
+  description: 'Sales and strategy calls this month by outcome, the show rate, and calls booked for the next 7 days.',
+  inputs: ['calls'],
+  fn: (calls) => {
+    const now = Date.now(); const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+    const sales = calls.filter((c) => c.calendar === 'Sales call' || c.calendar === 'Strategy session');
+    const past = sales.filter((c) => { const t = new Date(c.start).getTime(); return t < now && t >= m0.getTime(); });
+    const n = (s) => past.filter((c) => c.status === s).length;
+    const held = n('showed'); const noshow = n('noshow');
+    const upcoming7 = sales.filter((c) => { const t = new Date(c.start).getTime(); return t >= now && t < now + 7 * 864e5 && c.status !== 'cancelled' && c.status !== 'invalid'; }).length;
+    return [{ held, noshow, cancelled: n('cancelled'), unlogged: past.filter((c) => c.status === 'confirmed' || c.status === 'new').length, showRate: held + noshow ? held / (held + noshow) : null, upcoming7 }];
+  }
+});
+
+dash.calc('cash', {
+  title: 'Cash ledger',
+  description: 'Successful payments from HighLevel (Stripe and Whop-routed) plus Whop payments HighLevel never recorded, net of refunds, without test purchases.',
+  inputs: ['txns', 'whopPay'],
+  fn: (txns, whopPay) => {
+    const isTest = (r) => /thebossmaker\.com|errol\.henry/i.test(r.email || '') || /qa test|test product/i.test((r.name || '') + ' ' + (r.product || ''));
+    const out = [];
+    txns.filter((t) => t.status === 'succeeded' && !isTest(t)).forEach((t) => {
+      const net = t.amount - t.refunded; if (net > 0) out.push({ key: 'h-' + t.id, date: t.date, name: t.name, product: t.product, amount: net, rail: t.provider === 'Stripe' ? 'Stripe' : 'Whop' });
+    });
+    const seen = {}; txns.forEach((t) => { if (t.chargeId) seen[t.chargeId] = true; });
+    whopPay.filter((p) => p.status === 'paid' && !p.viaHighLevel && !seen[p.id] && !isTest(p)).forEach((p) => {
+      const net = p.amount - p.refunded; if (net > 0) out.push({ key: 'w-' + p.id, date: p.date, name: p.name, product: p.product, amount: net, rail: 'Whop' });
+    });
+    return out.sort((a, b) => b.date.localeCompare(a.date));
+  }
+});
+
+dash.calc('cashStats', {
+  title: 'Cash this month vs target and costs',
+  description: 'Cash collected this calendar month and last, the month-end pace, against the $100K monthly target and about $16,300 of monthly costs.',
+  inputs: ['cash'],
+  fn: (cash) => {
+    const goal = 100000; const costs = 16300;
+    const now = new Date(); const m0 = new Date(now.getFullYear(), now.getMonth(), 1); const p0 = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const sum = (a, b) => cash.filter((c) => { const t = new Date(c.date); return t >= a && t < b; }).reduce((s, c) => s + c.amount, 0);
+    const thisMonth = sum(m0, new Date(now.getFullYear(), now.getMonth() + 1, 1)); const lastMonth = sum(p0, m0);
+    const daysIn = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(); const daysGone = now.getDate();
+    return [{ thisMonth, lastMonth, goal, costs, pctGoal: thisMonth / goal, pctCosts: thisMonth / costs, pace: Math.round(thisMonth / daysGone * daysIn), daysLeft: daysIn - daysGone, dfyPrice: 9800 }];
+  }
+});
+
+dash.calc('cashByMonth', {
+  title: 'Cash by month',
+  description: 'Cash collected in each of the last six calendar months.',
+  inputs: ['cash'],
+  fn: (cash) => {
+    const now = new Date(); const rows = [];
+    for (let i = 5; i >= 0; i--) {
+      const a = new Date(now.getFullYear(), now.getMonth() - i, 1); const b = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+      const month = a.getFullYear() + '-' + String(a.getMonth() + 1).padStart(2, '0');
+      rows.push({ month, cash: cash.filter((c) => { const t = new Date(c.date); return t >= a && t < b; }).reduce((s, c) => s + c.amount, 0) });
+    }
+    return rows;
+  }
+});
+
+dash.calc('dues', {
+  title: 'Upcoming payments',
+  description: 'Whop plan installments still owed, plus $4,300 activations due 30 days after each $1,000 deposit that was kept.',
+  inputs: ['whopMem', 'whopPay'],
+  fn: (whopMem, whopPay) => {
+    const nameByMem = {}; whopPay.forEach((p) => { if (p.membershipId && p.name && !nameByMem[p.membershipId]) nameByMem[p.membershipId] = p.name; });
+    const out = [];
+    whopMem.filter((m) => ['active', 'trialing', 'past_due'].indexOf(m.status) >= 0 && !m.cancelAtPeriodEnd && m.renewal > 0 && (m.paymentsRequired == null || m.paymentsMade < m.paymentsRequired))
+      .forEach((m) => out.push({ key: 'm-' + m.id, due: m.periodEnd, name: nameByMem[m.id] || '', what: m.product + (m.paymentsRequired ? ' (payment ' + (m.paymentsMade + 1) + ' of ' + m.paymentsRequired + ')' : ''), amount: m.renewal, pastDue: m.status === 'past_due' }));
+    whopPay.filter((p) => p.status === 'paid' && /down payment|deposit/i.test(p.product) && p.refunded < p.amount && !/thebossmaker\.com|errol\.henry/i.test(p.email))
+      .forEach((p) => out.push({ key: 'd-' + p.id, due: new Date(new Date(p.date).getTime() + 30 * 864e5).toISOString(), name: p.name, what: 'DFY activation (after $1K deposit)', amount: 4300, pastDue: false }));
+    return out.sort((a, b) => a.due.localeCompare(b.due));
+  }
+});
+
+dash.calc('dueStats', {
+  title: 'Payments due totals',
+  description: 'Amount and count due in the next 14 days, and the amount already overdue.',
+  inputs: ['dues'],
+  fn: (dues) => {
+    const now = Date.now();
+    const next = dues.filter((d) => { const t = new Date(d.due).getTime(); return t >= now && t < now + 14 * 864e5; });
+    const late = dues.filter((d) => d.pastDue || new Date(d.due).getTime() < now);
+    return [{ due14: next.reduce((s, d) => s + d.amount, 0), count14: next.length, overdue: late.reduce((s, d) => s + d.amount, 0) }];
+  }
+});
+
+dash.calc('failed', {
+  title: 'Failed payments',
+  description: 'Payments that failed in HighLevel or Whop in the last 90 days and were not paid afterwards, without test purchases.',
+  inputs: ['txns', 'whopPay'],
+  fn: (txns, whopPay) => {
+    const since = Date.now() - 90 * 864e5;
+    const isTest = (r) => /thebossmaker\.com|errol\.henry/i.test(r.email || '');
+    const out = [];
+    txns.filter((t) => t.status === 'failed' && !isTest(t)).forEach((t) => out.push({ key: 'h-' + t.id, date: t.date, name: t.name, email: t.email, product: t.product, amount: t.amount, reason: t.reason || 'Declined' }));
+    const seen = {}; txns.forEach((t) => { if (t.chargeId) seen[t.chargeId] = true; });
+    whopPay.filter((p) => p.substatus === 'failed' && !p.viaHighLevel && !seen[p.id] && !isTest(p)).forEach((p) => out.push({ key: 'w-' + p.id, date: p.date, name: p.name, email: p.email, product: p.product, amount: p.amount, reason: p.reason || 'Declined' }));
+    const paidLater = (r) => txns.some((t) => t.status === 'succeeded' && t.email && t.email === r.email && t.date >= r.date) || whopPay.some((p) => p.status === 'paid' && p.email && p.email === r.email && p.date >= r.date);
+    return out.filter((r) => new Date(r.date).getTime() >= since && !paidLater(r)).sort((a, b) => b.date.localeCompare(a.date));
+  }
+});
+
+dash.calc('payrollStats', {
+  title: 'Payroll per payday',
+  description: 'Total base pay due each payday, and how many people are on the payroll list.',
+  inputs: ['payroll'],
+  fn: (payroll) => [{ perPayday: payroll.reduce((s, p) => s + (Number(p.amount) || 0), 0), people: payroll.length }]
+});
+
+dash.calc('failedStats', {
+  title: 'Failed payments count',
+  description: 'How many payments failed in the last 90 days.',
+  inputs: ['failed'],
+  fn: (failed) => [{ count: failed.length, amount: failed.reduce((s, f) => s + f.amount, 0) }]
+});
+</script>
+
+<script>
+// ---------- Weekly lead flow (8 weeks, one count query per week) ----------
+dash.loader('weekly', {
+  description: 'Counts new Sales Pipeline leads in each of the last 8 weeks by the stage they are in now.',
+  fn: ({ items }) => {
+    const parse = (a) => {
+      if (!a || a.success === false) throw new Error('HighLevel returned no data');
+      const d = a.data || a; const c = {}; (d.stageAggregations || []).forEach((x) => { c[x.pipelineStageId] = Number(x.totalCount) || 0; });
+      const booked = (c['3aca3428-5625-457b-91f8-c516858a8ff2'] || 0) + (c['06aaefa2-9551-444c-a51c-0205549ee9f6'] || 0) + (c['9d48d7ce-f1d3-46e9-a3b1-5c82cf8336ff'] || 0);
+      const qualOnly = (c['7e09c373-fd40-4b61-9f72-992a315a1ac7'] || 0) + (c['48443b80-5957-461b-a302-9358d33ccbac'] || 0);
+      const total = Number(d.total) || 0;
+      return { total, booked, qualifiedNotBooked: qualOnly, other: Math.max(0, total - booked - qualOnly) };
+    };
+    return { rows: (items || []).map((w) => Object.assign({ weekStart: w.weekStart }, parse(w.answer))) };
+  }
+});
+
+dash.calc('weekStats', {
+  title: 'Lead volume this week vs last',
+  description: 'New leads in the last 7 days against the 7 days before, and the share that qualified.',
+  inputs: ['weekly'],
+  fn: (weekly) => {
+    const a = weekly[weekly.length - 1] || { total: 0, booked: 0, qualifiedNotBooked: 0 }; const b = weekly[weekly.length - 2] || { total: 0, booked: 0, qualifiedNotBooked: 0 };
+    const q = (w) => (w.total ? (w.booked + w.qualifiedNotBooked) / w.total : null);
+    return [{ thisWeek: a.total, lastWeek: b.total, change: b.total ? (a.total - b.total) / b.total : null, qualRate: q(a), qualRateLast: q(b), bookedThisWeek: a.booked, avg8: weekly.length ? weekly.reduce((s, w) => s + w.total, 0) / weekly.length : 0 }];
+  }
+});
+
+dash.calc('leadsByDay', {
+  title: 'New leads per day',
+  description: 'New Sales Pipeline leads on each of the last 10 days, split by where they are now.',
+  inputs: ['leads'],
+  fn: (leads) => {
+    const out = []; const t = new Date(); t.setHours(0, 0, 0, 0);
+    const booked = ['Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid']; const qual = ['Qualified - Did Not Book', 'Interested - Follow Up'];
+    for (let i = 9; i >= 0; i--) {
+      const a = new Date(t); a.setDate(a.getDate() - i); const b = new Date(a); b.setDate(b.getDate() + 1);
+      const day = leads.filter((l) => { const d = new Date(l.createdAt); return d >= a && d < b; });
+      out.push({ day: a.getFullYear() + '-' + String(a.getMonth() + 1).padStart(2, '0') + '-' + String(a.getDate()).padStart(2, '0'), booked: day.filter((l) => booked.indexOf(l.stage) >= 0).length, qualified: day.filter((l) => qual.indexOf(l.stage) >= 0).length, other: day.filter((l) => booked.indexOf(l.stage) < 0 && qual.indexOf(l.stage) < 0).length });
+    }
+    return out;
+  }
+});
+
+dash.calc('campaigns', {
+  title: 'Leads by ad campaign',
+  description: 'Leads from each ad campaign in the last 10 days (names matched ignoring capitals), and how many are qualified or booked now.',
+  inputs: ['leads'],
+  fn: (leads) => {
+    const since = Date.now() - 10 * 864e5; const good = ['Qualified - Did Not Book', 'Interested - Follow Up', 'Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid'];
+    const by = {};
+    leads.filter((l) => new Date(l.createdAt).getTime() >= since).forEach((l) => {
+      const name = (l.campaign || '').trim() || (l.source ? 'No campaign (' + l.source + ')' : 'No campaign'); const k = name.toLowerCase();
+      by[k] = by[k] || { campaign: name, leads: 0, qualified: 0 }; by[k].leads += 1; if (good.indexOf(l.stage) >= 0) by[k].qualified += 1;
+    });
+    return Object.values(by).map((r) => Object.assign(r, { rate: r.leads ? r.qualified / r.leads : 0 })).sort((a, b) => b.leads - a.leads).slice(0, 8);
+  }
+});
+
+dash.calc('callsByWeek', {
+  title: 'Sales calls by week',
+  description: 'Sales and strategy calls each week from the start of the month, by outcome, plus calls booked ahead.',
+  inputs: ['calls'],
+  fn: (calls) => {
+    const now = Date.now(); const by = {};
+    const monday = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+    calls.filter((c) => c.calendar === 'Sales call' || c.calendar === 'Strategy session').forEach((c) => {
+      const w = monday(c.start); const k = w.getFullYear() + '-' + String(w.getMonth() + 1).padStart(2, '0') + '-' + String(w.getDate()).padStart(2, '0');
+      by[k] = by[k] || { week: k, showed: 0, noshow: 0, notLogged: 0, cancelled: 0, ahead: 0 };
+      const past = new Date(c.start).getTime() < now;
+      if (c.status === 'showed') by[k].showed++; else if (c.status === 'noshow') by[k].noshow++; else if (c.status === 'cancelled' || c.status === 'invalid') by[k].cancelled++; else if (past) by[k].notLogged++; else by[k].ahead++;
+    });
+    return Object.values(by).sort((a, b) => a.week.localeCompare(b.week));
+  }
+});
+
+dash.calc('pipeValue', {
+  title: 'Open pipeline value',
+  description: 'Open value HighLevel holds across the Sales Pipeline stages, and the part already booked on a call.',
+  inputs: ['stages'],
+  fn: (stages) => [{ value: stages.reduce((s, r) => s + r.openValue, 0), booked: stages.filter((r) => /Booked/.test(r.stage)).reduce((s, r) => s + r.openValue, 0) }]
+});
+
+// ---------- Suggestions: rules applied to the live numbers ----------
+// Each returns rows {sev, title, detail, action}: 1 urgent, 2 watch, 3 opportunity, 4 going well.
+dash.calc('insLeads', {
+  title: 'Suggestions: leads',
+  description: 'Rules on speed to lead, replies, lead volume, qualification and campaigns.',
+  inputs: ['queue', 'replies', 'stages', 'weekStats', 'campaigns'],
+  fn: (queue, replies, stages, weekStats, campaigns) => {
+    const out = []; const now = Date.now();
+    const ago = (iso) => { const m = Math.round((now - new Date(iso).getTime()) / 60000); return m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd ' + Math.floor((m % 1440) / 60) + 'h'; };
+    const names = (rows) => rows.slice(0, 4).map((r) => r.name).join(', ') + (rows.length > 4 ? ' and ' + (rows.length - 4) + ' more' : '');
+    const hot = queue.filter((q) => q.touched === 'No' && (q.stage === 'Qualified - Did Not Book' || q.stage === 'Interested - Follow Up'));
+    const cold = queue.filter((q) => q.touched === 'No' && q.stage === 'Application Submitted');
+    if (hot.length) out.push({ sev: 1, title: hot.length + ' qualified lead' + (hot.length > 1 ? 's have' : ' has') + ' never been called', detail: names(hot) + '. Longest wait: ' + ago(hot.reduce((m, q) => (q.createdAt < m ? q.createdAt : m), hot[0].createdAt)) + '.', action: 'Andrae calls these before anything else. Booking odds drop fast after the first hour.' });
+    if (cold.length) out.push({ sev: 2, title: cold.length + ' new applicant' + (cold.length > 1 ? 's' : '') + ' with no human touch', detail: names(cold) + '.', action: 'One call and one text each today, even if the application is incomplete.' });
+    if (replies.length) out.push({ sev: 1, title: replies.length + ' lead' + (replies.length > 1 ? 's' : '') + ' replied and ' + (replies.length > 1 ? 'are' : 'is') + ' waiting on us', detail: names(replies) + '.', action: 'Answer within the hour. A reply is the warmest signal you get.' });
+    if (!hot.length && !cold.length && queue.length) out.push({ sev: 4, title: 'Every new lead has been touched', detail: queue.length + ' leads in the last 3 days, all reached by a person.', action: 'Keep the 5-minute standard.' });
+    const w = weekStats[0];
+    if (w && w.change != null) {
+      const pct = Math.round(w.change * 100);
+      if (pct <= -20) out.push({ sev: 2, title: 'Lead volume down ' + Math.abs(pct) + '% this week', detail: w.thisWeek + ' new leads in the last 7 days vs ' + w.lastWeek + ' the week before.', action: 'Check ad delivery and spend in Ads Manager before changing anything else.' });
+      else if (pct >= 20) out.push({ sev: 4, title: 'Lead volume up ' + pct + '% this week', detail: w.thisWeek + ' new leads vs ' + w.lastWeek + ' the week before.', action: 'Make sure setter capacity keeps up: watch the untouched count.' });
+      if (w.qualRate != null && w.qualRateLast != null && w.qualRate < w.qualRateLast - 0.1) out.push({ sev: 2, title: 'Fewer leads qualifying', detail: Math.round(w.qualRate * 100) + '% qualified this week vs ' + Math.round(w.qualRateLast * 100) + '% last week.', action: 'Look at which campaign changed. Lead quality usually follows the ad, not the form.' });
+    }
+    const qnb = stages.find((s) => s.stage === 'Qualified - Did Not Book');
+    if (qnb && qnb.count >= 10) out.push({ sev: 3, title: qnb.count + ' qualified applicants never booked', detail: 'HighLevel values them at $' + Math.round(qnb.openValue).toLocaleString('en-US') + ' open.', action: 'Run a re-booking push: a Sendblue text plus a call block with Andrae, oldest first.' });
+    const solid = campaigns.filter((c) => c.leads >= 5);
+    if (solid.length >= 2) {
+      const best = solid.slice().sort((a, b) => b.rate - a.rate)[0]; const worst = solid.slice().sort((a, b) => a.rate - b.rate)[0];
+      if (best.rate > 0) out.push({ sev: 3, title: 'Best campaign: ' + best.campaign, detail: best.qualified + ' of ' + best.leads + ' leads qualified (' + Math.round(best.rate * 100) + '%) in 10 days.', action: 'Shift budget toward it when you next change spend.' });
+      if (worst !== best && worst.rate < 0.15) out.push({ sev: 2, title: 'Weak campaign: ' + worst.campaign, detail: worst.qualified + ' of ' + worst.leads + ' leads qualified (' + Math.round(worst.rate * 100) + '%).', action: 'Pause it or fix the targeting before it eats more budget.' });
+    }
+    return out.sort((a, b) => a.sev - b.sev);
+  }
+});
+
+dash.calc('insSales', {
+  title: 'Suggestions: sales calls',
+  description: 'Rules on unlogged outcomes, show rate, no-shows, the calendar ahead and follow-up calls.',
+  inputs: ['callStats', 'calls', 'stages'],
+  fn: (callStats, calls, stages) => {
+    const out = []; const s = callStats[0]; const now = Date.now(); const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+    const sales = calls.filter((c) => c.calendar === 'Sales call' || c.calendar === 'Strategy session');
+    const past = sales.filter((c) => new Date(c.start).getTime() < now && new Date(c.start) >= m0);
+    const unlogged = past.filter((c) => c.status === 'confirmed' || c.status === 'new');
+    const ns = past.filter((c) => c.status === 'noshow');
+    const nm = (rows) => rows.slice(0, 5).map((r) => r.title.replace(/^(Strategy Session with|Follow-up with The Boss Maker:)\s*/i, '')).join(', ') + (rows.length > 5 ? ' and ' + (rows.length - 5) + ' more' : '');
+    if (unlogged.length) out.push({ sev: unlogged.length >= 3 ? 1 : 2, title: 'Log ' + unlogged.length + ' call outcome' + (unlogged.length > 1 ? 's' : ''), detail: nm(unlogged) + '. Until they are marked, your show rate and follow-ups are wrong.', action: 'Mark each showed or no-show in HighLevel today (2 minutes).' });
+    if (s && s.showRate != null && s.held + s.noshow >= 4) {
+      if (s.showRate < 0.7) out.push({ sev: 2, title: 'Show rate ' + Math.round(s.showRate * 100) + '% this month', detail: s.held + ' showed, ' + s.noshow + ' no-shows.', action: 'Have Andrae confirm every call by phone the day before and an hour before.' });
+      else out.push({ sev: 4, title: 'Show rate ' + Math.round(s.showRate * 100) + '% this month', detail: s.held + ' showed, ' + s.noshow + ' no-shows.', action: 'Keep the confirmation routine as it is.' });
+    }
+    if (ns.length) out.push({ sev: 2, title: ns.length + ' no-show' + (ns.length > 1 ? 's' : '') + ' to rebook', detail: nm(ns) + '.', action: 'Text a rebooking link the same day; no-shows rebooked within 24 hours often still close.' });
+    if (s && s.upcoming7 < 5) out.push({ sev: 2, title: 'Thin calendar: ' + s.upcoming7 + ' sales call' + (s.upcoming7 === 1 ? '' : 's') + ' in the next 7 days', detail: 'At $9,800 a client you need about 11 closes a month for the $100K target.', action: 'Work the qualified-not-booked list and the re-booking push to fill the week.' });
+    const fu = stages.find((x) => x.stage === 'Follow-Up Call Booked');
+    if (fu && fu.count) out.push({ sev: 3, title: fu.count + ' follow-up calls in the pipeline', detail: 'Open value $' + Math.round(fu.openValue).toLocaleString('en-US') + '. These are the closest money.', action: 'Prep each one in the Closing Desk with the named condition from the first call.' });
+    const nextStrat = sales.filter((c) => c.calendar === 'Strategy session' && new Date(c.start).getTime() >= now && c.status !== 'cancelled');
+    if (nextStrat.length) out.push({ sev: 3, title: nextStrat.length + ' strategy session' + (nextStrat.length > 1 ? 's' : '') + ' coming up', detail: nm(nextStrat) + '.', action: 'Treat each as a decision call: one condition, one owner, one date.' });
+    return out.sort((a, b) => a.sev - b.sev);
+  }
+});
+
+dash.calc('insMoney', {
+  title: 'Suggestions: money',
+  description: 'Rules on cash against costs and target, payments coming due, overdue and failed payments.',
+  inputs: ['cashStats', 'dues', 'failed', 'pipeValue'],
+  fn: (cashStats, dues, failed, pipeValue) => {
+    const out = []; const c = cashStats[0]; const now = Date.now(); const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
+    if (c) {
+      if (c.thisMonth < c.costs) out.push({ sev: 1, title: 'Cash this month is ' + fm(c.thisMonth) + ' against ' + fm(c.costs) + ' of costs', detail: c.daysLeft + ' days left in the month. You need ' + fm(c.costs - c.thisMonth) + ' more just to break even.', action: 'That is ' + Math.ceil((c.costs - c.thisMonth) / c.dfyPrice) + ' DFY close' + (Math.ceil((c.costs - c.thisMonth) / c.dfyPrice) > 1 ? 's' : '') + ' at $9,800. Put every follow-up call on the calendar this week.' });
+      else out.push({ sev: 4, title: 'This month’s costs are covered', detail: fm(c.thisMonth) + ' collected vs ' + fm(c.costs) + ' of costs.', action: 'Everything from here builds toward the target.' });
+      if (c.thisMonth > 0 && c.pace < c.goal) out.push({ sev: 2, title: 'On pace for ' + fm(c.pace) + ' this month', detail: 'Target is ' + fm(c.goal) + '. Last month was ' + fm(c.lastMonth) + '.', action: 'Closing ' + Math.ceil((c.goal - c.thisMonth) / c.dfyPrice) + ' more DFY clients this month would hit it.' });
+    }
+    dues.filter((d) => { const t = new Date(d.due).getTime(); return t < now + 7 * 864e5; }).forEach((d) => {
+      const late = d.pastDue || new Date(d.due).getTime() < now;
+      out.push({ sev: late ? 1 : 2, title: (late ? 'Overdue: ' : 'Due soon: ') + d.name + ' ' + fm(d.amount), detail: d.what + ', due ' + new Date(d.due).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '.', action: late ? 'Call today and resend the payment link.' : 'Send the payment link now and confirm the date by text.' });
+    });
+    failed.forEach((f) => out.push({ sev: 1, title: 'Failed payment: ' + f.name + ' ' + fm(f.amount), detail: f.reason + '.', action: 'Ask for another card or ACH and resend the link.' }));
+    if (pipeValue[0] && pipeValue[0].booked) out.push({ sev: 3, title: fm(pipeValue[0].booked) + ' sits in booked calls', detail: 'Open value of leads with a discovery or follow-up call on the calendar.', action: 'Protect show rate on these first; they are the fastest cash.' });
+    return out.sort((a, b) => a.sev - b.sev);
+  }
+});
+
+dash.calc('insTeam', {
+  title: 'Suggestions: team',
+  description: 'Rules on setter activity and whether cash covers payroll.',
+  inputs: ['setterToday', 'payrollStats', 'cashStats', 'queueStats'],
+  fn: (setterToday, payrollStats, cashStats, queueStats) => {
+    const out = []; const p = payrollStats[0]; const c = cashStats[0]; const q = queueStats[0]; const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
+    const andrae = setterToday.find((r) => r.owner === 'Andrae');
+    if (andrae) out.push({ sev: andrae.touchedToday >= 10 ? 4 : 2, title: 'Andrae worked ' + andrae.touchedToday + ' lead' + (andrae.touchedToday === 1 ? '' : 's') + ' by hand today', detail: (andrae.unread ? andrae.unread + ' unread repl' + (andrae.unread === 1 ? 'y' : 'ies') + ' in his conversations. ' : '') + (q && q.untouched ? q.untouched + ' new leads still untouched.' : 'No untouched leads.'), action: q && q.untouched ? 'Clear the untouched list before working older follow-ups.' : 'Move to the qualified-not-booked list.' });
+    if (p && c && c.thisMonth < p.perPayday * 2) out.push({ sev: 2, title: 'Payroll this month ' + fm(p.perPayday * 2) + ' vs cash ' + fm(c.thisMonth), detail: 'Two paydays of base pay for ' + p.people + ' people, before commissions.', action: 'Keep payroll funded from reserves until December cash comes in.' });
+    if (p && p.people < 3) out.push({ sev: 3, title: 'Payroll list has ' + p.people + ' people', detail: 'Your new closer and any night setter aren’t on it yet.', action: 'Add them with their per-payday amount so payday warnings are complete.' });
+    return out.sort((a, b) => a.sev - b.sev);
+  }
+});
+
+dash.calc('insClients', {
+  title: 'Suggestions: clients',
+  description: 'Rules on deposits waiting for activation, deals that need cleaning up, and won clients.',
+  inputs: ['deals', 'whopPay'],
+  fn: (deals, whopPay) => {
+    const out = []; const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
+    const key = (n) => { const p = (n || '').toLowerCase().trim().split(/\s+/); return p[0] + ' ' + (p[1] || '').charAt(0); };
+    deals.filter((d) => d.plan === 'Deposit' && d.status === 'open').forEach((d) => {
+      const pays = whopPay.filter((p) => /down payment|deposit/i.test(p.product) && key(p.name) === key(d.name));
+      const kept = pays.find((p) => p.status === 'paid' && p.refunded < p.amount);
+      if (kept) { const days = Math.round((Date.now() - new Date(kept.date).getTime()) / 864e5); out.push({ sev: days >= 25 ? 1 : 2, title: d.name + ': deposit ' + days + ' days old', detail: '$1,000 paid ' + new Date(kept.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '. Activation ($4,300) is due by day 30, or the spot is released.', action: 'Book the activation conversation and send the link.' }); }
+      else if (pays.some((p) => p.refunded > 0)) out.push({ sev: 2, title: 'Clean up ' + d.name, detail: 'Still an open deposit deal in HighLevel, but the deposit was refunded.', action: 'Mark the deal lost so the pipeline is accurate.' });
+    });
+    const won = deals.filter((d) => d.status === 'won');
+    if (won.length) out.push({ sev: 4, title: won.length + ' client' + (won.length > 1 ? 's' : '') + ' won', detail: won.map((d) => d.name).join(', ') + ' (' + fm(won.reduce((s, d) => s + d.value, 0)) + ').', action: 'Ask each for a testimonial at their next milestone.' });
+    return out.sort((a, b) => a.sev - b.sev);
+  }
+});
+
+// ---------- Drawings: new tiles, suggestion lists, tab counts ----------
+dash.draw('leadsWeek', (el) => BM.text(el, 'weekStats', () => String(BM.one('weekStats').thisWeek)));
+dash.draw('leadsChange', (el) => { BM.text(el, 'weekStats', () => { const c = BM.one('weekStats').change; return c == null ? '—' : (c >= 0 ? '+' : '') + Math.round(c * 100) + '%'; }); const r = BM.one('weekStats'); el.classList.toggle('bm-bad', !!r && r.change != null && r.change <= -0.2); el.classList.toggle('bm-ok', !!r && r.change != null && r.change >= 0.2); });
+dash.draw('qualRate', (el) => BM.text(el, 'weekStats', () => BM.pct(BM.one('weekStats').qualRate)));
+dash.draw('m-cash', (el) => BM.text(el, 'cashStats', () => BM.money(BM.one('cashStats').thisMonth)));
+dash.draw('m-pace', (el) => BM.text(el, 'cashStats', () => BM.short(BM.one('cashStats').pace)));
+dash.draw('m-pipe', (el) => BM.text(el, 'pipeValue', () => BM.short(BM.one('pipeValue').value)));
+
+window.BMINS = ['insLeads', 'insSales', 'insAds', 'insEmail', 'insMoney', 'insEcon', 'insTeam', 'insScore', 'insClients', 'insDelivery'];
+const BMINS_TAG = { insLeads: 'Leads', insSales: 'Sales', insAds: 'Ads', insEmail: 'Email', insMoney: 'Money', insEcon: 'Money', insTeam: 'Team', insScore: 'Team', insClients: 'Clients', insDelivery: 'Clients' };
+window.bmInsList = bmInsList;
+function bmInsList(ol, ids, max, withTag) {
+  ol.replaceChildren();
+  let items = []; let loading = false; let failed = false;
+  ids.forEach((id) => { const s = dash.data(id); if (s.status === 'ok') items = items.concat((s.data || []).map((r) => Object.assign({ tag: BMINS_TAG[id] }, r))); else if (s.status === 'loading') loading = true; else if (window.BMROLE === 'owner') failed = true; });
+  if (ids.indexOf('insTeam') >= 0 && window.BMROLE === 'owner') {
+    const p = BMPAY.upcoming(1)[0]; const toPay = BMPAY.daysUntil(p.pay); const toSend = BMPAY.daysUntil(p.sendBy);
+    if (toPay <= BMPAY.WARN_DAYS) items.push({ tag: 'Team', sev: toSend <= 0 ? 1 : 2, title: (toSend < 0 ? 'Payroll is late: payday ' : 'Payday ') + BMPAY.fmt(p.pay), detail: 'Send the ACH by ' + BMPAY.fmt(p.sendBy) + ' (' + BMPAY.inWords(toSend) + ').', action: 'Pay Andrae and the team, with commission statements.' });
+  }
+  items.sort((a, b) => a.sev - b.sev);
+  if (!items.length) { const li = document.createElement('li'); li.className = 'bm-empty'; li.textContent = loading ? 'Reading the numbers…' : failed ? "Couldn't load all the data for suggestions." : 'Nothing needs you here right now.'; ol.appendChild(li); return; }
+  items.slice(0, max).forEach((r) => {
+    const li = document.createElement('li'); li.className = 's' + r.sev;
+    const t = document.createElement('div'); t.className = 't';
+    if (withTag) { const g = document.createElement('span'); g.className = 'tag'; g.textContent = r.tag; t.appendChild(g); }
+    t.appendChild(document.createTextNode(r.title)); li.appendChild(t);
+    if (r.detail) { const d = document.createElement('div'); d.className = 'd'; d.textContent = r.detail; li.appendChild(d); }
+    if (r.action) { const a = document.createElement('div'); a.className = 'a'; a.textContent = r.action; li.appendChild(a); }
+    ol.appendChild(li);
+  });
+}
+dash.draw('insOverview', (ol) => bmInsList(ol, BMINS, 8, true));
+dash.draw('insLeadsList', (ol) => bmInsList(ol, ['insLeads'], 10, false));
+dash.draw('insSalesList', (ol) => bmInsList(ol, ['insSales'], 10, false));
+dash.draw('insMoneyList', (ol) => bmInsList(ol, ['insMoney', 'insEcon'], 10, false));
+dash.draw('insTeamList', (ol) => bmInsList(ol, ['insTeam', 'insScore'], 10, false));
+dash.draw('insClientsList', (ol) => bmInsList(ol, ['insClients'], 10, false));
+
+const bmUrgent = (id) => { const s = dash.data(id); return s.status === 'ok' ? (s.data || []).filter((r) => r.sev === 1).length : 0; };
+const bmPayUrgent = () => { if (window.BMROLE !== 'owner') return 0; const p = BMPAY.upcoming(1)[0]; return BMPAY.daysUntil(p.sendBy) <= 0 ? 1 : 0; };
+dash.draw('cnt-leads', (el) => { const n = bmUrgent('insLeads'); el.textContent = n ? String(n) : ''; });
+dash.draw('cnt-sales', (el) => { const n = bmUrgent('insSales'); el.textContent = n ? String(n) : ''; });
+dash.draw('cnt-money', (el) => { const n = bmUrgent('insMoney') + bmUrgent('insEcon') + bmUrgent('insClients') + bmUrgent('insDelivery'); el.textContent = n ? String(n) : ''; });
+dash.draw('cnt-team', (el) => { const n = bmUrgent('insTeam') + bmUrgent('insScore') + bmPayUrgent(); el.textContent = n ? String(n) : ''; });
+dash.draw('cnt-ads', (el) => { const n = bmUrgent('insAds'); el.textContent = n ? String(n) : ''; });
+dash.draw('cnt-email', (el) => { const n = bmUrgent('insEmail'); el.textContent = n ? String(n) : ''; });
+dash.draw('cnt-overview', (el) => { el.textContent = ''; });
+dash.draw('h-urgent', (el) => { const n = BMINS.reduce((s, id) => s + bmUrgent(id), 0) + bmPayUrgent(); el.textContent = String(n); el.classList.toggle('bm-bad', n > 0); });
+</script>
+
+<script>
+// ---------- Ads: every connected ad platform, matched to the HighLevel leads each ad brought in ----------
+dash.loader('ads', {
+  description: 'One row per ad from each connected ad platform for the last 10 days.',
+  fn: ({ answer }) => {
+    const a = answer || {};
+    return { rows: (a.rows || []).map((r) => ({ platform: r.platform, campaign: r.campaign || '', adset: r.adset || '', ad: r.ad || '', spend: Number(r.spend) || 0, impressions: Number(r.impressions) || 0, clicks: Number(r.clicks) || 0, platformLeads: Number(r.platformLeads) || 0 })), platforms: a.platforms || [] };
+  }
+});
+
+dash.calc('adsRanked', {
+  title: 'Ads ranked by cost per qualified lead',
+  description: 'Each ad (campaign + ad name) with its spend from the ad platform and the leads, qualified leads and booked calls HighLevel attributes to it, last 10 days.',
+  inputs: ['ads', 'leads'],
+  fn: (ads, leads) => {
+    const norm = (s) => String(s || '').toLowerCase().replace(/\+/g, ' ').replace(/\s+/g, ' ').trim(); // URL tags store spaces as +
+    const since = Date.now() - 10 * 864e5;
+    const good = ['Qualified - Did Not Book', 'Interested - Follow Up', 'Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid'];
+    const booked = ['Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid'];
+    const by = {};
+    ads.forEach((a) => {
+      const k = a.platform + '|' + norm(a.campaign) + '|' + norm(a.ad);
+      by[k] = by[k] || { key: k, platform: a.platform, campaign: a.campaign, ad: a.ad, spend: 0, impressions: 0, clicks: 0, platformLeads: 0, leads: 0, qualified: 0, booked: 0 };
+      const r = by[k]; r.spend += a.spend; r.impressions += a.impressions; r.clicks += a.clicks; r.platformLeads += a.platformLeads;
+    });
+    const index = {}; Object.values(by).forEach((r) => { index[norm(r.campaign) + '|' + norm(r.ad)] = r; });
+    leads.filter((l) => new Date(l.createdAt).getTime() >= since).forEach((l) => {
+      const r = index[norm(l.campaign) + '|' + norm(l.ad)]; if (!r) return;
+      r.leads++; if (good.indexOf(l.stage) >= 0) r.qualified++; if (booked.indexOf(l.stage) >= 0) r.booked++;
+    });
+    const rows = Object.values(by).filter((r) => r.spend > 0 || r.leads > 0).map((r) => Object.assign(r, {
+      ctr: r.impressions ? r.clicks / r.impressions : null, cpl: r.leads ? r.spend / r.leads : null, cpql: r.qualified ? r.spend / r.qualified : null
+    }));
+    const cpqls = rows.filter((r) => r.cpql != null).map((r) => r.cpql).sort((a, b) => a - b);
+    const median = cpqls.length ? cpqls[Math.floor((cpqls.length - 1) / 2)] : null; // lower middle, so only the cheaper half is marked Scale
+    rows.forEach((r) => {
+      r.verdict = r.qualified >= 2 && median != null && r.cpql <= median ? 'Scale' : r.spend >= 150 && r.qualified === 0 ? 'Cut' : r.qualified === 0 ? 'Watch' : 'Keep';
+    });
+    rows.sort((a, b) => (a.cpql == null ? 1 : 0) - (b.cpql == null ? 1 : 0) || (a.cpql || 0) - (b.cpql || 0) || b.spend - a.spend);
+    rows.forEach((r, i) => { r.rank = i + 1; });
+    return rows;
+  }
+});
+
+dash.calc('adStats', {
+  title: 'Ad totals',
+  description: 'Spend, leads, qualified leads and cost per qualified lead across all connected ad platforms, last 10 days.',
+  inputs: ['adsRanked', 'ads'],
+  fn: (adsRanked, ads) => {
+    const spend = adsRanked.reduce((s, r) => s + r.spend, 0); const leads = adsRanked.reduce((s, r) => s + r.leads, 0); const q = adsRanked.reduce((s, r) => s + r.qualified, 0); const b = adsRanked.reduce((s, r) => s + r.booked, 0);
+    const platforms = Array.from(new Set(ads.map((a) => a.platform)));
+    return [{ spend, leads, qualified: q, booked: b, cpl: leads ? spend / leads : null, cpql: q ? spend / q : null, cpb: b ? spend / b : null, platforms: platforms.join(', '), connected: platforms.length > 0 }];
+  }
+});
+
+dash.calc('insAds', {
+  title: 'Suggestions: ads',
+  description: 'Rules on which ads to scale, which to cut, and overall cost per qualified lead.',
+  inputs: ['adsRanked', 'adStats'],
+  fn: (adsRanked, adStats) => {
+    const out = []; const s = adStats[0]; const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
+    if (!s || !s.connected) { out.push({ sev: 3, title: 'No ad platform connected yet', detail: 'Add your Meta ad account to the server settings to see spend and rank every ad.', action: 'Set META_ACCESS_TOKEN and META_AD_ACCOUNT_ID (see the setup guide).' }); return out; }
+    const scale = adsRanked.filter((r) => r.verdict === 'Scale');
+    if (scale.length) out.push({ sev: 3, title: 'Scale: ' + scale[0].ad + ' (' + scale[0].platform + ')', detail: scale[0].qualified + ' qualified leads at ' + fm(scale[0].cpql) + ' each from ' + fm(scale[0].spend) + ' spend. Campaign: ' + scale[0].campaign + '.', action: 'Raise its budget 20% and watch cost per qualified lead for 3 days.' });
+    const cut = adsRanked.filter((r) => r.verdict === 'Cut');
+    if (cut.length) out.push({ sev: 2, title: 'Cut ' + cut.length + ' ad' + (cut.length > 1 ? 's' : '') + ' with spend and no qualified leads', detail: cut.slice(0, 3).map((r) => r.ad + ' (' + fm(r.spend) + ')').join(', ') + '.', action: 'Pause them and move the budget to the top-ranked ad.' });
+    if (s.cpql != null) out.push({ sev: s.cpql > 400 ? 2 : 4, title: 'Cost per qualified lead: ' + fm(s.cpql), detail: fm(s.spend) + ' spend, ' + s.qualified + ' qualified and ' + s.booked + ' booked in 10 days' + (s.cpb ? ' (' + fm(s.cpb) + ' per booked call)' : '') + '.', action: s.cpql > 400 ? 'Cut the weakest ads before raising any budget.' : 'Healthy for a $9,800 offer; keep scaling what works.' });
+    const unmatched = adsRanked.filter((r) => r.spend >= 50 && r.leads === 0 && r.platformLeads > 0);
+    if (unmatched.length) out.push({ sev: 2, title: unmatched.length + ' ad' + (unmatched.length > 1 ? 's' : '') + ' report leads that HighLevel can’t match', detail: unmatched.slice(0, 3).map((r) => r.ad).join(', ') + '.', action: 'Check the URL tags on these ads: utm_campaign must be the campaign name and utm_content the ad name.' });
+    return out.sort((a, b) => a.sev - b.sev);
+  }
+});
+
+dash.draw('ad-spend', (el) => BM.text(el, 'adStats', () => BM.money(BM.one('adStats').spend)));
+dash.draw('ad-cpl', (el) => BM.text(el, 'adStats', () => BM.money(BM.one('adStats').cpl)));
+dash.draw('ad-cpql', (el) => BM.text(el, 'adStats', () => BM.money(BM.one('adStats').cpql)));
+dash.draw('ad-cpb', (el) => BM.text(el, 'adStats', () => BM.money(BM.one('adStats').cpb)));
+dash.draw('ad-platforms', (el) => { const r = BM.one('adStats'); el.textContent = r ? (r.platforms || 'none connected') : '—'; });
+
+dash.draw('adsTable', (tb) => {
+  const s = dash.data('adsRanked');
+  BM.table(tb, 'adsRanked', s.status === 'ok' ? s.data : [], 9, (tr, r) => {
+    BM.cell(tr, String(r.rank), 'num');
+    const who = document.createElement('div'); const a = document.createElement('div'); a.textContent = r.ad || '(no ad name)'; a.style.fontWeight = '500'; const c = document.createElement('div'); c.textContent = r.platform + ' · ' + r.campaign; c.className = 'bm-note'; c.style.margin = '0'; who.appendChild(a); who.appendChild(c);
+    BM.cell(tr, who);
+    BM.cell(tr, BM.money(r.spend), 'num'); BM.cell(tr, r.ctr == null ? '—' : (r.ctr * 100).toFixed(1) + '%', 'num');
+    BM.cell(tr, String(r.leads), 'num'); BM.cell(tr, String(r.qualified), 'num'); BM.cell(tr, String(r.booked), 'num');
+    BM.cell(tr, r.cpql == null ? '—' : BM.money(r.cpql), 'num');
+    BM.cell(tr, BM.pill(r.verdict, r.verdict === 'Scale' ? 'ok' : r.verdict === 'Cut' ? 'bad' : r.verdict === 'Watch' ? 'warn' : ''));
+  }, 'No ad spend in the last 10 days, or no ad platform is connected yet.');
+});
+
+dash.draw('adsChart', (box) => {
+  const s = dash.data('adsRanked'); box.replaceChildren();
+  if (s.status !== 'ok') { box.textContent = s.status === 'error' ? "Couldn't load ads." : '—'; return; }
+  const rows = s.data.slice().sort((a, b) => b.spend - a.spend).slice(0, 10);
+  if (!rows.length) { box.textContent = 'No ad spend yet.'; return; }
+  const W = box.clientWidth || 600; const rowH = 32; const H = rows.length * rowH + 8; const lw = Math.min(W * 0.42, 220);
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.spend) || 1]).range([0, Math.max(40, W - lw - 150)]);
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Spend and qualified leads per ad');
+  const g = svg.selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${i * rowH + 4})`);
+  const short = (t) => (t.length > 28 ? t.slice(0, 27) + '…' : t);
+  g.append('text').attr('x', lw - 8).attr('y', rowH / 2 - 2).attr('text-anchor', 'end').attr('dominant-baseline', 'middle').text((r) => short(r.ad || r.campaign));
+  g.append('rect').attr('x', lw).attr('y', 3).attr('height', rowH - 12).attr('rx', 2).attr('width', (r) => Math.max(1, x(r.spend))).style('fill', (r) => (r.verdict === 'Cut' ? 'var(--color-bad)' : r.verdict === 'Scale' ? 'var(--color-ok)' : dash.colors[0]));
+  g.append('text').attr('x', (r) => lw + x(r.spend) + 6).attr('y', rowH / 2 - 2).attr('dominant-baseline', 'middle').style('fill', 'var(--color-fg)').text((r) => BM.short(r.spend) + ' · ' + r.qualified + ' qualified');
+});
+dash.draw('insAdsList', (ol) => bmInsList(ol, ['insAds'], 10, false));
+</script>
+
+<script>
+// ---------- v1.1: email campaigns, funnel, unit economics, runway, refunds and disputes, client delivery, team scorecards ----------
+(function () {
+  const fm = (n) => '$' + Math.round(n).toLocaleString('en-US');
+  const pc = (x, d) => (x == null || isNaN(x) ? '—' : (x * 100).toFixed(d == null ? 1 : d).replace(/\.0$/, '') + '%');
+  const DAY = 864e5;
+  window.BMX = { fm, pc };
+
+  // ===== Loaders =====
+  dash.loader('email', { description: 'Instantly cold email: campaign totals, last 14 days by day, and sending inboxes.', fn: ({ answer }) => ({ rows: [answer || { connected: false }] }) });
+  dash.loader('disputes', {
+    description: 'Whop disputes and chargebacks.',
+    fn: ({ answer }) => {
+      const a = answer || {}; const rows = (a.data || []).map((d) => ({ id: d.id, status: d.status || '', amount: Number(d.amount) || 0, name: (d.buyer && (d.buyer.name || d.buyer.username || d.buyer.email)) || '', reason: d.reason || '', createdAt: d.created_at || '', dueAt: d.evidence_due_at || '' }));
+      if (a.note) rows.push({ noteOnly: true, note: a.note });
+      return { rows };
+    }
+  });
+  dash.loader('fulfill', { description: 'Fulfillment Desk clients and open approvals.', fn: ({ answer }) => ({ rows: [answer || { connected: false }] }) });
+
+  // ===== Email =====
+  const STATUS = { 0: 'Draft', 1: 'Active', 2: 'Paused', 3: 'Completed', 4: 'Running follow-ups', '-99': 'Account suspended', '-1': 'Inboxes unhealthy', '-2': 'Bounce protection' };
+  dash.calc('emailCampaigns', {
+    title: 'Email campaigns', description: 'Each Instantly campaign: leads, contacted, sent, real replies (auto-replies left out), bounces and interested leads.',
+    inputs: ['email'],
+    fn: (email) => {
+      const e = email[0] || {}; if (!e.connected) return [];
+      return (e.campaigns || []).map((c) => {
+        const contacted = Number(c.contacted_count) || 0; const leads = Number(c.leads_count) || 0;
+        const repliesAll = Number(c.reply_count_unique != null ? c.reply_count_unique : c.reply_count) || 0;
+        const auto = Number(c.reply_count_automatic_unique != null ? c.reply_count_automatic_unique : c.reply_count_automatic) || 0;
+        const replies = Math.max(0, repliesAll - auto); const bounced = Number(c.bounced_count) || 0;
+        return { id: c.campaign_id, name: c.campaign_name || '(no name)', statusCode: Number(c.campaign_status), status: STATUS[c.campaign_status] || String(c.campaign_status), leads, contacted, left: Math.max(0, leads - contacted), sent: Number(c.emails_sent_count) || 0, replies, autoReplies: auto, bounced, unsub: Number(c.unsubscribed_count) || 0, interested: Number(c.total_opportunities) || 0, clicks: Number(c.link_click_count_unique || c.link_click_count) || 0, replyRate: contacted ? replies / contacted : null, bounceRate: contacted ? bounced / contacted : null };
+      }).sort((a, b) => (b.statusCode === 1) - (a.statusCode === 1) || b.sent - a.sent);
+    }
+  });
+  dash.calc('emailDaily', {
+    title: 'Email by day', description: 'Emails sent and replies on each of the last 14 days, all campaigns.', inputs: ['email'],
+    fn: (email) => {
+      const e = email[0] || {}; if (!e.connected) return []; const by = {};
+      (e.daily || []).forEach((d) => { const k = String(d.date || '').slice(0, 10); if (!k) return; by[k] = by[k] || { day: k, sent: 0, replies: 0 }; by[k].sent += Number(d.sent) || 0; by[k].replies += Number(d.unique_replies != null ? d.unique_replies : d.replies) || 0; });
+      const out = []; if (!e.start) return Object.values(by).sort((a, b) => a.day.localeCompare(b.day));
+      for (let t = new Date(e.start + 'T12:00:00Z'); t <= new Date(e.end + 'T12:00:00Z'); t = new Date(t.getTime() + DAY)) { const k = t.toISOString().slice(0, 10); out.push(by[k] || { day: k, sent: 0, replies: 0 }); }
+      return out;
+    }
+  });
+  dash.calc('emailInboxes', {
+    title: 'Sending inboxes', description: 'Each Instantly sending inbox with its status and warm-up score.', inputs: ['email'],
+    fn: (email) => {
+      const e = email[0] || {}; const st = { 1: 'Active', 2: 'Paused', '-1': 'Connection error', '-2': 'Soft bounce error', '-3': 'Sending error' };
+      return (e.accounts || []).map((a) => ({ email: a.email || '', name: [a.first_name, a.last_name].filter(Boolean).join(' '), status: st[a.status] || String(a.status == null ? '' : a.status), healthy: Number(a.status) === 1, warmup: a.stat_warmup_score == null ? null : Number(a.stat_warmup_score), limit: Number(a.daily_limit) || null }));
+    }
+  });
+  dash.calc('coldLeads', {
+    title: 'Cold-email applications', description: 'HighLevel leads from the last 10 days whose campaign tag starts with cold- or whose source is coldemail.', inputs: ['leads'],
+    fn: (leads) => {
+      const since = Date.now() - 10 * DAY; const good = ['Qualified - Did Not Book', 'Interested - Follow Up', 'Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid']; const bk = ['Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid'];
+      const rows = leads.filter((l) => new Date(l.createdAt).getTime() >= since && (/^cold-/i.test(l.campaign || '') || /coldemail/i.test(l.source || '')));
+      return [{ leads: rows.length, qualified: rows.filter((l) => good.indexOf(l.stage) >= 0).length, booked: rows.filter((l) => bk.indexOf(l.stage) >= 0).length }];
+    }
+  });
+  dash.calc('emailStats', {
+    title: 'Email totals', description: 'Totals across all Instantly campaigns, and the last 14 days.', inputs: ['email', 'emailCampaigns', 'emailDaily', 'emailInboxes'],
+    fn: (email, camps, daily, inboxes) => {
+      const e = email[0] || {}; const sum = (k) => camps.reduce((s, c) => s + (c[k] || 0), 0);
+      const contacted = sum('contacted'); const replies = sum('replies');
+      return [{ connected: !!e.connected, campaigns: camps.length, active: camps.filter((c) => c.statusCode === 1).length, contacted, sent: sum('sent'), replies, bounced: sum('bounced'), interested: sum('interested'), replyRate: contacted ? replies / contacted : null, bounceRate: contacted ? sum('bounced') / contacted : null, sent14: daily.reduce((s, d) => s + d.sent, 0), replies14: daily.reduce((s, d) => s + d.replies, 0), inboxes: inboxes.length, healthy: inboxes.filter((i) => i.healthy).length }];
+    }
+  });
+  dash.calc('insEmail', {
+    title: 'Suggestions: email', description: 'Rules on cold email health, from your own outreach rules (25 a day per inbox, stop under about 1.5% replies).', inputs: ['emailStats', 'emailCampaigns', 'emailInboxes', 'coldLeads'],
+    fn: (stats, camps, inboxes, cold) => {
+      const out = []; const s = stats[0] || {}; const cl = cold[0] || { leads: 0 };
+      if (!s.connected) { out.push({ sev: 3, title: "Instantly isn't connected yet", detail: 'Cold email results will show here once the key is added.', action: 'Add INSTANTLY_API_KEY in Cloudflare (setup guide, step 3).' }); return out; }
+      camps.filter((c) => c.statusCode < 0).forEach((c) => out.push({ sev: 1, title: c.name + ': ' + c.status, detail: 'Instantly has stopped this campaign from sending.', action: c.statusCode === -2 ? 'Clean the list (remove bounced and risky addresses), then resume.' : 'Open Instantly, fix the inboxes it flags, then resume.' }));
+      camps.filter((c) => c.contacted >= 50 && c.bounceRate > 0.02).forEach((c) => out.push({ sev: c.bounceRate > 0.03 ? 1 : 2, title: 'Bounce rate ' + pc(c.bounceRate) + ' on ' + c.name, detail: c.bounced + ' bounced of ' + c.contacted + ' contacted. Above 3% puts every inbox at risk.', action: 'Pause it and re-verify the remaining leads before sending more.' }));
+      camps.filter((c) => c.contacted >= 300 && c.replyRate != null && c.replyRate < 0.015).forEach((c) => out.push({ sev: 2, title: 'Replies ' + pc(c.replyRate) + ' on ' + c.name + ', under your 1.5% line', detail: c.replies + ' real replies from ' + c.contacted + ' contacted.', action: 'Hold volume. Test a new email 1 or a different job title before adding inboxes.' }));
+      camps.filter((c) => c.statusCode === 1 && c.leads > 0 && (c.left < 30 || c.left / c.leads < 0.15)).forEach((c) => out.push({ sev: 2, title: c.name + ' is almost out of leads', detail: c.left + ' of ' + c.leads + ' not yet contacted.', action: 'Approve and load the next verified batch so sending doesn’t stop.' }));
+      if (s.interested > 0) out.push({ sev: 2, title: s.interested + ' interested ' + (s.interested === 1 ? 'reply' : 'replies') + ' in Instantly', detail: 'Marked as opportunities across your campaigns.', action: 'Check each got the training link and a setter follow-up within the hour.' });
+      if (s.replies > 0 && cl.leads === 0) out.push({ sev: 2, title: s.replies + ' real ' + (s.replies === 1 ? 'reply' : 'replies') + ', 0 cold-email applications in 10 days', detail: 'Nobody from cold email reached the application, or their links lost the tag.', action: 'Every link needs utm_campaign=cold-<batch>. Check the yes-reply sends it.' });
+      const bad = inboxes.filter((i) => !i.healthy || (i.warmup != null && i.warmup < 80));
+      if (bad.length) out.push({ sev: 2, title: bad.length + ' sending ' + (bad.length === 1 ? 'inbox needs' : 'inboxes need') + ' attention', detail: bad.slice(0, 3).map((i) => i.email + ' (' + i.status + (i.warmup != null ? ', warm-up ' + i.warmup : '') + ')').join(', ') + '.', action: 'Pause sending from them until warm-up is back above 80.' });
+      out.push({ sev: 4, title: 'Last 14 days: ' + s.sent14.toLocaleString('en-US') + ' sent, ' + s.replies14 + ' replies', detail: 'All time: ' + s.contacted.toLocaleString('en-US') + ' contacted, ' + pc(s.replyRate) + ' reply rate, ' + pc(s.bounceRate) + ' bounced. ' + cl.leads + ' cold-email applications in 10 days.', action: s.healthy ? 'Volume grows by adding inboxes at 25 a day each, not by raising the limit.' : '' });
+      return out.sort((a, b) => a.sev - b.sev);
+    }
+  });
+
+  // ===== Funnel =====
+  dash.calc('funnel', {
+    title: 'Funnel', description: 'Ad clicks to applications, qualified and booked (last 10 days), then calls held and clients won this month.', inputs: ['ads', 'leads', 'callStats', 'deals'],
+    fn: (ads, leads, callStats, deals) => {
+      const since = Date.now() - 10 * DAY; const good = ['Qualified - Did Not Book', 'Interested - Follow Up', 'Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid']; const bk = ['Discovery Call Booked', 'Follow-Up Call Booked', 'Extraction Paid'];
+      const l10 = leads.filter((l) => new Date(l.createdAt).getTime() >= since);
+      const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0); const c = callStats[0] || {};
+      const won = deals.filter((d) => d.status === 'won' && d.offer !== 'Strategy Session' && new Date(d.createdAt) >= m0).length;
+      const clicks = ads.reduce((s, a) => s + a.clicks, 0);
+      const rows = [];
+      if (ads.length) rows.push({ step: 'Ad clicks', n: clicks, window: '10 days' });
+      rows.push({ step: 'Applications', n: l10.length, window: '10 days' }, { step: 'Qualified', n: l10.filter((l) => good.indexOf(l.stage) >= 0).length, window: '10 days' }, { step: 'Booked a call', n: l10.filter((l) => bk.indexOf(l.stage) >= 0).length, window: '10 days' }, { step: 'Calls held', n: c.held || 0, window: 'this month' }, { step: 'Clients won', n: won, window: 'this month' });
+      // Typical rates for a high-ticket application funnel; the weakest step is the one furthest below its typical rate.
+      const TYPICAL = { Applications: 0.05, Qualified: 0.4, 'Booked a call': 0.4, 'Clients won': 0.2 };
+      rows.forEach((r, i) => { const p = rows[i - 1]; r.rate = p && p.window === r.window && p.n ? r.n / p.n : null; r.typical = TYPICAL[r.step] || null; r.prevN = p ? p.n : 0; });
+      const scored = rows.filter((r) => r.rate != null && r.typical && r.prevN >= 5).map((r) => ({ r, gap: r.rate / r.typical }));
+      const worst = scored.sort((a, b) => a.gap - b.gap)[0];
+      rows.forEach((r) => { r.worst = !!worst && worst.gap < 1 && r === worst.r; });
+      return rows;
+    }
+  });
+
+  // ===== Unit economics, runway =====
+  dash.calc('unitEcon', {
+    title: 'Unit economics', description: 'Cost to win a client (all monthly costs, and ads alone), cash per held sales call, and cash back per ad dollar, over the last 30 days.', inputs: ['cash', 'deals', 'callStats', 'cashStats', 'ads'],
+    fn: (cash, deals, callStats, cashStats, ads) => {
+      const since = Date.now() - 30 * DAY; const costs = 16300;
+      const wonRows = deals.filter((d) => d.status === 'won' && d.offer !== 'Strategy Session' && new Date(d.createdAt).getTime() >= since);
+      const wins = wonRows.length; const cash30 = cash.filter((r) => new Date(r.date).getTime() >= since).reduce((s, r) => s + r.amount, 0);
+      const adSpend10 = ads.reduce((s, a) => s + a.spend, 0); const adMonth = ads.length ? adSpend10 * 3 : 7600; const adMeasured = ads.length > 0;
+      const c = callStats[0] || {}; const cm = cashStats[0] || {};
+      const avgDeal = wins ? wonRows.reduce((s, d) => s + d.value, 0) / wins : 9800;
+      return [{ wins, cash30, costPerClient: wins ? costs / wins : null, adPerClient: wins ? adMonth / wins : null, adMonth, adMeasured, cashPerCall: c.held ? (cm.thisMonth || 0) / c.held : null, held: c.held || 0, returnPerAdDollar: adMonth ? cash30 / adMonth : null, avgDeal, clientsNeeded: Math.ceil(100000 / 9800), breakEvenClients: Math.ceil(costs / 9800) }];
+    }
+  });
+  dash.calc('runway', {
+    title: 'Cash runway', description: 'Weeks your cash on hand lasts at the average shortfall of the last three months (costs minus cash collected).', inputs: ['settings', 'cashByMonth'],
+    fn: (settings, months) => {
+      const st = settings[0] || {}; const full = months.slice(-4, -1); const avg = full.length ? full.reduce((s, m) => s + (m.cash || m.amount || m.total || 0), 0) / full.length : 0;
+      const burn = 16300 - avg; const has = st.cashOnHand != null && st.cashOnHand !== '';
+      return [{ has, cashOnHand: has ? Number(st.cashOnHand) : null, asOf: st.cashAsOf || '', avgCash: avg, burn, weeks: !has ? null : burn <= 0 ? Infinity : Number(st.cashOnHand) / (burn / 4.33) }];
+    }
+  });
+
+  // ===== Refunds and disputes =====
+  dash.calc('refunds', {
+    title: 'Refunds and disputes', description: 'Refunds from HighLevel and Whop payments (counted once) and Whop disputes, last 180 days.', inputs: ['txns', 'whopPay', 'disputes'],
+    fn: (txns, whopPay, disputes) => {
+      const since = Date.now() - 180 * DAY; const out = []; const seen = {};
+      txns.filter((t) => t.refunded > 0).forEach((t) => { if (t.chargeId) seen[t.chargeId] = 1; out.push({ key: 'h-' + t.id, kind: 'Refund', date: t.date, name: t.name, amount: t.refunded, status: t.refunded >= t.amount ? 'Full' : 'Partial', due: '' }); });
+      whopPay.filter((p) => p.refunded > 0 && !seen[p.id]).forEach((p) => out.push({ key: 'w-' + p.id, kind: 'Refund', date: p.date, name: p.name, amount: p.refunded, status: p.refunded >= p.amount ? 'Full' : 'Partial', due: '' }));
+      const label = { needs_response: 'Needs response', warning_needs_response: 'Inquiry: needs response', under_review: 'Under review', warning_under_review: 'Inquiry under review', generating_response: 'Preparing response', won: 'Won', lost: 'Lost', prevented: 'Prevented', warning_closed: 'Inquiry closed' };
+      disputes.filter((d) => !d.noteOnly).forEach((d) => out.push({ key: 'd-' + d.id, kind: 'Dispute', date: d.createdAt, name: d.name, amount: d.amount, status: label[d.status] || d.status, due: /needs_response/.test(d.status) ? d.dueAt : '', reason: d.reason }));
+      const note = disputes.find((d) => d.noteOnly);
+      const rows = out.filter((r) => !r.date || new Date(r.date).getTime() >= since).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      if (note) rows.noteDisputes = note.note;
+      return rows;
+    }
+  });
+
+  // ===== Client delivery =====
+  const PHASES = ['Onboarding', 'Offer', 'Assets', 'Build', 'Launch', 'Live', 'Sales team'];
+  dash.calc('delivery', {
+    title: 'Client delivery', description: 'Each Done For You build: phase, day of the 60-day program, tasks done, blocked items and what is next. From the Fulfillment Desk when connected, otherwise from won deals.', inputs: ['fulfill', 'deals'],
+    fn: (fulfill, deals) => {
+      const f = fulfill[0] || {};
+      const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).getTime()) / DAY) : null);
+      if (f.connected) {
+        return (f.clients || []).map((c) => {
+          const items = c.items || []; const open = items.filter((i) => i.st !== 'done' && i.st !== 'na'); const blocked = items.filter((i) => i.st === 'blocked');
+          const next = blocked[0] || open.find((i) => i.st === 'waiting') || open[0] || null; const day = c.dayStart ? daysSince(c.dayStart) + 1 : null;
+          const onClient = open.filter((i) => /^client/i.test(i.owner || '') || (c.first && String(i.owner || '').indexOf(c.first) === 0)).length;
+          const live = c.phase === 'Live' || c.phase === 'Sales team';
+          return { id: c.id, name: c.name, phase: c.phase || 'Onboarding', phaseIdx: PHASES.indexOf(c.phase), day, done: items.length - open.length, total: items.length, blocked: blocked.length, next: next ? next.task + (next.owner ? ' (' + next.owner + ')' : '') : '', onClient, approvals: (f.openApprovals || []).filter((a) => a.clientId === c.id).length, late: !live && day != null && day > 60, atRisk: !live && day != null && day > 45 && PHASES.indexOf(c.phase) < 4, live, source: 'desk' };
+        }).sort((a, b) => (b.late - a.late) || (b.atRisk - a.atRisk) || (b.day || 0) - (a.day || 0));
+      }
+      return deals.filter((d) => d.status === 'won' && /DFY|DWY/.test(d.offer)).map((d) => ({ id: d.id, name: d.name, phase: 'Not tracked here', phaseIdx: -1, day: daysSince(d.createdAt) + 1, done: null, total: null, blocked: 0, next: '', onClient: 0, approvals: 0, late: false, atRisk: false, live: false, source: 'deals' }));
+    }
+  });
+  dash.calc('insDelivery', {
+    title: 'Suggestions: client delivery', description: 'Rules on late or at-risk builds, blocked tasks and approvals waiting.', inputs: ['delivery', 'fulfill'],
+    fn: (rows, fulfill) => {
+      const out = []; const f = fulfill[0] || {};
+      if (!f.connected) out.push({ sev: 3, title: 'Connect the Fulfillment Desk to track each build', detail: rows.length + ' won ' + (rows.length === 1 ? 'client' : 'clients') + ' shown from HighLevel, without phase or tasks.', action: 'Bind the bm-setter-store database as FULFILL_DB (setup guide).' });
+      rows.filter((r) => r.late).forEach((r) => out.push({ sev: 1, title: r.name + ' is on day ' + r.day + ' of 60', detail: 'Phase: ' + r.phase + '. ' + (r.next ? 'Next: ' + r.next + '.' : ''), action: 'Agree a finish date with the client today. Late builds turn into refunds.' }));
+      rows.filter((r) => r.atRisk && !r.late).forEach((r) => out.push({ sev: 2, title: r.name + ' may miss day 60', detail: 'Day ' + r.day + ', still in ' + r.phase + '.', action: 'Clear the next step this week: ' + (r.next || 'see the Fulfillment Desk') + '.' }));
+      rows.filter((r) => r.blocked).forEach((r) => out.push({ sev: 2, title: r.name + ': ' + r.blocked + ' blocked ' + (r.blocked === 1 ? 'task' : 'tasks'), detail: r.next ? 'First: ' + r.next + '.' : '', action: 'Unblock it today or tell the client what you need.' }));
+      const ap = rows.reduce((s, r) => s + r.approvals, 0); if (ap) out.push({ sev: 2, title: ap + ' ' + (ap === 1 ? 'approval' : 'approvals') + ' waiting on Jane', detail: 'Agents are paused until these are approved.', action: 'Jane clears the approvals queue in the Fulfillment Desk.' });
+      rows.filter((r) => r.onClient >= 3 && !r.live).forEach((r) => out.push({ sev: 3, title: r.name + ' owes ' + r.onClient + ' items', detail: 'Open tasks the client has to do.', action: 'Jane sends one message listing them, with a date.' }));
+      return out.sort((a, b) => a.sev - b.sev);
+    }
+  });
+
+  // ===== Team scorecards =====
+  dash.calc('scorecards', {
+    title: 'Team scorecards', description: 'Each person against today’s targets: setter touches and speed to lead, closer show rate and logging, clients won against the monthly goal.', inputs: ['setterToday', 'queueStats', 'replies', 'callStats', 'deals', 'settings'],
+    fn: (setter, queueStats, replies, callStats, deals, settings) => {
+      const st = settings[0] || {}; const target = Number(st.setterTarget) || 40; const q = queueStats[0] || {}; const c = callStats[0] || {};
+      const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+      const won = deals.filter((d) => d.status === 'won' && d.offer !== 'Strategy Session' && new Date(d.createdAt) >= m0).length;
+      const dayFrac = Math.min(1, Math.max(0.05, (new Date().getDate()) / new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()));
+      const goalWins = Math.ceil(100000 / 9800);
+      const person = (name) => setter.find((r) => r.owner === name) || { touchedToday: 0, unread: 0 };
+      const a = person('Andrae');
+      const cards = [{ who: 'Andrae', role: 'Setter', metrics: [
+        { label: 'Leads touched today', value: a.touchedToday, target: target, ok: a.touchedToday >= target, show: a.touchedToday + ' / ' + target },
+        { label: 'New leads with no touch (3 days)', value: q.untouched || 0, ok: !(q.untouched > 0), show: String(q.untouched || 0), goal: '0' },
+        { label: 'Replies waiting on him', value: replies.filter((r) => r.owner === 'Andrae').length, ok: !replies.some((r) => r.owner === 'Andrae'), show: String(replies.filter((r) => r.owner === 'Andrae').length), goal: '0' }
+      ] }];
+      cards.push({ who: 'Errol', role: 'Closer', metrics: [
+        { label: 'Show rate this month', value: c.showRate, ok: c.showRate == null || c.showRate >= 0.7, show: pc(c.showRate, 0), goal: '70%' },
+        { label: 'Calls not logged', value: c.unlogged || 0, ok: !(c.unlogged > 0), show: String(c.unlogged || 0), goal: '0' },
+        { label: 'Clients won this month', value: won, ok: won >= Math.floor(goalWins * dayFrac), show: won + ' / ' + goalWins, goal: Math.floor(goalWins * dayFrac) + ' by today' }
+      ] });
+      setter.filter((r) => r.owner !== 'Andrae' && r.owner !== 'Errol' && r.touchedToday > 0).forEach((r) => cards.push({ who: r.owner, role: 'Setter', metrics: [{ label: 'Leads touched today', value: r.touchedToday, ok: true, show: String(r.touchedToday) }, { label: 'Unread replies', value: r.unread, ok: !(r.unread > 0), show: String(r.unread), goal: '0' }] }));
+      cards.forEach((k) => { k.score = k.metrics.filter((m) => m.ok).length + ' of ' + k.metrics.length; });
+      return cards;
+    }
+  });
+
+  // ===== Money suggestions added in v1.1 =====
+  dash.calc('insEcon', {
+    title: 'Suggestions: runway, unit economics, refunds', description: 'Runway against cash on hand, cost to win a client, refunds and disputes.', inputs: ['runway', 'unitEcon', 'refunds'],
+    fn: (runway, econ, refunds) => {
+      const out = []; const r = runway[0] || {}; const u = econ[0] || {};
+      if (!r.has) out.push({ sev: 3, title: 'Enter cash on hand to see your runway', detail: 'One number: what’s in the business accounts today.', action: 'Money tab, Runway box. Update it when you check the bank.' });
+      else if (r.weeks !== Infinity) out.push({ sev: r.weeks < 8 ? 1 : r.weeks < 16 ? 2 : 4, title: 'Runway: about ' + Math.round(r.weeks) + ' weeks', detail: fm(r.cashOnHand) + ' on hand (' + (r.asOf || 'date not set') + '). Average shortfall ' + fm(r.burn) + ' a month over the last three months.', action: r.weeks < 16 ? 'Every week counts: ' + u.breakEvenClients + ' DFY clients a month covers costs.' : 'Room to invest in what ranks Scale.' });
+      if (!u.wins) out.push({ sev: 3, title: 'No new clients in 30 days', detail: 'Costs of about $16,300 a month are running with no client to spread them over. Break-even is ' + u.breakEvenClients + ' clients a month; the $100K goal is ' + u.clientsNeeded + '.', action: 'Put every follow-up call on the calendar; ask for the decision on each one.' });
+      else out.push({ sev: 4, title: 'Cost to win a client: ' + fm(u.costPerClient), detail: 'Ads alone ' + fm(u.adPerClient) + (u.adMeasured ? '' : ' (estimate, no ad data)') + ' per client. Average deal ' + fm(u.avgDeal) + '.', action: u.adPerClient > u.avgDeal * 0.3 ? 'Ads take more than 30% of each sale. Cut the ads marked Cut first.' : 'Healthy. There’s room to spend more on ads that rank Scale.' });
+      const since = Date.now() - 30 * DAY; const ref = refunds.filter((x) => x.kind === 'Refund' && new Date(x.date).getTime() >= since);
+      if (ref.length) out.push({ sev: 2, title: ref.length + ' ' + (ref.length === 1 ? 'refund' : 'refunds') + ' in 30 days (' + fm(ref.reduce((s, x) => s + x.amount, 0)) + ')', detail: ref.slice(0, 3).map((x) => x.name).join(', ') + '.', action: 'Find out why from each one; fix it in the sales call or the build.' });
+      refunds.filter((x) => x.kind === 'Dispute' && x.due).forEach((x) => out.push({ sev: 1, title: 'Dispute: ' + x.name + ' (' + fm(x.amount) + ')', detail: 'Evidence due ' + BM.day(x.due) + (x.reason ? '. Reason: ' + x.reason : '') + '.', action: 'Submit the signed agreement, call recordings and delivery proof in Whop before the deadline.' }));
+      if (refunds.noteDisputes) out.push({ sev: 3, title: 'Disputes aren’t visible yet', detail: 'The Whop key can’t read disputes.', action: 'Give the Whop key the payment:dispute:read permission.' });
+      return out.sort((a, b) => a.sev - b.sev);
+    }
+  });
+  dash.calc('insScore', {
+    title: 'Suggestions: scorecards', description: 'Targets missed on the team scorecards.', inputs: ['scorecards'],
+    fn: (cards) => {
+      const out = []; const hour = Number(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }));
+      cards.forEach((k) => k.metrics.forEach((m) => {
+        if (m.ok) return;
+        if (m.label === 'Leads touched today' && hour >= 15) out.push({ sev: 2, title: k.who + ' is at ' + m.show + ' touches today', detail: 'Below the daily target with the afternoon gone.', action: 'Work the untouched list first, then follow-ups.' });
+        if (m.label === 'Show rate this month') out.push({ sev: 2, title: 'Show rate ' + m.show + ', under 70%', detail: 'No-shows are the cheapest leak to fix.', action: 'Andrae confirms every call by text the day before and an hour before.' });
+        if (m.label === 'Clients won this month') out.push({ sev: 3, title: 'Clients won: ' + m.show + ' this month', detail: 'Behind the pace for $100K (' + m.goal + ').', action: 'Book more held calls; each held call is worth about ' + fm(9800 * 0.25) + ' at a 25% close rate.' });
+      }));
+      return out.sort((a, b) => a.sev - b.sev);
+    }
+  });
+
+  // ===== Drawings =====
+  const one = BM.one;
+  const tx = (el, id, f) => BM.text(el, id, () => f(one(id)));
+  dash.draw('em-sent', (el) => tx(el, 'emailStats', (s) => (s.connected ? s.sent14.toLocaleString('en-US') : 'Not connected')));
+  dash.draw('em-reply', (el) => tx(el, 'emailStats', (s) => pc(s.replyRate)));
+  dash.draw('em-bounce', (el) => { tx(el, 'emailStats', (s) => pc(s.bounceRate)); const s = one('emailStats'); el.classList.toggle('bm-bad', !!s && s.bounceRate > 0.02); });
+  dash.draw('em-int', (el) => tx(el, 'emailStats', (s) => String(s.interested)));
+  dash.draw('em-cold', (el) => tx(el, 'coldLeads', (c) => c.leads + ' applied · ' + c.qualified + ' qualified · ' + c.booked + ' booked'));
+  dash.draw('em-inboxes', (el) => tx(el, 'emailStats', (s) => s.healthy + ' of ' + s.inboxes + ' healthy'));
+  dash.draw('emailTable', (tb) => {
+    const s = dash.data('emailCampaigns');
+    BM.table(tb, 'emailCampaigns', s.status === 'ok' ? s.data : [], 9, (tr, r) => {
+      const n = document.createElement('div'); n.textContent = r.name; n.style.fontWeight = '500'; BM.cell(tr, n);
+      BM.cell(tr, BM.pill(r.status, r.statusCode === 1 ? 'ok' : r.statusCode < 0 ? 'bad' : r.statusCode === 2 ? 'warn' : ''));
+      BM.cell(tr, r.contacted + ' / ' + r.leads, 'num'); BM.cell(tr, r.sent.toLocaleString('en-US'), 'num'); BM.cell(tr, String(r.replies), 'num');
+      const rr = BM.cell(tr, pc(r.replyRate), 'num'); if (r.contacted >= 300 && r.replyRate < 0.015) rr.classList.add('bm-bad');
+      const br = BM.cell(tr, pc(r.bounceRate), 'num'); if (r.bounceRate > 0.02) br.classList.add('bm-bad');
+      BM.cell(tr, String(r.interested), 'num'); BM.cell(tr, String(r.left), 'num');
+    }, 'No campaigns in Instantly yet, or Instantly isn’t connected.');
+  });
+  dash.draw('emailInboxTable', (tb) => {
+    const s = dash.data('emailInboxes');
+    BM.table(tb, 'emailInboxes', s.status === 'ok' ? s.data : [], 4, (tr, r) => {
+      BM.cell(tr, r.email); BM.cell(tr, r.name); BM.cell(tr, BM.pill(r.status, r.healthy ? 'ok' : 'bad')); const w = BM.cell(tr, r.warmup == null ? '—' : String(r.warmup), 'num'); if (r.warmup != null && r.warmup < 80) w.classList.add('bm-bad');
+    }, 'No inboxes found.');
+  });
+  dash.draw('emailChart', (box) => {
+    const s = dash.data('emailDaily'); box.replaceChildren();
+    if (s.status !== 'ok') { box.textContent = s.status === 'error' ? "Couldn't load email." : '—'; return; }
+    const rows = s.data; if (!rows.length) { box.textContent = 'Nothing sent yet, or Instantly isn’t connected.'; return; }
+    const W = box.clientWidth || 600; const H = 220; const m = { t: 18, r: 8, b: 26, l: 36 };
+    const x = d3.scaleBand().domain(rows.map((r) => r.day)).range([m.l, W - m.r]).padding(0.25);
+    const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.sent) || 1]).nice().range([H - m.b, m.t]);
+    const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Emails sent and replies per day');
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(rows.filter((r, i) => i % 2 === 0).map((r) => r.day)).tickFormat((d) => { const t = new Date(d + 'T12:00:00Z'); return t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }).tickSizeOuter(0));
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSizeOuter(0));
+    svg.selectAll('rect.s').data(rows).join('rect').attr('x', (r) => x(r.day)).attr('width', x.bandwidth()).attr('y', (r) => y(r.sent)).attr('height', (r) => y(0) - y(r.sent)).attr('rx', 2).style('fill', dash.colors[1]);
+    svg.selectAll('text.r').data(rows.filter((r) => r.replies > 0)).join('text').attr('x', (r) => x(r.day) + x.bandwidth() / 2).attr('y', (r) => y(r.sent) - 4).attr('text-anchor', 'middle').style('fill', 'var(--color-fg)').style('font-weight', '600').text((r) => r.replies + (r.replies === 1 ? ' reply' : ' replies'));
+  });
+  dash.draw('insEmailList', (ol) => bmInsList(ol, ['insEmail'], 10, false));
+
+  dash.draw('funnelChart', (box) => {
+    const s = dash.data('funnel'); box.replaceChildren();
+    if (s.status !== 'ok') { box.textContent = s.status === 'error' ? "Couldn't load the funnel." : '—'; return; }
+    const rows = s.data; const W = box.clientWidth || 600; const rowH = 34; const lw = 130; const H = rows.length * rowH + 6;
+    const max = d3.max(rows, (r) => r.n) || 1; const x = d3.scaleSqrt().domain([0, max]).range([2, Math.max(60, W - lw - 190)]);
+    const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Funnel from ad click to client won');
+    const g = svg.selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${i * rowH + 3})`);
+    g.append('text').attr('x', lw - 8).attr('y', rowH / 2 - 2).attr('text-anchor', 'end').attr('dominant-baseline', 'middle').text((r) => r.step);
+    g.append('rect').attr('x', lw).attr('y', 4).attr('height', rowH - 12).attr('rx', 2).attr('width', (r) => (r.n ? x(r.n) : 1)).style('fill', (r) => (r.worst ? 'var(--color-bad)' : r.window === 'this month' ? dash.colors[0] : dash.colors[1]));
+    g.append('text').attr('x', (r) => lw + (r.n ? x(r.n) : 1) + 6).attr('y', rowH / 2 - 2).attr('dominant-baseline', 'middle').style('fill', 'var(--color-fg)')
+      .text((r) => r.n.toLocaleString('en-US') + (r.rate != null ? ' · ' + pc(r.rate, 0) + ' of the step before' : '') + (r.worst ? ' · weakest step' : ''));
+  });
+  dash.draw('funnelNote', (el) => { const s = dash.data('funnel'); if (s.status !== 'ok') { el.textContent = ''; return; } const w = s.data.find((r) => r.worst); el.textContent = w ? 'Weakest step: ' + w.step.toLowerCase() + ', ' + pc(w.rate, 0) + ' against a typical ' + pc(w.typical, 0) + '. Fix that step before buying more traffic.' : 'Every step with enough volume is at or above a typical rate.'; });
+
+  dash.draw('ec-client', (el) => tx(el, 'unitEcon', (u) => (u.costPerClient == null ? 'No wins' : fm(u.costPerClient))));
+  dash.draw('ec-ads', (el) => tx(el, 'unitEcon', (u) => (u.adPerClient == null ? 'No wins' : fm(u.adPerClient))));
+  dash.draw('ec-call', (el) => tx(el, 'unitEcon', (u) => (u.cashPerCall == null ? '—' : fm(u.cashPerCall))));
+  dash.draw('ec-roas', (el) => tx(el, 'unitEcon', (u) => (u.returnPerAdDollar == null ? '—' : '$' + u.returnPerAdDollar.toFixed(2))));
+  dash.draw('ec-sub', (el) => tx(el, 'unitEcon', (u) => u.wins + ' clients won in 30 days · ' + fm(u.cash30) + ' collected · ' + u.held + ' calls held this month' + (u.adMeasured ? '' : ' · ad spend estimated at $7,600/month')));
+  dash.draw('rw-weeks', (el) => { tx(el, 'runway', (r) => (!r.has ? 'Enter cash' : r.weeks === Infinity ? 'Cash positive' : Math.round(r.weeks) + ' weeks')); const r = one('runway'); el.classList.toggle('bm-bad', !!r && r.has && r.weeks < 8); });
+  dash.draw('rw-sub', (el) => tx(el, 'runway', (r) => (r.has ? fm(r.cashOnHand) + ' on hand (' + (r.asOf || '—') + ') · ' : '') + 'avg shortfall ' + fm(Math.max(0, r.burn)) + '/month'));
+  dash.draw('rw-form', (f) => { const r = one('runway'); if (r && r.has && document.activeElement !== f.elements.cash) f.elements.cash.value = r.cashOnHand; });
+  dash.draw('sc-form', (f) => { const s = dash.data('settings'); const st = s.status === 'ok' && s.data[0] ? s.data[0] : null; if (st && document.activeElement !== f.elements.target) f.elements.target.value = st.setterTarget || 40; });
+
+  dash.draw('refundsTable', (tb) => {
+    const s = dash.data('refunds');
+    BM.table(tb, 'refunds', s.status === 'ok' ? s.data : [], 5, (tr, r) => {
+      BM.cell(tr, BM.day(r.date)); BM.cell(tr, r.kind); BM.cell(tr, r.name);
+      BM.cell(tr, BM.pill(r.status + (r.due ? ' by ' + BM.day(r.due) : ''), r.due || r.status === 'Lost' ? 'bad' : r.status === 'Won' ? 'ok' : 'warn'));
+      BM.cell(tr, fm(r.amount), 'num');
+    }, 'No refunds or disputes in the last 180 days.');
+  });
+  dash.draw('refundsNote', (el) => { const s = dash.data('refunds'); el.textContent = s.status === 'ok' && s.data.noteDisputes ? 'Disputes not shown: the Whop key needs the payment:dispute:read permission.' : ''; });
+
+  dash.draw('deliveryTable', (tb) => {
+    const s = dash.data('delivery');
+    BM.table(tb, 'delivery', s.status === 'ok' ? s.data : [], 5, (tr, r) => {
+      const n = document.createElement('div'); n.textContent = r.name; n.style.fontWeight = '500'; BM.cell(tr, n);
+      BM.cell(tr, r.phaseIdx < 0 ? r.phase : BM.pill(r.phase, r.live ? 'ok' : r.late ? 'bad' : r.atRisk ? 'warn' : ''));
+      const d = BM.cell(tr, r.day == null ? 'Not started' : r.source === 'deals' ? r.day + ' days since paid' : 'Day ' + r.day + (r.live ? '' : ' of 60'), 'num'); if (r.late) d.classList.add('bm-bad');
+      if (r.total) { const w = document.createElement('div'); w.className = 'bm-prog'; const b = document.createElement('span'); b.style.width = Math.round((r.done / r.total) * 100) + '%'; w.appendChild(b); const t = document.createElement('div'); t.className = 'bm-note'; t.style.margin = '2px 0 0'; t.textContent = r.done + ' of ' + r.total + ' done' + (r.blocked ? ' · ' + r.blocked + ' blocked' : ''); const c = document.createElement('div'); c.appendChild(w); c.appendChild(t); BM.cell(tr, c); } else BM.cell(tr, '—');
+      BM.cell(tr, r.next || (r.source === 'deals' ? 'Connect the Fulfillment Desk' : '—'));
+    }, 'No won clients yet.');
+  });
+  dash.draw('deliveryNote', (el) => { const s = dash.data('fulfill'); const f = s.status === 'ok' && s.data[0]; el.textContent = f && f.connected ? 'From the Fulfillment Desk. 60-day program from day 1 (activation).' : 'Fulfillment Desk not connected: showing won clients from HighLevel, days since they paid.'; });
+  dash.draw('insDeliveryList', (ol) => bmInsList(ol, ['insDelivery'], 10, false));
+
+  dash.draw('scoreCards', (box) => {
+    const s = dash.data('scorecards'); box.replaceChildren();
+    if (s.status !== 'ok') { box.textContent = s.status === 'error' ? "Couldn't load scorecards." : '—'; return; }
+    s.data.forEach((k) => {
+      const c = document.createElement('div'); c.className = 'bm-score';
+      const h = document.createElement('div'); h.className = 'bm-score-h'; const nm = document.createElement('b'); nm.textContent = k.who; const rl = document.createElement('span'); rl.className = 'bm-note'; rl.style.margin = '0'; rl.textContent = k.role + ' · ' + k.score + ' on target'; h.appendChild(nm); h.appendChild(rl); c.appendChild(h);
+      k.metrics.forEach((m) => { const r = document.createElement('div'); r.className = 'bm-score-r'; const l = document.createElement('span'); l.textContent = m.label + (m.goal ? ' (goal ' + m.goal + ')' : ''); const v = document.createElement('b'); v.textContent = m.show; v.className = m.ok ? 'bm-ok' : 'bm-bad'; r.appendChild(l); r.appendChild(v); c.appendChild(r); });
+      box.appendChild(c);
+    });
+  });
+
+  // Forms: cash on hand and the setter's daily target, saved on the server.
+  const settingsNow = () => { const s = dash.data('settings'); return s.status === 'ok' && s.data[0] ? s.data[0] : {}; };
+  document.addEventListener('submit', async (ev) => {
+    const f = ev.target; if (f.id !== 'runway-form' && f.id !== 'score-form') return; ev.preventDefault();
+    const cur = settingsNow(); const next = { cashOnHand: cur.cashOnHand, setterTarget: cur.setterTarget || 40 };
+    if (f.id === 'runway-form') next.cashOnHand = Number(f.elements.cash.value) || 0; else next.setterTarget = Number(f.elements.target.value) || 40;
+    const msg = f.querySelector('.bm-msg'); try { await BMAPP.saveSettings(next); msg.textContent = 'Saved.'; msg.className = 'bm-msg bm-ok'; } catch (e) { msg.textContent = 'Not saved: ' + e.message; msg.className = 'bm-msg bm-bad'; } msg.hidden = false;
+  });
+})();
+</script>
+
+<script>
+// ---------- Headline and tiles ----------
+dash.draw('h-cash', (el) => BM.text(el, 'cashStats', () => BM.money(BM.one('cashStats').thisMonth)));
+dash.draw('h-untouched', (el) => BM.text(el, 'queueStats', () => String(BM.one('queueStats').untouched)));
+dash.draw('h-calls', (el) => BM.text(el, 'callStats', () => String(BM.one('callStats').upcoming7)));
+dash.draw('goal', (el) => { const r = BM.one('cashStats'); el.textContent = r ? BM.short(r.goal) : '—'; });
+
+dash.draw('cashMonth', (el) => BM.text(el, 'cashStats', () => BM.money(BM.one('cashStats').thisMonth)));
+dash.draw('cashLast', (el) => BM.text(el, 'cashStats', () => BM.money(BM.one('cashStats').lastMonth)));
+dash.draw('cashPctGoal', (el) => BM.text(el, 'cashStats', () => BM.pct(BM.one('cashStats').pctGoal)));
+dash.draw('pctCosts', (el) => {
+  BM.text(el, 'cashStats', () => BM.pct(BM.one('cashStats').pctCosts));
+  const r = BM.one('cashStats'); el.classList.toggle('bm-bad', !!r && r.pctCosts < 1); el.classList.toggle('bm-ok', !!r && r.pctCosts >= 1);
+});
+dash.draw('costs', (el) => BM.text(el, 'cashStats', () => BM.money(BM.one('cashStats').costs)));
+
+dash.draw('untouched', (el) => {
+  BM.text(el, 'queueStats', () => String(BM.one('queueStats').untouched));
+  const r = BM.one('queueStats'); el.classList.toggle('bm-bad', !!r && r.untouched > 0); el.classList.toggle('bm-ok', !!r && r.untouched === 0);
+});
+dash.draw('touchedCount', (el) => BM.text(el, 'queueStats', () => String(BM.one('queueStats').touched)));
+dash.draw('oldestWait', {
+  mount: (el) => setInterval(() => dash.draw('oldestWait'), 60000),
+  update: (el) => { const r = BM.one('queueStats'); el.textContent = r && r.oldestUntouchedAt ? BM.ago(r.oldestUntouchedAt) : (r ? 'nobody' : '—'); },
+  unmount: (el, t) => clearInterval(t)
+});
+
+dash.draw('upcoming7', (el) => BM.text(el, 'callStats', () => String(BM.one('callStats').upcoming7)));
+dash.draw('showRate', (el) => BM.text(el, 'callStats', () => BM.pct(BM.one('callStats').showRate)));
+dash.draw('unlogged', (el) => BM.text(el, 'callStats', () => String(BM.one('callStats').unlogged)));
+
+dash.draw('due14', (el) => BM.text(el, 'dueStats', () => BM.money(BM.one('dueStats').due14)));
+dash.draw('dueCount', (el) => BM.text(el, 'dueStats', () => String(BM.one('dueStats').count14)));
+dash.draw('overdue', (el) => {
+  BM.text(el, 'dueStats', () => BM.money(BM.one('dueStats').overdue));
+  const r = BM.one('dueStats'); el.classList.toggle('bm-bad', !!r && r.overdue > 0);
+});
+dash.draw('failedCount', (el) => BM.text(el, 'failedStats', () => String(BM.one('failedStats').count)));
+
+const stageCount = (name) => { const s = dash.data('stages'); if (s.status !== 'ok') return null; const r = s.data.find((x) => x.stage === name); return r ? r.count : 0; };
+dash.draw('qualNoBook', (el) => BM.text(el, 'stages', () => String(stageCount('Qualified - Did Not Book'))));
+dash.draw('bookedStage', (el) => BM.text(el, 'stages', () => String(stageCount('Discovery Call Booked'))));
+dash.draw('fuStage', (el) => BM.text(el, 'stages', () => String(stageCount('Follow-Up Call Booked'))));
+
+dash.draw('held', (el) => BM.text(el, 'callStats', () => String(BM.one('callStats').held)));
+dash.draw('noshow', (el) => BM.text(el, 'callStats', () => String(BM.one('callStats').noshow)));
+dash.draw('cancelled', (el) => BM.text(el, 'callStats', () => String(BM.one('callStats').cancelled)));
+dash.draw('unlogged2', (el) => BM.text(el, 'callStats', () => String(BM.one('callStats').unlogged)));
+</script>
+
+<script>
+// ---------- Tables ----------
+dash.draw('queue', {
+  mount: () => setInterval(() => dash.draw('queue'), 60000),
+  update: (tb) => {
+    const s = dash.data('queue');
+    BM.table(tb, 'queue', s.status === 'ok' ? s.data : [], 7, (tr, r) => {
+      tr.dataset.key = encodeURIComponent(r.contactId);
+      BM.cell(tr, BM.link(r.name || 'Unnamed lead', BM.GHL + encodeURIComponent(r.contactId)));
+      BM.cell(tr, r.stage);
+      BM.cell(tr, BM.when(r.createdAt));
+      const mins = (Date.now() - new Date(r.createdAt).getTime()) / 60000;
+      if (r.touched === 'No') { const td = BM.cell(tr, BM.ago(r.createdAt)); if (mins > 5) td.className = 'bm-bad'; }
+      else BM.cell(tr, '—');
+      BM.cell(tr, r.touched === 'No' ? BM.pill(mins > 5 ? 'None, past 5 min' : 'None yet', mins > 5 ? 'bad' : 'warn') : r.touched === 'Unknown' ? BM.pill('No recent activity to check', '') : BM.pill(BM.ago(r.lastHumanTouchAt) + ' ago', 'ok'));
+      BM.cell(tr, r.owner);
+      BM.cell(tr, r.phone);
+    }, 'No new leads in the last 3 days.');
+  },
+  unmount: (tb, t) => clearInterval(t)
+});
+
+dash.draw('setter', (tb) => {
+  const s = dash.data('setterToday');
+  BM.table(tb, 'setterToday', s.status === 'ok' ? s.data : [], 3, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.owner);
+    BM.cell(tr, r.owner); BM.cell(tr, r.touchedToday, 'num'); const td = BM.cell(tr, r.unread, 'num'); if (r.unread > 0) td.classList.add('bm-warn');
+  }, 'No lead conversations yet today.');
+});
+
+dash.draw('replies', (tb) => {
+  const s = dash.data('replies');
+  BM.table(tb, 'replies', s.status === 'ok' ? s.data.slice(0, 12) : [], 3, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.contactId);
+    BM.cell(tr, BM.link(r.name || 'Unnamed', BM.GHL + encodeURIComponent(r.contactId)));
+    BM.cell(tr, BM.ago(r.lastMessageAt) + ' ago'); BM.cell(tr, r.owner);
+  }, 'Nobody is waiting on a reply.');
+});
+
+dash.draw('upcoming', (tb) => {
+  const s = dash.data('calls'); const now = Date.now();
+  const rows = s.status === 'ok' ? s.data.filter((c) => new Date(c.start).getTime() >= now - 3600e3 && c.status !== 'cancelled' && c.status !== 'invalid' && c.calendar !== 'Customer support') : [];
+  BM.table(tb, 'calls', rows, 3, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.id);
+    BM.cell(tr, BM.when(r.start)); BM.cell(tr, r.contactId ? BM.link(r.title, BM.GHL + encodeURIComponent(r.contactId)) : r.title); BM.cell(tr, r.calendar);
+  }, 'Nothing booked in the next two weeks.');
+});
+
+dash.draw('unloggedList', (tb) => {
+  const s = dash.data('calls'); const now = Date.now(); const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  const rows = s.status === 'ok' ? s.data.filter((c) => (c.calendar === 'Sales call' || c.calendar === 'Strategy session') && (c.status === 'confirmed' || c.status === 'new') && new Date(c.start).getTime() < now && new Date(c.start) >= m0) : [];
+  BM.table(tb, 'calls', rows, 3, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.id);
+    BM.cell(tr, BM.when(r.start)); BM.cell(tr, r.contactId ? BM.link(r.title, BM.GHL + encodeURIComponent(r.contactId)) : r.title); BM.cell(tr, r.calendar);
+  }, 'Every past call has an outcome logged.');
+});
+
+dash.draw('recordings', (tb) => {
+  const s = dash.data('fathom');
+  BM.table(tb, 'fathom', s.status === 'ok' ? s.data.slice(0, 12) : [], 3, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.id);
+    BM.cell(tr, BM.day(r.date)); BM.cell(tr, BM.link(r.title, r.url)); BM.cell(tr, r.invitees);
+  }, 'No recorded calls found.');
+});
+
+dash.draw('dues', (tb) => {
+  const s = dash.data('dues'); const now = Date.now();
+  BM.table(tb, 'dues', s.status === 'ok' ? s.data : [], 4, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.key);
+    const late = r.pastDue || new Date(r.due).getTime() < now;
+    const td = BM.cell(tr, BM.day(r.due)); if (late) td.className = 'bm-bad';
+    BM.cell(tr, r.name); BM.cell(tr, r.what); BM.cell(tr, BM.money(r.amount), 'num');
+  }, 'No payments scheduled.');
+});
+
+dash.draw('failed', (tb) => {
+  const s = dash.data('failed');
+  BM.table(tb, 'failed', s.status === 'ok' ? s.data : [], 4, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.key);
+    BM.cell(tr, BM.day(r.date)); BM.cell(tr, r.name); BM.cell(tr, BM.money(r.amount), 'num'); BM.cell(tr, r.reason);
+  }, 'No failed payments in the last 90 days.');
+});
+
+dash.draw('ledger', (tb) => {
+  const s = dash.data('cash');
+  BM.table(tb, 'cash', s.status === 'ok' ? s.data.slice(0, 15) : [], 5, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.key);
+    BM.cell(tr, BM.day(r.date)); BM.cell(tr, r.name); BM.cell(tr, r.product); BM.cell(tr, r.rail); BM.cell(tr, BM.money(r.amount), 'num');
+  }, 'No payments yet.');
+});
+
+dash.draw('deals', (tb) => {
+  const s = dash.data('deals');
+  BM.table(tb, 'deals', s.status === 'ok' ? s.data : [], 6, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.id);
+    BM.cell(tr, BM.link(r.name, BM.GHL + encodeURIComponent(r.contactId))); BM.cell(tr, r.offer); BM.cell(tr, r.plan);
+    BM.cell(tr, BM.pill(r.status === 'won' ? 'Won' : r.status === 'open' ? 'Open' : r.status === 'lost' ? 'Lost' : r.status, r.status === 'won' ? 'ok' : r.status === 'lost' ? 'bad' : ''));
+    BM.cell(tr, BM.money(r.value), 'num'); BM.cell(tr, BM.day(r.createdAt));
+  }, 'No deals yet.');
+});
+</script>
+
+<script>
+// ---------- Payday ----------
+// Fixed schedule Errol set: the 5th and 20th (Andrae's cadence), weekend paydays move to Monday, ACH sent 2 business days before.
+window.BMPAY = {
+  DAYS: [5, 20], LEAD_BUSINESS_DAYS: 2, WARN_DAYS: 5,
+  adjust(d) { const x = new Date(d); if (x.getDay() === 6) x.setDate(x.getDate() + 2); else if (x.getDay() === 0) x.setDate(x.getDate() + 1); return x; },
+  holiday(d) {
+    const y = d.getFullYear(), m = d.getMonth(), day = d.getDate(), wd = d.getDay();
+    const nth = (n, w) => wd === w && Math.ceil(day / 7) === n;
+    const lastMon = wd === 1 && day + 7 > new Date(y, m + 1, 0).getDate();
+    const fixed = (mm, dd) => (m === mm && day === dd) || (wd === 1 && m === mm && day === dd + 1);
+    return fixed(0, 1) || (m === 0 && nth(3, 1)) || (m === 1 && nth(3, 1)) || (m === 4 && lastMon) || fixed(5, 19) || fixed(6, 4) || (m === 8 && nth(1, 1)) || (m === 9 && nth(2, 1)) || fixed(10, 11) || (m === 10 && nth(4, 4)) || fixed(11, 25);
+  },
+  sendBy(pay) { const x = new Date(pay); let n = this.LEAD_BUSINESS_DAYS; while (n > 0) { x.setDate(x.getDate() - 1); if (x.getDay() !== 0 && x.getDay() !== 6 && !this.holiday(x)) n--; } return x; },
+  upcoming(count) {
+    const today = new Date(); today.setHours(0, 0, 0, 0); const out = [];
+    for (let m = -1; out.length < count && m < 24; m++) {
+      this.DAYS.forEach((day) => {
+        const nominal = new Date(today.getFullYear(), today.getMonth() + m, day);
+        const pay = this.adjust(nominal);
+        if (pay >= today && out.length < count) {
+          const from = day === 5 ? new Date(nominal.getFullYear(), nominal.getMonth() - 1, 16) : new Date(nominal.getFullYear(), nominal.getMonth(), 1);
+          const to = day === 5 ? new Date(nominal.getFullYear(), nominal.getMonth(), 0) : new Date(nominal.getFullYear(), nominal.getMonth(), 15);
+          out.push({ pay, sendBy: this.sendBy(pay), from, to });
+        }
+      });
+    }
+    return out;
+  },
+  fmt(d, withDay) { return d.toLocaleDateString('en-US', withDay === false ? { month: 'short', day: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' }); },
+  daysUntil(d) { const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((d - t) / 864e5); },
+  inWords(n) { return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n < 0 ? Math.abs(n) + ' days ago' : 'in ' + n + ' days'; }
+};
+
+dash.draw('nextPayday', {
+  mount: () => setInterval(() => dash.draw('nextPayday'), 3600e3),
+  update: (el) => { const p = BMPAY.upcoming(1)[0]; el.textContent = BMPAY.fmt(p.pay); const n = BMPAY.daysUntil(p.sendBy); el.classList.toggle('bm-bad', n <= 0); el.classList.toggle('bm-warn', n > 0 && BMPAY.daysUntil(p.pay) <= BMPAY.WARN_DAYS); },
+  unmount: (el, t) => clearInterval(t)
+});
+dash.draw('sendBy', (el) => { const p = BMPAY.upcoming(1)[0]; el.textContent = BMPAY.fmt(p.sendBy) + ' (' + BMPAY.inWords(BMPAY.daysUntil(p.sendBy)) + ')'; });
+dash.draw('payTotal', (el) => BM.text(el, 'payrollStats', () => BM.money(BM.one('payrollStats').perPayday)));
+dash.draw('payPeople', (el) => BM.text(el, 'payrollStats', () => String(BM.one('payrollStats').people)));
+
+dash.draw('paydayBanner', {
+  mount: () => setInterval(() => dash.draw('paydayBanner'), 3600e3),
+  update: (el) => {
+    el.replaceChildren(); el.classList.remove('warn', 'bad');
+    const p = BMPAY.upcoming(1)[0]; const toPay = BMPAY.daysUntil(p.pay); const toSend = BMPAY.daysUntil(p.sendBy);
+    if (toPay > BMPAY.WARN_DAYS) return;
+    const late = toSend < 0; const due = toSend <= 0;
+    el.classList.add(due ? 'bad' : 'warn');
+    const head = document.createElement('strong');
+    head.textContent = late ? 'Payroll is late to send. ' : due ? 'Send payroll today. ' : 'Payday is coming. ';
+    el.appendChild(head);
+    el.appendChild(document.createTextNode('Payday is ' + BMPAY.fmt(p.pay) + ' (' + BMPAY.inWords(toPay) + '). Send the ACH by ' + BMPAY.fmt(p.sendBy) + ' (' + BMPAY.inWords(toSend) + ').'));
+    const ps = BM.one('payrollStats'); const cs = BM.one('cashStats');
+    if (ps) {
+      el.appendChild(document.createTextNode(' Base pay due: '));
+      const b = document.createElement('b'); b.dataset.source = 'payrollStats'; b.dataset.field = 'perPayday'; b.dataset.row = '0'; b.textContent = BM.money(ps.perPayday); el.appendChild(b);
+      el.appendChild(document.createTextNode(', plus any commissions.'));
+      if (cs && cs.thisMonth < ps.perPayday) {
+        el.appendChild(document.createTextNode(' Cash collected this month ('));
+        const c = document.createElement('b'); c.dataset.source = 'cashStats'; c.dataset.field = 'thisMonth'; c.dataset.row = '0'; c.textContent = BM.money(cs.thisMonth); el.appendChild(c);
+        el.appendChild(document.createTextNode(") doesn't cover it yet, so it comes from reserves."));
+      }
+    }
+  },
+  unmount: (el, t) => clearInterval(t)
+});
+
+dash.draw('paySchedule', (tb) => {
+  tb.replaceChildren();
+  BMPAY.upcoming(4).forEach((p, i) => {
+    const tr = document.createElement('tr');
+    const n = BMPAY.daysUntil(p.pay); const ns = BMPAY.daysUntil(p.sendBy);
+    const td = BM.cell(tr, BMPAY.fmt(p.pay)); if (i === 0 && n <= BMPAY.WARN_DAYS) td.className = ns <= 0 ? 'bm-bad' : 'bm-warn';
+    const ts = BM.cell(tr, BMPAY.fmt(p.sendBy)); if (i === 0 && ns <= 0) ts.className = 'bm-bad';
+    BM.cell(tr, BMPAY.fmt(p.from, false) + ' – ' + BMPAY.fmt(p.to, false));
+    BM.cell(tr, BMPAY.inWords(n));
+    tb.appendChild(tr);
+  });
+});
+
+dash.draw('roster', (tb) => {
+  const s = dash.data('payroll');
+  const rows = s.status === 'ok' ? s.data.slice().sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0)) : [];
+  BM.table(tb, 'payroll', rows, 5, (tr, r) => {
+    tr.dataset.key = encodeURIComponent(r.id);
+    BM.cell(tr, r.name); BM.cell(tr, r.role); BM.cell(tr, BM.money(Number(r.amount)), 'num'); BM.cell(tr, r.method);
+    const td = document.createElement('td'); td.className = 'num';
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'bm-btn link'; edit.textContent = 'Edit';
+    edit.addEventListener('click', () => {
+      const f = document.getElementById('payroll-form'); if (!f) return;
+      f.elements.docId.value = r.id; f.elements.pname.value = r.name || ''; f.elements.role.value = r.role || ''; f.elements.amount.value = r.amount == null ? '' : r.amount; f.elements.method.value = r.method || ''; f.elements.notes.value = r.notes || '';
+      f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.elements.pname.focus();
+    });
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'bm-btn link'; del.textContent = 'Remove';
+    del.addEventListener('click', async () => {
+      if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Click again to remove'; return; }
+      let ok = true;
+      try { await BMAPP.removePayroll(r.id); } catch (e) { ok = false; }
+      document.querySelectorAll('#payroll-unsaved').forEach((p) => { p.hidden = ok; });
+      document.querySelectorAll('#payroll-saved').forEach((p) => { p.hidden = true; });
+    });
+    td.appendChild(edit); td.appendChild(del); tr.appendChild(td);
+  }, 'Nobody on the payroll list yet. Add someone below.');
+});
+
+dash.draw('rosterNotes', (el) => {
+  const s = dash.data('payroll');
+  const notes = s.status === 'ok' ? s.data.filter((r) => r.notes).map((r) => r.name + ': ' + r.notes) : [];
+  el.textContent = notes.join(' · ');
+});
+</script>
+
+<script>
+// Payroll form: saves a person to the shared payroll list when Save is pressed.
+document.querySelectorAll('#payroll-form').forEach((f) => {
+  f.addEventListener('reset', () => { f.elements.docId.value = ''; });
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const row = { name: f.elements.pname.value.trim(), role: f.elements.role.value.trim(), amount: Number(f.elements.amount.value) || 0, method: f.elements.method.value.trim(), notes: f.elements.notes.value.trim() };
+    if (!row.name) return;
+    let ok = true;
+    try { await BMAPP.savePayroll(Object.assign({ id: f.elements.docId.value || undefined }, row)); } catch (e) { ok = false; }
+    document.querySelectorAll('#payroll-saved').forEach((p) => { p.hidden = !ok; });
+    document.querySelectorAll('#payroll-unsaved').forEach((p) => { p.hidden = ok; });
+    if (ok) f.reset();
+  });
+});
+</script>
+
+<script>
+// ---------- Charts ----------
+function bmTip(box) { let t = box.querySelector('.bm-tip'); if (!t) { t = document.createElement('div'); t.className = 'bm-tip'; t.hidden = true; box.appendChild(t); } return t; }
+window.bmTip = bmTip;
+
+dash.draw('stageChart', (box) => {
+  const s = dash.data('stages');
+  box.replaceChildren();
+  if (s.status !== 'ok') { box.textContent = s.status === 'error' ? "Couldn't load the pipeline." : '—'; return; }
+  const rows = s.data; const W = box.clientWidth || 600; const rowH = 34; const H = rows.length * rowH + 10;
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Open leads by pipeline stage');
+  const tmp = svg.append('g'); let lw = 0;
+  rows.forEach((r) => { const t = tmp.append('text').text(r.stage); lw = Math.max(lw, t.node().getComputedTextLength()); });
+  tmp.remove(); lw = Math.min(lw + 12, W * 0.45);
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.count) || 1]).range([0, Math.max(40, W - lw - 44)]);
+  const tip = bmTip(box);
+  const g = svg.selectAll('g.row').data(rows).join('g').attr('class', 'row').attr('transform', (r, i) => `translate(0,${i * rowH + 5})`);
+  g.append('text').attr('x', lw - 10).attr('y', rowH / 2 - 2).attr('text-anchor', 'end').attr('dominant-baseline', 'middle').text((r) => r.stage);
+  g.append('rect').attr('x', lw).attr('y', 4).attr('height', rowH - 14).attr('rx', 3).attr('width', (r) => Math.max(1, x(r.count))).style('fill', dash.colors[0])
+    .on('mousemove', (ev, r) => { tip.hidden = false; tip.textContent = `${r.stage}: ${r.count} lead${r.count === 1 ? '' : 's'}${r.openValue ? ' · ' + BM.money(r.openValue) + ' open value' : ''}`; const b = box.getBoundingClientRect(); tip.style.left = Math.min(ev.clientX - b.left + 12, W - 220) + 'px'; tip.style.top = (ev.clientY - b.top - 30) + 'px'; })
+    .on('mouseleave', () => { tip.hidden = true; });
+  g.append('text').attr('x', (r) => lw + x(r.count) + 6).attr('y', rowH / 2 - 2).attr('dominant-baseline', 'middle').style('fill', 'var(--color-fg)').text((r) => r.count);
+});
+
+dash.draw('cashChart', (box) => {
+  const s = dash.data('cashByMonth'); const st = BM.one('cashStats');
+  box.replaceChildren();
+  if (s.status !== 'ok') { box.textContent = s.status === 'error' ? "Couldn't load payments." : '—'; return; }
+  const rows = s.data; const W = box.clientWidth || 600; const H = 220; const m = { t: 16, r: 12, b: 28, l: 52 };
+  const costs = st ? st.costs : 0;
+  const y = d3.scaleLinear().domain([0, Math.max(costs, d3.max(rows, (r) => r.cash) || 0) * 1.15 || 1]).nice().range([H - m.b, m.t]);
+  const x = d3.scaleBand().domain(rows.map((r) => r.month)).range([m.l, W - m.r]).padding(0.3);
+  const lab = (k) => { const [yy, mm] = k.split('-'); return new Date(Date.UTC(+yy, +mm - 1, 15)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }); };
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Cash collected per month for the last six months, against monthly costs');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => BM.short(v)).tickSize(-(W - m.l - m.r))).call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickFormat(lab).tickSize(0)).call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)')).selectAll('text').attr('dy', '1.1em');
+  const tip = bmTip(box);
+  svg.selectAll('rect.bar').data(rows).join('rect').attr('class', 'bar').attr('x', (r) => x(r.month)).attr('width', x.bandwidth()).attr('y', (r) => y(r.cash)).attr('height', (r) => y(0) - y(r.cash)).attr('rx', 3).style('fill', dash.colors[0])
+    .on('mousemove', (ev, r) => { tip.hidden = false; tip.textContent = `${lab(r.month)}: ${BM.money(r.cash)}`; const b = box.getBoundingClientRect(); tip.style.left = Math.min(ev.clientX - b.left + 12, W - 140) + 'px'; tip.style.top = (ev.clientY - b.top - 30) + 'px'; })
+    .on('mouseleave', () => { tip.hidden = true; });
+  svg.selectAll('text.val').data(rows).join('text').attr('class', 'val').attr('x', (r) => x(r.month) + x.bandwidth() / 2).attr('y', (r) => y(r.cash) - 5).attr('text-anchor', 'middle').style('fill', 'var(--color-fg)').text((r) => (r.cash ? BM.short(r.cash) : '$0'));
+  if (costs) {
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(costs)).attr('y2', y(costs)).style('stroke', 'var(--cds-chart-reference)').style('stroke-dasharray', '5 4');
+    svg.append('text').attr('x', W - m.r).attr('y', y(costs) - 5).attr('text-anchor', 'end').text('Costs ' + BM.short(costs) + '/mo');
+  }
+});
+</script>
+
+<script>
+// ---------- New charts ----------
+function bmStacked(box, rows, keyFn, labelFn, series, opts) {
+  box.replaceChildren();
+  const W = box.clientWidth || 600; const H = (opts && opts.h) || 210; const m = { t: 18, r: 8, b: 26, l: 34 };
+  const totals = rows.map((r) => series.reduce((s, k) => s + (r[k.key] || 0), 0));
+  const y = d3.scaleLinear().domain([0, Math.max(1, d3.max(totals) || 1)]).nice().range([H - m.b, m.t]);
+  const x = d3.scaleBand().domain(rows.map(keyFn)).range([m.l, W - m.r]).padding(0.25);
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', (opts && opts.label) || 'Chart');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('d')).tickSize(-(W - m.l - m.r))).call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+  const every = Math.ceil(rows.length / Math.max(1, Math.floor((W - m.l) / 46)));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickSize(0).tickFormat((k, i) => (i % every === 0 ? labelFn(k) : ''))).call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)')).selectAll('text').attr('dy', '1.1em');
+  const tip = bmTip(box);
+  rows.forEach((r, i) => {
+    let acc = 0;
+    series.forEach((sr) => {
+      const v = r[sr.key] || 0; if (!v) return;
+      svg.append('rect').attr('x', x(keyFn(r))).attr('width', x.bandwidth()).attr('y', y(acc + v)).attr('height', y(acc) - y(acc + v)).style('fill', sr.color)
+        .on('mousemove', (ev) => { tip.hidden = false; tip.textContent = labelFn(keyFn(r)) + ': ' + series.map((q) => q.name + ' ' + (r[q.key] || 0)).join(' · '); const b = box.getBoundingClientRect(); tip.style.left = Math.max(0, Math.min(ev.clientX - b.left + 12, W - 260)) + 'px'; tip.style.top = (ev.clientY - b.top - 34) + 'px'; })
+        .on('mouseleave', () => { tip.hidden = true; });
+      acc += v;
+    });
+    if (totals[i]) svg.append('text').attr('x', x(keyFn(r)) + x.bandwidth() / 2).attr('y', y(totals[i]) - 4).attr('text-anchor', 'middle').style('fill', 'var(--color-fg)').text(totals[i]);
+  });
+}
+const bmFail = (box, id, msg) => { const s = dash.data(id); box.replaceChildren(); box.textContent = s.status === 'error' ? msg : '—'; };
+const bmDay = (k) => { const [y, mo, d] = k.split('-'); return new Date(+y, +mo - 1, +d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+
+dash.draw('weeklyChart', (box) => {
+  const s = dash.data('weekly'); if (s.status !== 'ok') return bmFail(box, 'weekly', "Couldn't load lead counts.");
+  bmStacked(box, s.data, (r) => r.weekStart, (k) => new Date(k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+    [{ key: 'booked', name: 'Booked', color: dash.colors[0] }, { key: 'qualifiedNotBooked', name: 'Qualified', color: dash.colors[1] }, { key: 'other', name: 'Other', color: dash.colors[3] || 'var(--cds-chart-muted)' }], { label: 'New leads per week by outcome' });
+});
+
+dash.draw('dailyChart', (box) => {
+  const s = dash.data('leadsByDay'); if (s.status !== 'ok') return bmFail(box, 'leadsByDay', "Couldn't load leads.");
+  bmStacked(box, s.data, (r) => r.day, bmDay,
+    [{ key: 'booked', name: 'Booked', color: dash.colors[0] }, { key: 'qualified', name: 'Qualified', color: dash.colors[1] }, { key: 'other', name: 'Other', color: dash.colors[3] || 'var(--cds-chart-muted)' }], { label: 'New leads per day by outcome' });
+});
+
+dash.draw('callsWeekChart', (box) => {
+  const s = dash.data('callsByWeek'); if (s.status !== 'ok') return bmFail(box, 'callsByWeek', "Couldn't load calls.");
+  if (!s.data.length) { box.replaceChildren(); box.textContent = 'No sales calls this month yet.'; return; }
+  bmStacked(box, s.data, (r) => r.week, (k) => 'Wk of ' + bmDay(k),
+    [{ key: 'showed', name: 'Showed', color: 'var(--color-ok)' }, { key: 'noshow', name: 'No-show', color: 'var(--color-bad)' }, { key: 'notLogged', name: 'Not logged', color: 'var(--color-warn)' }, { key: 'cancelled', name: 'Cancelled', color: 'var(--cds-chart-muted)' }, { key: 'ahead', name: 'Booked ahead', color: dash.colors[0] }], { label: 'Sales calls per week by outcome' });
+});
+
+dash.draw('campaignChart', (box) => {
+  const s = dash.data('campaigns'); if (s.status !== 'ok') return bmFail(box, 'campaigns', "Couldn't load campaigns.");
+  box.replaceChildren();
+  const rows = s.data; if (!rows.length) { box.textContent = 'No leads in the last 10 days.'; return; }
+  const W = box.clientWidth || 600; const rowH = 30; const H = rows.length * rowH + 8;
+  const lw = Math.min(W * 0.5, 240); const short = (t) => (t.length > 34 ? t.slice(0, 33) + '…' : t);
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.leads) || 1]).range([0, Math.max(40, W - lw - 70)]);
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Leads and qualified leads by campaign');
+  const tip = bmTip(box);
+  const g = svg.selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${i * rowH + 4})`);
+  g.append('text').attr('x', lw - 8).attr('y', rowH / 2 - 2).attr('text-anchor', 'end').attr('dominant-baseline', 'middle').text((r) => short(r.campaign));
+  g.append('rect').attr('x', lw).attr('y', 3).attr('height', rowH - 12).attr('rx', 2).attr('width', (r) => Math.max(1, x(r.leads))).style('fill', dash.colors[3] || 'var(--cds-chart-muted)');
+  g.append('rect').attr('x', lw).attr('y', 3).attr('height', rowH - 12).attr('rx', 2).attr('width', (r) => (r.qualified ? Math.max(1, x(r.qualified)) : 0)).style('fill', dash.colors[1]);
+  g.append('text').attr('x', (r) => lw + x(r.leads) + 6).attr('y', rowH / 2 - 2).attr('dominant-baseline', 'middle').style('fill', 'var(--color-fg)').text((r) => r.qualified + '/' + r.leads + ' (' + Math.round(r.rate * 100) + '%)');
+  g.append('rect').attr('x', 0).attr('y', 0).attr('width', W).attr('height', rowH).style('fill', 'transparent')
+    .on('mousemove', (ev, r) => { tip.hidden = false; tip.textContent = r.campaign + ': ' + r.leads + ' leads, ' + r.qualified + ' qualified'; const b = box.getBoundingClientRect(); tip.style.left = Math.max(0, Math.min(ev.clientX - b.left + 12, W - 300)) + 'px'; tip.style.top = (ev.clientY - b.top - 34) + 'px'; })
+    .on('mouseleave', () => { tip.hidden = true; });
+});
+
+dash.draw('touchBar', (box) => {
+  const r = BM.one('queueStats'); box.replaceChildren(); if (!r) { box.textContent = '—'; return; }
+  const W = box.clientWidth || 600; const H = 56; const tot = r.total || 1;
+  const parts = [{ n: r.touched, c: 'var(--color-ok)', l: 'Touched' }, { n: r.untouched, c: 'var(--color-bad)', l: 'No touch' }, { n: r.unknown || 0, c: 'var(--cds-chart-muted)', l: 'Unknown' }];
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'New leads by human touch status');
+  let x0 = 0;
+  parts.forEach((p) => { if (!p.n) return; const w = (p.n / tot) * W; svg.append('rect').attr('x', x0).attr('y', 4).attr('width', Math.max(1, w - 2)).attr('height', 22).attr('rx', 3).style('fill', p.c); if (w > 70) svg.append('text').attr('x', x0 + 6).attr('y', 44).text(p.l + ' ' + p.n); x0 += w; });
+});
+
+dash.draw('payVsCash', (box) => {
+  const c = BM.one('cashStats'); const p = BM.one('payrollStats'); box.replaceChildren();
+  if (!c || !p) { box.textContent = '—'; return; }
+  const rows = [{ k: 'Cash collected', v: c.thisMonth, col: dash.colors[0] }, { k: 'Payroll (2 paydays)', v: p.perPayday * 2, col: 'var(--color-warn)' }, { k: 'All fixed costs', v: c.costs, col: 'var(--color-bad)' }];
+  const W = box.clientWidth || 500; const rowH = 40; const H = rows.length * rowH + 6; const lw = 140;
+  const x = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.v) || 1]).range([0, Math.max(40, W - lw - 70)]);
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', 'Cash this month compared with payroll and fixed costs');
+  const g = svg.selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${i * rowH + 4})`);
+  g.append('text').attr('x', lw - 8).attr('y', rowH / 2 - 4).attr('text-anchor', 'end').attr('dominant-baseline', 'middle').text((r) => r.k);
+  g.append('rect').attr('x', lw).attr('y', 4).attr('height', rowH - 16).attr('rx', 3).attr('width', (r) => Math.max(1, x(r.v))).style('fill', (r) => r.col);
+  g.append('text').attr('x', (r) => lw + x(r.v) + 6).attr('y', rowH / 2 - 4).attr('dominant-baseline', 'middle').style('fill', 'var(--color-fg)').text((r) => BM.money(r.v));
+});
+
+function bmSpark(box, vals, labels, fmt) {
+  box.replaceChildren(); const W = box.clientWidth || 160; const H = 34; if (!vals.length) return;
+  const x = d3.scaleBand().domain(vals.map((v, i) => i)).range([0, W]).padding(0.25);
+  const y = d3.scaleLinear().domain([0, d3.max(vals) || 1]).range([H - 2, 2]);
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img').attr('aria-label', labels.map((l, i) => l + ' ' + fmt(vals[i])).join(', '));
+  const tip = bmTip(box);
+  svg.selectAll('rect').data(vals).join('rect').attr('x', (v, i) => x(i)).attr('width', x.bandwidth()).attr('y', (v) => y(v)).attr('height', (v) => Math.max(1, H - 2 - y(v))).attr('rx', 1)
+    .style('fill', (v, i) => (i === vals.length - 1 ? dash.colors[0] : 'var(--cds-chart-muted)'))
+    .on('mousemove', (ev, v) => { const i = vals.indexOf(v); tip.hidden = false; tip.textContent = labels[i] + ': ' + fmt(v); const b = box.getBoundingClientRect(); tip.style.left = Math.max(0, Math.min(ev.clientX - b.left + 8, W - 120)) + 'px'; tip.style.top = '-26px'; })
+    .on('mouseleave', () => { tip.hidden = true; });
+}
+dash.draw('sparkCash', (box) => { const s = dash.data('cashByMonth'); if (s.status !== 'ok') { box.replaceChildren(); return; } bmSpark(box, s.data.map((r) => r.cash), s.data.map((r) => { const [y, m] = r.month.split('-'); return new Date(+y, +m - 1, 15).toLocaleDateString('en-US', { month: 'short' }); }), BM.short); });
+dash.draw('sparkLeads', (box) => { const s = dash.data('weekly'); if (s.status !== 'ok') { box.replaceChildren(); return; } bmSpark(box, s.data.map((r) => r.total), s.data.map((r) => 'Week of ' + new Date(r.weekStart).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })), String); });
+</script>
+
+<script>
+// Tabs: one area at a time; the link keeps the open tab.
+(function () {
+  const open = (id) => {
+    document.querySelectorAll('.bm-panel').forEach((p) => { p.hidden = p.id !== id; });
+    document.querySelectorAll('.bm-tab').forEach((b) => { b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false'); });
+  };
+  document.querySelectorAll('.bm-tab').forEach((b) => b.addEventListener('click', () => { open(b.dataset.tab); dash.setLink(b.dataset.tab); }));
+  const h = (location.hash || '').slice(1);
+  if (h && document.getElementById(h) && document.getElementById(h).classList.contains('bm-panel')) open(h);
+  else if (h) { const el = document.getElementById(h); const panel = el && el.closest('.bm-panel'); if (panel) open(panel.id); }
+  let before = null;
+  window.addEventListener('beforeprint', () => { if (before) return; before = [...document.querySelectorAll('.bm-panel')].map((p) => p.hidden); document.querySelectorAll('.bm-panel').forEach((p) => { p.hidden = false; }); });
+  window.addEventListener('afterprint', () => { if (!before) return; document.querySelectorAll('.bm-panel').forEach((p, i) => { p.hidden = before[i]; }); before = null; });
+})();
+</script>
+
+<script>
+// ---------- Sign-in, loading and refresh ----------
+window.BMAPP = (function () {
+  let payload = { sources: {}, errors: {} }; let timer = null;
+  const $ = (id) => document.getElementById(id);
+  const NAMES = { leads: 'HighLevel leads', stages: 'HighLevel pipeline', weekly: 'HighLevel weekly counts', convos: 'HighLevel conversations', calls: 'HighLevel calendar', txns: 'HighLevel payments', deals: 'HighLevel deals', whopPay: 'Whop payments', whopMem: 'Whop payment plans', fathom: 'Fathom', ads: 'Ad platforms', payroll: 'Payroll list', email: 'Instantly', disputes: 'Whop disputes', fulfill: 'Fulfillment Desk', settings: 'Settings' };
+
+  function showLogin(msg) {
+    $('bm-login').hidden = false; $('bm-app').hidden = true;
+    const e = $('bm-login-err'); e.hidden = !msg; e.textContent = msg || '';
+  }
+  async function api(path, opts) {
+    const r = await fetch(path, Object.assign({ credentials: 'same-origin', headers: { 'content-type': 'application/json' } }, opts || {}));
+    if (r.status === 401) { showLogin(); throw new Error('signed out'); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ('Error ' + r.status));
+    return data;
+  }
+  function stamp(at) {
+    const el = $('bm-updated'); if (!el) return;
+    el.textContent = at ? 'Updated ' + new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Loading…';
+  }
+  function showErrors() {
+    const el = $('bm-errors'); if (!el) return;
+    const names = Object.keys(payload.errors || {});
+    el.hidden = !names.length;
+    el.textContent = names.length ? "Couldn't load: " + names.map((n) => (NAMES[n] || n) + ' (' + payload.errors[n] + ')').join(' · ') : '';
+  }
+  async function load(fresh) {
+    const btn = $('bm-refresh'); if (btn) btn.disabled = true; stamp(null);
+    try {
+      const owner = window.BMROLE === 'owner';
+      const [data, pay, set] = await Promise.all([api('/api/data' + (fresh ? '?fresh=1' : '')), owner ? api('/api/payroll').catch((e) => ({ error: e.message })) : Promise.resolve(null), owner ? api('/api/settings').catch((e) => ({ error: e.message })) : Promise.resolve(null)]);
+      payload = data;
+      if (pay && pay.rows) payload.sources.payroll = pay.rows; else if (pay && pay.error) payload.errors.payroll = pay.error;
+      if (set && set.settings) payload.sources.settings = [set.settings]; else if (set && set.error) payload.errors.settings = set.error;
+      await dash._set(payload, false); stamp(data.at); showErrors();
+    } catch (e) { if (e.message !== 'signed out') { const el = $('bm-errors'); el.hidden = false; el.textContent = "Couldn't refresh: " + e.message; } }
+    if (btn) btn.disabled = false;
+  }
+  async function start() {
+    let me;
+    try { me = await api('/api/me'); window.BMME = me; } catch (e) { return; }
+    window.BMROLE = me.role;
+    document.body.setAttribute('data-role', me.role);
+    $('bm-login').hidden = true; $('bm-app').hidden = false;
+    $('bm-user').textContent = me.name; $('bm-version').textContent = 'v' + me.version;
+    if (me.role !== 'owner' && (!location.hash || document.querySelector('.bm-tab.owner-only[data-tab="' + location.hash.slice(1) + '"]'))) { const b = document.querySelector('.bm-tab[data-tab="leads"]'); if (b) b.click(); }
+    await dash._set({ sources: {}, errors: {} }, true);
+    await load(false);
+    clearInterval(timer); timer = setInterval(() => { if (!document.hidden) load(false); }, 120000);
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    $('bm-login-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault(); const f = ev.target; const btn = f.querySelector('button'); btn.disabled = true;
+      try {
+        const r = await fetch('/api/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: f.email.value, password: f.password.value }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) showLogin(d.error || 'Could not sign in.'); else { f.password.value = ''; await start(); }
+      } finally { btn.disabled = false; }
+    });
+    $('bm-refresh').addEventListener('click', () => load(true));
+    $('bm-logout').addEventListener('click', async () => { if (window.BMME && window.BMME.via === 'access') { location.href = '/cdn-cgi/access/logout'; return; } await fetch('/api/logout', { credentials: 'same-origin' }); clearInterval(timer); showLogin(); });
+    start();
+  });
+  return {
+    async savePayroll(row) { const d = await api('/api/payroll', { method: 'POST', body: JSON.stringify(row) }); payload.sources.payroll = d.rows; delete payload.errors.payroll; await dash._redraw(); },
+    async saveSettings(st) { const d = await api('/api/settings', { method: 'POST', body: JSON.stringify(st) }); payload.sources.settings = [d.settings]; delete payload.errors.settings; await dash._redraw(); },
+    async removePayroll(id) { const d = await api('/api/payroll?id=' + encodeURIComponent(id), { method: 'DELETE' }); payload.sources.payroll = d.rows; await dash._redraw(); }
+  };
+})();
+</script>
+</body>
+</html>
