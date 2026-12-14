@@ -1,0 +1,7 @@
+name = "bm-command"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "PAYROLL"
+id = "PASTE_YOUR_KV_NAMESPACE_ID"

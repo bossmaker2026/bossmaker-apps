@@ -1,0 +1,545 @@
+<style>
+.bm { font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+.bm-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--cds-gap-sm); }
+.bm-top h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; }
+.bm-ver { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.bm-takeaway { font-size: var(--cds-font-size-body); line-height: 1.45; margin: var(--cds-gap-xs) 0 var(--cds-gap-md); color: var(--color-fg-muted); max-width: 70rem; }
+.bm-takeaway b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.bm-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--color-border-line); margin: 0 0 var(--cds-gap-lg); }
+.bm-tab { font: inherit; font-size: var(--cds-font-size-body); background: none; border: 0; border-bottom: 2px solid transparent; color: var(--color-fg-muted); padding: 8px 12px; cursor: pointer; margin-bottom: -1px; display: inline-flex; gap: 6px; align-items: center; }
+.bm-tab[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.bm-tab .bm-count { font-size: 11px; line-height: 1; min-width: 18px; padding: 3px 5px; border-radius: 999px; background: var(--color-bad); color: var(--color-bg); text-align: center; }
+.bm-tab .bm-count:empty { display: none; }
+.bm-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: var(--cds-gap-md); align-items: start; }
+.bm-main { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+.bm-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--cds-gap-sm); }
+@media (max-width: 700px) { .bm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bm-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+.bm-tile { padding: var(--cds-pad-md) var(--cds-pad-lg); }
+.bm-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-bottom: 2px; }
+.bm-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.15; min-height: 1.2em; }
+.bm-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: 2px; line-height: 1.45; }
+.bm-sub b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); font-variant-numeric: tabular-nums; }
+.bm-spark { height: 34px; margin-top: 6px; }
+.bm-bad { color: var(--color-bad) !important; }
+.bm-prog { height: 6px; background: var(--color-border-line); border-radius: 3px; overflow: hidden; min-width: 90px; }
+.bm-prog > span { display: block; height: 100%; background: var(--color-ok); }
+.bm-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--cds-gap-sm); }
+.bm-score { border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 10px 12px; }
+.bm-score-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.bm-score-r { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption); }
+.bm-ok { color: var(--color-ok) !important; }
+.bm-warn { color: var(--color-warn) !important; }
+.bm-row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--cds-gap-md); }
+.bm-card h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0 0 2px; }
+.bm-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0 0 var(--cds-gap-sm); }
+.bm-scroll { max-height: 340px; overflow: auto; }
+.bm-tablewrap { overflow-x: auto; }
+.bm-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.bm-table th { text-align: left; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: 6px var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; position: sticky; top: 0; background: var(--color-panel); }
+.bm-table td { padding: 6px var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+.bm-table tr:last-child td { border-bottom: 0; }
+.bm-table .num { text-align: right; white-space: nowrap; }
+.bm-table a { color: inherit; }
+.bm-pill { display: inline-block; font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--color-border-line); white-space: nowrap; }
+.bm-pill.bad { color: var(--color-bad); border-color: var(--color-bad); }
+.bm-pill.ok { color: var(--color-ok); border-color: var(--color-ok); }
+.bm-pill.warn { color: var(--color-warn); border-color: var(--color-warn); }
+.bm-empty { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); padding: var(--cds-pad-sm) 0; }
+.bm-chart { position: relative; min-height: 200px; }
+.bm-chart.short { min-height: 64px; }
+.bm-chart svg text, .bm-spark svg text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+.bm-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0 0 var(--cds-gap-xs); }
+.bm-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--sw); }
+.bm-tip { position: absolute; z-index: 2; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 10px; font-size: var(--cds-font-size-caption); white-space: nowrap; }
+.bm-aside { position: sticky; top: 8px; display: grid; gap: var(--cds-gap-md); }
+.bm-ins h3 { display: flex; justify-content: space-between; align-items: baseline; }
+.bm-ins ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cds-gap-sm); }
+.bm-ins li { border-left: 3px solid var(--color-border-line); padding: 2px 0 2px 10px; }
+.bm-ins li.s1 { border-left-color: var(--color-bad); }
+.bm-ins li.s2 { border-left-color: var(--color-warn); }
+.bm-ins li.s3 { border-left-color: var(--cds-chart-reference); }
+.bm-ins li.s4 { border-left-color: var(--color-ok); }
+.bm-ins .t { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); line-height: 1.35; }
+.bm-ins .d { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.45; margin-top: 2px; }
+.bm-ins .a { font-size: var(--cds-font-size-caption); line-height: 1.45; margin-top: 3px; }
+.bm-ins .a::before { content: "Do: "; font-weight: var(--cds-font-weight-medium); }
+.bm-ins .tag { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-fg-muted); margin-right: 6px; }
+.bm-banner { border-radius: var(--cds-radius); padding: var(--cds-pad-sm) var(--cds-pad-md); margin: 0 0 var(--cds-gap-md); border: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption); line-height: 1.45; }
+.bm-banner:empty { display: none; }
+.bm-banner.warn { border-color: var(--color-warn); }
+.bm-banner.bad { border-color: var(--color-bad); }
+.bm-banner strong { font-weight: var(--cds-font-weight-medium); }
+.bm-banner.warn strong { color: var(--color-warn); }
+.bm-banner.bad strong { color: var(--color-bad); }
+.bm-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--cds-gap-sm); }
+.bm-stat .bm-big { font-size: var(--cds-font-size-heading); font-family: var(--font-anthropic-sans); font-weight: var(--cds-font-weight-medium); }
+.bm-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--cds-gap-sm); align-items: end; margin-top: var(--cds-gap-sm); }
+.bm-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.bm-form input { font: inherit; font-size: var(--cds-font-size-body); color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 8px; min-width: 0; }
+.bm-btn { font: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 6px 12px; cursor: pointer; }
+.bm-btn.primary { background: var(--color-fg); color: var(--color-bg); border-color: var(--color-fg); }
+.bm-btn.link { border: 0; background: none; padding: 0 6px 0 0; text-decoration: underline; color: var(--color-fg-muted); }
+.bm-msg { font-size: var(--cds-font-size-caption); margin: var(--cds-gap-xs) 0 0; }
+.bm-foot { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-lg); }
+.bm-foot summary { cursor: pointer; }
+.bm-foot li { margin-bottom: 4px; }
+@media (max-width: 900px) { .bm-layout { grid-template-columns: 1fr; } .bm-aside { position: static; order: -1; } }
+@media (max-width: 520px) { .bm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bm-row2 { grid-template-columns: 1fr; } }
+@media print { .bm-tabs { display: none; } .bm-panel { break-before: page; } .bm-scroll { max-height: none; } .bm-aside { position: static; } }
+</style>
+
+<div class="bm">
+  <div class="bm-top" id="top">
+    <h1>Boss Maker Command Center</h1>
+    <div class="bm-userbar">
+      <span id="bm-updated" class="bm-ver">Loading…</span>
+      <button class="bm-btn" id="bm-refresh" type="button">Refresh</button>
+      <span class="bm-ver"><span id="bm-user"></span> · <span id="bm-version"></span></span>
+      <button class="bm-btn link" id="bm-logout" type="button">Sign out</button>
+    </div>
+  </div>
+  <p class="bm-errline" id="bm-errors" hidden></p>
+  <p class="bm-takeaway" id="takeaway">
+    <span class="owner-inline"><b data-draw="h-cash" data-source="cashStats" data-field="thisMonth" data-row="0" class="dash-skeleton">—</b> collected this month ·</span>
+    <b data-draw="h-untouched" data-source="queueStats" data-field="untouched" data-row="0" class="dash-skeleton">—</b> new leads not yet touched by a person ·
+    <b data-draw="h-calls" data-source="callStats" data-field="upcoming7" data-row="0" class="dash-skeleton">—</b> sales calls in the next 7 days ·
+    <b data-draw="h-urgent">—</b> urgent items
+  </p>
+  <div class="bm-banner owner-only" id="payday-banner" data-draw="paydayBanner" data-source="payrollStats cashStats" role="status"></div>
+
+  <div class="bm-tabs" role="tablist" aria-label="Areas">
+    <button class="bm-tab" role="tab" aria-selected="true" data-tab="overview">Overview <span class="bm-count" data-draw="cnt-overview"></span></button>
+    <button class="bm-tab" role="tab" aria-selected="false" data-tab="leads">Leads <span class="bm-count" data-draw="cnt-leads"></span></button>
+    <button class="bm-tab" role="tab" aria-selected="false" data-tab="sales">Sales calls <span class="bm-count" data-draw="cnt-sales"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="ads">Ads <span class="bm-count" data-draw="cnt-ads"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="email">Email <span class="bm-count" data-draw="cnt-email"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="money">Money &amp; clients <span class="bm-count" data-draw="cnt-money"></span></button>
+    <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="team">Team &amp; payday <span class="bm-count" data-draw="cnt-team"></span></button>
+  </div>
+
+  <!-- ================= OVERVIEW ================= -->
+  <section class="bm-panel" id="overview" role="tabpanel" aria-label="Overview">
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-tiles">
+          <div class="bm-card bm-tile owner-only" id="tile-cash">
+            <div class="bm-label">Cash this month</div>
+            <div class="bm-big dash-skeleton" data-draw="cashMonth" data-source="cashStats" data-field="thisMonth" data-row="0">—</div>
+            <div class="bm-sub"><b data-draw="cashPctGoal" data-source="cashStats" data-field="pctGoal" data-row="0">—</b> of <span data-draw="goal">—</span> target · last month <b data-draw="cashLast" data-source="cashStats" data-field="lastMonth" data-row="0">—</b></div>
+            <div class="bm-spark" data-draw="sparkCash" data-source="cashByMonth" role="img" aria-label="Cash by month, last six months"></div>
+          </div>
+          <div class="bm-card bm-tile" id="tile-leads">
+            <div class="bm-label">New leads, last 7 days</div>
+            <div class="bm-big dash-skeleton" data-draw="leadsWeek" data-source="weekStats" data-field="thisWeek" data-row="0">—</div>
+            <div class="bm-sub"><b data-draw="leadsChange" data-source="weekStats" data-field="change" data-row="0">—</b> vs the week before · <b data-draw="qualRate" data-source="weekStats" data-field="qualRate" data-row="0">—</b> qualified</div>
+            <div class="bm-spark" data-draw="sparkLeads" data-source="weekly" role="img" aria-label="New leads per week, last eight weeks"></div>
+          </div>
+          <div class="bm-card bm-tile" id="tile-untouched">
+            <div class="bm-label">Leads with no human touch (3 days)</div>
+            <div class="bm-big dash-skeleton" data-draw="untouched" data-source="queueStats" data-field="untouched" data-row="0">—</div>
+            <div class="bm-sub">Longest wait <b data-draw="oldestWait">—</b> · <b data-draw="touchedCount" data-source="queueStats" data-field="touched" data-row="0">—</b> touched</div>
+          </div>
+          <div class="bm-card bm-tile" id="tile-calls">
+            <div class="bm-label">Sales calls, next 7 days</div>
+            <div class="bm-big dash-skeleton" data-draw="upcoming7" data-source="callStats" data-field="upcoming7" data-row="0">—</div>
+            <div class="bm-sub">Show rate this month <b data-draw="showRate" data-source="callStats" data-field="showRate" data-row="0">—</b> · <b data-draw="unlogged" data-source="callStats" data-field="unlogged" data-row="0">—</b> not logged</div>
+          </div>
+          <div class="bm-card bm-tile owner-only" id="tile-dues">
+            <div class="bm-label">Payments due, next 14 days</div>
+            <div class="bm-big dash-skeleton" data-draw="due14" data-source="dueStats" data-field="due14" data-row="0">—</div>
+            <div class="bm-sub">Count <b data-draw="dueCount" data-source="dueStats" data-field="count14" data-row="0">—</b> · overdue <b data-draw="overdue" data-source="dueStats" data-field="overdue" data-row="0">—</b></div>
+          </div>
+          <div class="bm-card bm-tile owner-only" id="tile-payday">
+            <div class="bm-label">Next payday</div>
+            <div class="bm-big" data-draw="nextPayday">—</div>
+            <div class="bm-sub">Send by <b data-draw="sendBy">—</b> · <b data-draw="payTotal" data-source="payrollStats" data-field="perPayday" data-row="0">—</b> base</div>
+          </div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="ov-weekly-card">
+            <h3>Lead flow by week</h3>
+            <p class="bm-note">New Sales Pipeline leads each week, split by where they are now.</p>
+            <div class="bm-legend"><span style="--sw: var(--bm-c0)">Booked a call</span><span style="--sw: var(--bm-c1)">Qualified, not booked</span><span style="--sw: var(--bm-c2)">Not qualified / incomplete</span></div>
+            <div class="bm-chart" data-draw="weeklyChart" data-source="weekly" role="img" aria-label="New leads per week by outcome"></div>
+          </div>
+          <div class="bm-card owner-only" id="ov-cash-card">
+            <h3>Cash vs costs by month</h3>
+            <p class="bm-note">The dashed line is your monthly fixed costs.</p>
+            <div class="bm-chart" data-draw="cashChart" data-source="cashByMonth cashStats" role="img" aria-label="Cash collected per month against monthly costs"></div>
+          </div>
+        </div>
+        <div class="bm-card owner-only" id="ov-conv-card">
+          <h3>Funnel: ad click to client</h3>
+          <p class="bm-note">Light bars: last 10 days. Dark bars: this month. Red: the step furthest below a typical rate (5% of clicks apply, 40% qualify, 40% of those book, 20% of held calls close).</p>
+          <div class="bm-chart" style="min-height:120px" data-draw="funnelChart" role="img" aria-label="Funnel from ad click to client won"></div>
+          <p class="bm-note" data-draw="funnelNote" style="margin-top:6px"></p>
+        </div>
+        <div class="bm-card" id="ov-funnel-card">
+          <h3>Where every open lead sits</h3>
+          <div class="bm-chart" data-draw="stageChart" data-source="stages" role="img" aria-label="Open leads by pipeline stage"></div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-overview-card">
+          <h3>Today's plan <span class="bm-note" style="margin:0">most important first</span></h3>
+          <ol data-draw="insOverview"></ol>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= LEADS ================= -->
+  <section class="bm-panel" id="leads" role="tabpanel" aria-label="Leads and setters" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-row2">
+          <div class="bm-card" id="daily-card">
+            <h3>New leads per day, last 10 days</h3>
+            <div class="bm-legend"><span style="--sw: var(--bm-c0)">Booked</span><span style="--sw: var(--bm-c1)">Qualified, not booked</span><span style="--sw: var(--bm-c2)">Other</span></div>
+            <div class="bm-chart" data-draw="dailyChart" data-source="leadsByDay" role="img" aria-label="New leads per day by outcome"></div>
+          </div>
+          <div class="bm-card" id="campaign-card">
+            <h3>Which ads bring qualified leads</h3>
+            <p class="bm-note">Leads from each campaign in the last 10 days, and how many are qualified or booked now.</p>
+            <div class="bm-chart" data-draw="campaignChart" data-source="campaigns" role="img" aria-label="Leads and qualified leads by ad campaign"></div>
+          </div>
+        </div>
+        <div class="bm-card" id="queue-card">
+          <h3>Speed to lead: the last 3 days</h3>
+          <p class="bm-note">Leads in Application Submitted, Qualified - Did Not Book or Interested. Red means nobody has called or messaged them and they've waited over 5 minutes. Click a name to open them in HighLevel.</p>
+          <div class="bm-chart short" data-draw="touchBar" data-source="queueStats" role="img" aria-label="Share of new leads touched by a person"></div>
+          <div class="bm-tablewrap bm-scroll">
+            <table class="bm-table" data-source="queue" data-row-key="contactId" aria-label="New leads">
+              <thead><tr><th data-field="name">Lead</th><th data-field="stage">Stage</th><th data-field="createdAt">Came in</th><th>Waiting</th><th data-field="touched">Human touch</th><th data-field="owner">Owner</th><th data-field="phone">Phone</th></tr></thead>
+              <tbody data-draw="queue"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="setter-card">
+            <h3>Setter desk today</h3>
+            <p class="bm-note">Leads each person messaged or called by hand today.</p>
+            <table class="bm-table" data-source="setterToday" data-row-key="owner" aria-label="Setter activity today">
+              <thead><tr><th data-field="owner">Person</th><th data-field="touchedToday" class="num">Touched today</th><th data-field="unread" class="num">Unread</th></tr></thead>
+              <tbody data-draw="setter"></tbody>
+            </table>
+          </div>
+          <div class="bm-card" id="replies-card">
+            <h3>Leads waiting on our reply</h3>
+            <div class="bm-scroll">
+              <table class="bm-table" data-source="replies" data-row-key="contactId" aria-label="Leads waiting on a reply">
+                <thead><tr><th data-field="name">Lead</th><th data-field="lastMessageAt">Waiting</th><th data-field="owner">Owner</th></tr></thead>
+                <tbody data-draw="replies"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-leads-card"><h3>Do this next: leads</h3><ol data-draw="insLeadsList" data-source="insLeads"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= SALES ================= -->
+  <section class="bm-panel" id="sales" role="tabpanel" aria-label="Sales calls" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Held this month</div><div class="bm-big" data-draw="held" data-source="callStats" data-field="held" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">No-shows</div><div class="bm-big" data-draw="noshow" data-source="callStats" data-field="noshow" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cancelled</div><div class="bm-big" data-draw="cancelled" data-source="callStats" data-field="cancelled" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Outcome not logged</div><div class="bm-big" data-draw="unlogged2" data-source="callStats" data-field="unlogged" data-row="0">—</div></div>
+        </div>
+        <div class="bm-card" id="calls-week-card">
+          <h3>Sales calls by week</h3>
+          <div class="bm-legend"><span style="--sw: var(--color-ok)">Showed</span><span style="--sw: var(--color-bad)">No-show</span><span style="--sw: var(--color-warn)">Not logged</span><span style="--sw: var(--cds-chart-muted)">Cancelled</span><span style="--sw: var(--bm-c0)">Booked ahead</span></div>
+          <div class="bm-chart" data-draw="callsWeekChart" data-source="callsByWeek" role="img" aria-label="Sales calls per week by outcome"></div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="upcoming-card">
+            <h3>On the books</h3>
+            <div class="bm-scroll">
+              <table class="bm-table" data-source="calls" data-row-key="id" aria-label="Upcoming calls">
+                <thead><tr><th data-field="start">When</th><th data-field="title">Who</th><th data-field="calendar">Type</th></tr></thead>
+                <tbody data-draw="upcoming"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="bm-card" id="unlogged-card">
+            <h3>Log these outcomes</h3>
+            <p class="bm-note">Past calls still marked confirmed. Mark showed or no-show in HighLevel.</p>
+            <div class="bm-scroll">
+              <table class="bm-table" data-source="calls" data-row-key="id" aria-label="Calls with no outcome logged">
+                <thead><tr><th data-field="start">When</th><th data-field="title">Who</th><th data-field="calendar">Type</th></tr></thead>
+                <tbody data-draw="unloggedList"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="bm-card" id="recordings-card">
+          <h3>Recent recorded calls (Fathom)</h3>
+          <div class="bm-scroll">
+            <table class="bm-table" data-source="fathom" data-row-key="id" aria-label="Recent recorded calls">
+              <thead><tr><th data-field="date">Date</th><th data-field="title">Call</th><th data-field="invitees">With</th></tr></thead>
+              <tbody data-draw="recordings"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-sales-card"><h3>Do this next: sales</h3><ol data-draw="insSalesList" data-source="insSales"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= ADS ================= -->
+  <section class="bm-panel" id="ads" role="tabpanel" aria-label="Ads" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Ad spend, 10 days</div><div class="bm-big" data-draw="ad-spend">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cost per lead</div><div class="bm-big" data-draw="ad-cpl">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cost per qualified lead</div><div class="bm-big" data-draw="ad-cpql">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Cost per booked call</div><div class="bm-big" data-draw="ad-cpb">—</div></div>
+        </div>
+        <div class="bm-card" id="ads-chart-card">
+          <h3>Where the money went</h3>
+          <p class="bm-note">Top ads by spend in the last 10 days. Green: scale it. Red: spending with no qualified leads.</p>
+          <div class="bm-chart" style="min-height:120px" data-draw="adsChart" role="img" aria-label="Spend and qualified leads per ad"></div>
+        </div>
+        <div class="bm-card" id="ads-rank-card">
+          <h3>Every ad, ranked</h3>
+          <p class="bm-note">Best first: lowest cost per qualified lead. Leads, qualified and booked come from HighLevel, matched to each ad by its campaign and ad name. Platforms: <span data-draw="ad-platforms">—</span>.</p>
+          <div class="bm-tablewrap bm-scroll">
+            <table class="bm-table" aria-label="Ads ranked">
+              <thead><tr><th class="num">#</th><th>Ad</th><th class="num">Spend</th><th class="num">CTR</th><th class="num">Leads</th><th class="num">Qualified</th><th class="num">Booked</th><th class="num">Per qualified</th><th>Call</th></tr></thead>
+              <tbody data-draw="adsTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-ads-card"><h3>Do this next: ads</h3><ol data-draw="insAdsList"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= EMAIL ================= -->
+  <section class="bm-panel" id="email" role="tabpanel" aria-label="Email campaigns" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Sent, last 14 days</div><div class="bm-big" data-draw="em-sent">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Reply rate (real replies)</div><div class="bm-big" data-draw="em-reply">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Bounce rate</div><div class="bm-big" data-draw="em-bounce">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Interested</div><div class="bm-big" data-draw="em-int">—</div></div>
+        </div>
+        <div class="bm-card" id="email-chart-card">
+          <h3>Sending by day</h3>
+          <p class="bm-note">Emails sent each day, all campaigns, with replies labelled. Cold email from Instantly. In HighLevel, last 10 days: <b data-draw="em-cold">—</b>.</p>
+          <div class="bm-chart" data-draw="emailChart" role="img" aria-label="Emails sent and replies per day"></div>
+        </div>
+        <div class="bm-card" id="email-camp-card">
+          <h3>Campaigns</h3>
+          <p class="bm-note">Reply rate counts real replies only (out-of-office replies left out). Red: replies under 1.5% after 300 contacted, or bounces over 2%.</p>
+          <div class="bm-tablewrap bm-scroll">
+            <table class="bm-table" aria-label="Email campaigns">
+              <thead><tr><th>Campaign</th><th>Status</th><th class="num">Contacted</th><th class="num">Sent</th><th class="num">Replies</th><th class="num">Reply rate</th><th class="num">Bounced</th><th class="num">Interested</th><th class="num">Leads left</th></tr></thead>
+              <tbody data-draw="emailTable"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-card" id="email-inbox-card">
+          <h3>Sending inboxes</h3>
+          <p class="bm-note"><span data-draw="em-inboxes">—</span>. Warm-up score under 80 is shown in red.</p>
+          <div class="bm-scroll">
+            <table class="bm-table" aria-label="Sending inboxes">
+              <thead><tr><th>Inbox</th><th>Sends as</th><th>Status</th><th class="num">Warm-up</th></tr></thead>
+              <tbody data-draw="emailInboxTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-email-card"><h3>Do this next: email</h3><ol data-draw="insEmailList"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= MONEY ================= -->
+  <section class="bm-panel" id="money" role="tabpanel" aria-label="Money" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-stats">
+          <div class="bm-card bm-stat"><div class="bm-label">Cash this month</div><div class="bm-big" data-draw="m-cash" data-source="cashStats" data-field="thisMonth" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Month pace</div><div class="bm-big" data-draw="m-pace" data-source="cashStats" data-field="pace" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Costs covered</div><div class="bm-big" data-draw="pctCosts" data-source="cashStats" data-field="pctCosts" data-row="0">—</div></div>
+          <div class="bm-card bm-stat"><div class="bm-label">Open pipeline value</div><div class="bm-big" data-draw="m-pipe" data-source="pipeValue" data-field="value" data-row="0">—</div></div>
+        </div>
+        <div class="bm-card" id="cash-chart-card">
+          <h3>Cash vs costs by month</h3>
+          <p class="bm-note">Stripe (inside HighLevel) and Whop combined, without refunds or your test purchases. Dashed line: monthly costs.</p>
+          <div class="bm-chart" data-draw="cashChart" data-source="cashByMonth cashStats" role="img" aria-label="Cash collected per month against monthly costs"></div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="econ-card">
+            <h3>What a client costs</h3>
+            <p class="bm-note" data-draw="ec-sub">—</p>
+            <div class="bm-stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+              <div class="bm-stat"><div class="bm-label">Cost to win a client (all costs)</div><div class="bm-big" data-draw="ec-client">—</div></div>
+              <div class="bm-stat"><div class="bm-label">Ad spend per client</div><div class="bm-big" data-draw="ec-ads">—</div></div>
+              <div class="bm-stat"><div class="bm-label">Cash per held sales call</div><div class="bm-big" data-draw="ec-call">—</div></div>
+              <div class="bm-stat"><div class="bm-label">Cash back per $1 of ads</div><div class="bm-big" data-draw="ec-roas">—</div></div>
+            </div>
+          </div>
+          <div class="bm-card" id="runway-card">
+            <h3>Runway</h3>
+            <div class="bm-big" data-draw="rw-weeks">—</div>
+            <p class="bm-note" data-draw="rw-sub">—</p>
+            <form class="bm-form" id="runway-form" data-draw="rw-form" autocomplete="off">
+              <label>Cash on hand today ($)<input name="cash" type="number" min="0" step="1" required></label>
+              <div><button class="bm-btn primary" type="submit">Save</button></div>
+              <p class="bm-msg" hidden></p>
+            </form>
+          </div>
+        </div>
+        <div class="bm-card" id="delivery-card">
+          <h3>Client delivery</h3>
+          <p class="bm-note" data-draw="deliveryNote">—</p>
+          <div class="bm-scroll">
+            <table class="bm-table" aria-label="Client delivery">
+              <thead><tr><th>Client</th><th>Phase</th><th class="num">Day</th><th>Progress</th><th>Next step</th></tr></thead>
+              <tbody data-draw="deliveryTable"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="dues-card">
+            <h3>Upcoming payments</h3>
+            <p class="bm-note">Plan installments in Whop, plus $4,300 activations 30 days after a $1,000 deposit.</p>
+            <table class="bm-table" data-source="dues" data-row-key="key" aria-label="Upcoming payments">
+              <thead><tr><th data-field="due">Due</th><th data-field="name">Client</th><th data-field="what">For</th><th data-field="amount" class="num">Amount</th></tr></thead>
+              <tbody data-draw="dues"></tbody>
+            </table>
+          </div>
+          <div class="bm-card" id="failed-card">
+            <h3>Failed payments not recovered</h3>
+            <p class="bm-note">Last 90 days.</p>
+            <table class="bm-table" data-source="failed" data-row-key="key" aria-label="Failed payments">
+              <thead><tr><th data-field="date">Date</th><th data-field="name">Who</th><th data-field="amount" class="num">Amount</th><th data-field="reason">Why</th></tr></thead>
+              <tbody data-draw="failed"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-card" id="refunds-card">
+          <h3>Refunds and disputes</h3>
+          <p class="bm-note">Last 180 days, from HighLevel and Whop. <span data-draw="refundsNote"></span></p>
+          <table class="bm-table" aria-label="Refunds and disputes">
+            <thead><tr><th>Date</th><th>Type</th><th>Who</th><th>Status</th><th class="num">Amount</th></tr></thead>
+            <tbody data-draw="refundsTable"></tbody>
+          </table>
+        </div>
+        <div class="bm-card" id="deals-card">
+          <h3>Clients and deals</h3>
+          <p class="bm-note">Every deal in the DFY, DWY and Strategy Session pipelines.</p>
+          <table class="bm-table" data-source="deals" data-row-key="id" aria-label="Client deals">
+            <thead><tr><th data-field="name">Client</th><th data-field="offer">Offer</th><th data-field="plan">Plan</th><th data-field="status">Status</th><th data-field="value" class="num">Value</th><th data-field="createdAt">Since</th></tr></thead>
+            <tbody data-draw="deals"></tbody>
+          </table>
+        </div>
+        <div class="bm-card" id="ledger-card">
+          <h3>Recent payments</h3>
+          <div class="bm-scroll">
+            <table class="bm-table" data-source="cash" data-row-key="key" aria-label="Recent payments">
+              <thead><tr><th data-field="date">Date</th><th data-field="name">Client</th><th data-field="product">For</th><th data-field="rail">Paid through</th><th data-field="amount" class="num">Amount</th></tr></thead>
+              <tbody data-draw="ledger"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-money-card"><h3>Do this next: money</h3><ol data-draw="insMoneyList"></ol></div>
+        <div class="bm-card bm-ins" id="ins-clients-card"><h3>Do this next: clients</h3><ol data-draw="insClientsList"></ol></div>
+        <div class="bm-card bm-ins" id="ins-delivery-card"><h3>Do this next: delivery</h3><ol data-draw="insDeliveryList"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================= TEAM ================= -->
+  <section class="bm-panel" id="team" role="tabpanel" aria-label="Team and payday" hidden>
+    <div class="bm-layout">
+      <div class="bm-main">
+        <div class="bm-card" id="score-card">
+          <h3>Scorecards</h3>
+          <p class="bm-note">Each person against today's targets. Green is on target, red is behind.</p>
+          <div class="bm-scores" data-draw="scoreCards"></div>
+          <form class="bm-form" id="score-form" data-draw="sc-form" autocomplete="off" style="max-width:420px">
+            <label>Setter target: leads touched per day<input name="target" type="number" min="1" max="500" step="1" required></label>
+            <div><button class="bm-btn" type="submit">Save target</button></div>
+            <p class="bm-msg" hidden></p>
+          </form>
+        </div>
+        <div class="bm-row2">
+          <div class="bm-card" id="payvcash-card">
+            <h3>This month: cash vs what goes out</h3>
+            <div class="bm-chart" data-draw="payVsCash" data-source="cashStats payrollStats" role="img" aria-label="Cash this month compared with payroll and fixed costs"></div>
+          </div>
+          <div class="bm-card" id="payday-schedule">
+            <h3>Paydays</h3>
+            <p class="bm-note">The 5th and 20th for everyone (Andrae's schedule). Weekend paydays move to Monday. Send the ACH 2 business days early.</p>
+            <table class="bm-table" aria-label="Upcoming paydays">
+              <thead><tr><th>Payday</th><th>Send by</th><th>Covers</th><th>In</th></tr></thead>
+              <tbody data-draw="paySchedule"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="bm-card" id="payroll-roster">
+          <h3>Who gets paid</h3>
+          <p class="bm-note">Base pay per payday. Commissions and bonuses are added when earned.</p>
+          <table class="bm-table" data-source="payroll" data-row-key="id" aria-label="Payroll list">
+            <thead><tr><th data-field="name">Name</th><th data-field="role">Role</th><th data-field="amount" class="num">Per payday</th><th data-field="method">Paid by</th><th></th></tr></thead>
+            <tbody data-draw="roster"></tbody>
+          </table>
+          <p class="bm-note" data-draw="rosterNotes" style="margin-top:8px"></p>
+          <form class="bm-form" id="payroll-form" autocomplete="off">
+            <input type="hidden" name="docId" value="">
+            <label>Name<input name="pname" required maxlength="80"></label>
+            <label>Role<input name="role" maxlength="80"></label>
+            <label>Per payday ($)<input name="amount" type="number" min="0" step="1" required></label>
+            <label>Paid by<input name="method" maxlength="80" placeholder="e.g. ACH to Payoneer"></label>
+            <label>Notes<input name="notes" maxlength="200"></label>
+            <div><button class="bm-btn primary" type="submit">Save</button> <button class="bm-btn" type="reset">Clear</button></div>
+          </form>
+          <p class="bm-msg bm-ok" id="payroll-saved" hidden>Saved.</p>
+          <p class="bm-msg bm-bad" id="payroll-unsaved" hidden>That wasn't saved. Only the owner can change the payroll list.</p>
+        </div>
+      </div>
+      <aside class="bm-aside">
+        <div class="bm-card bm-ins" id="ins-team-card"><h3>Do this next: team</h3><ol data-draw="insTeamList" data-source="insTeam"></ol></div>
+      </aside>
+    </div>
+  </section>
+
+
+  <details class="bm-foot" id="notes">
+    <summary>How these numbers are worked out</summary>
+    <ul>
+      <li>Numbers refresh every 2 minutes while this page is open; Refresh pulls them straight from HighLevel, Whop, Fathom and your ad platforms.</li>
+      <li>Ads: each ad's spend comes from the ad platform. Its leads come from HighLevel, matched when the lead's utm_campaign and utm_content equal the ad's campaign and ad names.</li>
+      <li>Suggestions are rules applied to the live numbers: red is urgent, amber is worth watching, blue is an opportunity, green is going well.</li>
+      <li>Human touch: a person sent a message or made a call from HighLevel or Sendblue. Automated texts, emails and reminder calls don't count. It's read from the 100 most recently active conversations (about two to three days). "No recent activity to check" means the lead's conversation is older than that.</li>
+      <li>Lead flow by week counts new Sales Pipeline leads by the week they came in, split by the stage they're in now. Qualified means Qualified - Did Not Book, Interested, or any booked or paid stage.</li>
+      <li>Show rate: showed ÷ (showed + no-show). Calls still marked confirmed after they happened aren't counted until logged.</li>
+      <li>Month pace: cash so far this month, projected to the full month at the same daily rate.</li>
+      <li>Open pipeline value: what HighLevel holds as open value in the Sales Pipeline (mostly $9,800 per qualified lead).</li>
+      <li>Email: from Instantly. Real replies leave out automatic replies. Cold-email applications are HighLevel leads whose campaign tag starts with cold-.</li>
+      <li>Funnel: clicks, applications, qualified and booked use the last 10 days; calls held and clients won use this month, so the last two steps aren't the same people as the first four.</li>
+      <li>Cost to win a client: about $16,300 of monthly costs divided by clients won (DFY and DWY) in the last 30 days. Ad spend per client uses the last 10 days of spend times three. Runway uses the cash on hand you enter and the average shortfall of the last three full months.</li>
+      <li>Client delivery: phase, day and tasks from the Fulfillment Desk when it's connected. Day 60 is the end of the program; past day 45 and not yet at Launch counts as at risk.</li>
+      <li>Fixed figures you set: $100K/month cash target, about $16,300/month in costs, the $9,800 DFY price, paydays on the 5th and 20th, and the $4,300 activation 30 days after a $1,000 deposit.</li>
+    </ul>
+  </details>
+</div>
