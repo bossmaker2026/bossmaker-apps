@@ -1392,6 +1392,28 @@ function seanNextNine(tz, now = Date.now()) {
   return target;
 }
 
+// v2.8.8 (Errol, Dec 14): decent calling hours in the lead's own time, 9 AM-8 PM, weekends included.
+function seanLocal(tz, ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'long', hourCycle: 'h23' }).formatToParts(ms).map((x) => [x.type, x.value]));
+  return { y: +p.year, mo: +p.month, d: +p.day, h: +p.hour % 24, mi: +p.minute, wd: p.weekday };
+}
+function seanDecent(tz, ms) {
+  const L = seanLocal(tz, ms);
+  return L.h >= 9 && L.h < 20;
+}
+// A wall-clock time in tz as epoch ms (two passes cover DST).
+function seanAt(tz, y, mo, d, h, mi) {
+  const want = Date.UTC(y, mo - 1, d, h, mi);
+  let guess = want;
+  for (let i = 0; i < 2; i++) { const L = seanLocal(tz, guess); guess += want - Date.UTC(L.y, L.mo - 1, L.d, L.h, L.mi); }
+  return guess;
+}
+// Next time it is hh:00 in tz, after now.
+function seanNextHour(tz, hh, now = Date.now()) {
+  for (let k = 0; k < 3; k++) { const L = seanLocal(tz, now + k * DAY); const t = seanAt(tz, L.y, L.mo, L.d, hh, 0); if (t > now) return t; }
+  return now + DAY;
+}
+
 async function voiceDial(request, env, url) {
   if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
   const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
@@ -1498,9 +1520,16 @@ async function seanMissedFollowup(env, contactId, call) {
   if (!sent || !sent.ok) sent = await guardedSend(env, contactId, { channel: 'sms', parts: [parts.join(' ').slice(0, TEXT_MAX)] }, 'Sean (AI)').catch(() => null);
   if (!env.RETELL_API_KEY || !c.phone || c.dnd) return;
   const tz = c.timezone || 'America/New_York';
-  const at = Date.now() + 3 * 3600 * 1000;
+  let at = Date.now() + 3 * 3600 * 1000;
   const h = Number(new Date(at).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
-  if (h < 9 || h >= 19) return;
+  if (h < 9 || h >= 19 || !seanDecent(tz, at)) {
+    // v2.8.8: Andre is off on weekends, so a miss on Friday evening or the weekend gets one more try from Sean
+    // at about 11 AM their time the next weekend day. A weekday next morning stays with Andre.
+    const next = seanNextHour(tz, 11);
+    const wd = seanLocal(tz, next).wd;
+    if (wd !== 'Saturday' && wd !== 'Sunday') return;
+    at = next + Math.floor(Math.random() * 10 * 60000);
+  }
   const vars = await seanVars(env, c);
   vars.opener = (call.metadata && call.metadata.opener) || 'A';
   await fetch('https://api.retellai.com/create-batch-call', {
@@ -1627,6 +1656,54 @@ async function voiceRoute(request, env, url) {
   const tz = voiceTz(args.timezone);
   const which = url.pathname.replace(/\/+$/, '').split('/')[2];
 
+  if (which === 'callback') {
+    // v2.8.8 (Errol, Dec 14): the lead asks Sean to call back at a set time. In Andre's hours (Mon-Fri 9-6 ET) it
+    // becomes a callback task for Andre; evenings and weekends Sean calls back himself, at decent hours only
+    // (9 AM-8 PM their time, any day). Args: day (today, tomorrow, a weekday or YYYY-MM-DD),
+    // hour (0-23, their time), minute, timezone, note.
+    const meta = call.metadata || {};
+    const phone = call.direction === 'inbound' ? call.from_number : call.to_number;
+    if (!phone && call.call_type === 'web_call') return json({ scheduled: true, test: true, say: 'Test call, so no callback was set.' });
+    let contactId = String(meta.contact_id || '');
+    if (!contactId && phone) {
+      const dup = await ghl(env, `/contacts/search/duplicate?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, number: phone })}`, '2021-07-28').catch(() => ({}));
+      contactId = (dup.contact && dup.contact.id) || '';
+    }
+    if (!contactId) return json({ scheduled: false, say: 'Could not find their record. Tell them the team will text to set the time.' });
+    const hr = Number(args.hour), mi = Math.max(0, Math.min(59, Number(args.minute || 0) || 0));
+    if (!Number.isFinite(hr) || hr < 0 || hr > 23) return json({ scheduled: false, say: 'Ask what time works for them, then try again.' });
+    const want = String(args.day || 'today').toLowerCase().trim();
+    let target = null;
+    for (let k = 0; k < 14 && target === null; k++) {
+      const L = seanLocal(tz, Date.now() + k * DAY);
+      const iso = `${L.y}-${String(L.mo).padStart(2, '0')}-${String(L.d).padStart(2, '0')}`;
+      const hit = (want === 'today' && k === 0) || (want === 'tomorrow' && k === 1) || want === L.wd.toLowerCase() || want === iso;
+      if (hit) { const tt = seanAt(tz, L.y, L.mo, L.d, hr, mi); if (tt > Date.now() + 5 * 60000) target = tt; }
+    }
+    if (target === null) return json({ scheduled: false, say: 'That time has passed or the day is unclear. Ask for a day and time in the next two weeks.' });
+    if (!seanDecent(tz, target)) return json({ scheduled: false, say: 'That is outside calling hours. Offer a time between 9 AM and 8 PM their time, any day.' });
+    const when = voiceSay(new Date(target).toISOString(), tz);
+    const note = String(args.note || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (andreAvailable(new Date(target)) === 'yes') {
+      const r = await scheduleCallback(env, contactId, { dueAt: new Date(target).toISOString(), note: 'Asked Sean for a callback' + (note ? ': ' + note : '') }, 'Sean (AI)').catch(() => ({ ok: false }));
+      return json({ scheduled: !!r.ok, by: 'andre', say: r.ok ? `Andre will call you ${when}.` : 'Tell them the team will text to confirm the time.' });
+    }
+    if (!env.RETELL_API_KEY) return json({ scheduled: false, say: 'Tell them the team will text to confirm the time.' });
+    const c = await getContact(env, contactId);
+    if (c.dnd) return json({ scheduled: false, say: 'Tell them the team will reach out by text.' });
+    const vars = await seanVars(env, c);
+    vars.call_purpose = 'new_lead';
+    vars.reason = 'asked us to call you back around now';
+    vars.opener = meta.opener || 'A';
+    const res = await fetch('https://api.retellai.com/create-batch-call', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `Sean callback ${contactId}`, from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, trigger_timestamp: target, tasks: [{ to_number: c.phone || phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: vars.opener, purpose: 'callback' } }] }),
+    });
+    if (!res.ok) return json({ scheduled: false, say: 'Tell them the team will text to confirm the time.' });
+    await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', { method: 'POST', body: JSON.stringify({ body: `Sean (AI): callback set for ${when}${note ? ' (' + note + ')' : ''}. Sean will make the call.` }) }).catch(() => null);
+    return json({ scheduled: true, by: 'sean', say: `I'll call you ${when}.` });
+  }
   if (which === 'slots') {
     // A short, natural "pulling up his calendar" pause before Sean reads the times (Errol, Dec 12).
     const pauseMs = Math.min(3000, Math.max(0, Number(env.VOICE_SLOTS_PAUSE_MS || 1500)));
