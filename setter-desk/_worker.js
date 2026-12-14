@@ -1437,9 +1437,22 @@ async function voiceDial(request, env, url) {
     if (prev && Date.now() - Date.parse(prev.updated_at) < 12 * 3600 * 1000) return json({ called: false, reason: 'Sean already made this call in the last 12 hours.' });
   }
 
+  // v2.8.9 (Errol, Dec 14): never call a new lead who has already booked. Jean booked on the calendar the same
+  // second Sean dialed her. New-lead calls wait a few seconds (people often book right after applying), then
+  // skip anyone with a live appointment (not cancelled, starting from an hour ago on) or a booked tag.
+  if (purpose !== 'reminder') {
+    if (purpose === 'new_lead' && !dry) await new Promise((r) => setTimeout(r, 12000));
+    if ((c.tags || []).some((t) => /booked-by-sean|sean-booked-confirm/i.test(t))) return json({ called: false, reason: 'Already booked.' });
+    const ap0 = await ghl(env, `/contacts/${enc(contactId)}/appointments`, '2021-07-28').catch(() => ({}));
+    const live = (ap0.events || ap0.appointments || []).filter((e) => {
+      const st = String(e.appointmentStatus || e.status || '').toLowerCase().replace(/[^a-z]/g, '');
+      return !['cancelled', 'invalid', 'noshow'].includes(st) && Date.parse(e.startTime) >= Date.now() - 3600 * 1000;
+    });
+    if (live.length && !dry) return json({ called: false, reason: 'Already booked: ' + live.map((e) => e.startTime).sort()[0] });
+  }
+
   const vars = await seanVars(env, c);
   vars.call_purpose = purpose === 'retry' ? 'new_lead' : purpose;
-  if (purpose === 'retry' && (c.tags || []).some((t) => /booked-by-sean|sean-booked-confirm/i.test(t))) return json({ called: false, reason: 'Already booked.' });
   if (purpose === 'reminder') {
     // Andre makes reminder calls in his hours; Sean covers only the rest (evenings, early mornings, weekends).
     if (andreAvailable() === 'yes' && !dry) return json({ called: false, reason: 'Andre handles reminder calls during his hours.' });
