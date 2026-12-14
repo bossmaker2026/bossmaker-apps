@@ -1787,16 +1787,40 @@ async function voiceRoute(request, env, url) {
     const fetchStart = Date.now();
     const start = Date.now();
     // v2.7.9: look two weeks ahead when they named a day or a time window, so "weekends" or "after 7" can still find a fit.
-    const narrowed = !!(String(args.preferred_day || '').trim() || (args.after_hour !== undefined && args.after_hour !== '') || (args.before_hour !== undefined && args.before_hour !== ''));
-    const end = start + (narrowed ? 14 : 6) * DAY;
+    const narrowed = !!(String(args.preferred_day || '').trim() || args.earliest_date || args.latest_date || (args.after_hour !== undefined && args.after_hour !== '') || (args.before_hour !== undefined && args.before_hour !== ''));
+    // v2.9.2: "next week" or a date can be up to three weeks out (Francisco: "next week, before Christmas").
+    const end = start + (narrowed ? 21 : 6) * DAY;
     const data = await ghl(env, `/calendars/${enc(cal)}/free-slots?startDate=${start}&endDate=${end}&timezone=${enc(tz)}`, '2021-04-15');
     let all = [];
     for (const [k, v] of Object.entries(data || {})) { if (v && Array.isArray(v.slots)) all = all.concat(v.slots); }
     all.sort();
     let want = String(args.preferred_day || '').toLowerCase().trim();
     const dayName = (ms) => new Date(ms).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long' }).toLowerCase();
-    if (want === 'today') want = dayName(start);
-    if (want === 'tomorrow') want = dayName(start + DAY);
+    // v2.9.2 (Errol, Dec 14): Francisco asked for "next week, before Christmas"; Sean sent "Tuesday" and booked
+    // tomorrow. Dates are now understood: preferred_day can be "this week", "next week", "next tuesday" or
+    // YYYY-MM-DD, and earliest_date / latest_date (YYYY-MM-DD, lead's time) bound the search.
+    const ymd = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: tz });
+    const dow = (ms) => ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(dayName(ms));
+    const today = ymd(start);
+    const weekEnd = (ms) => ymd(ms + ((7 - dow(ms)) % 7) * DAY); // the coming Sunday (today if Sunday)
+    let from = /^\d{4}-\d{2}-\d{2}$/.test(String(args.earliest_date || '')) ? String(args.earliest_date) : '';
+    let to = /^\d{4}-\d{2}-\d{2}$/.test(String(args.latest_date || '')) ? String(args.latest_date) : '';
+    const nextWeekStart = Date.parse(weekEnd(start) + 'T12:00:00Z') + DAY;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(want)) { from = want; to = want; want = ''; }
+    else if (/next week/.test(want)) { from = ymd(nextWeekStart); to = ymd(nextWeekStart + 6 * DAY); want = want.replace(/next week/, '').trim(); }
+    else if (/this week/.test(want)) { from = from || today; to = to || weekEnd(start); want = want.replace(/this week/, '').trim(); }
+    else if (/^next (monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/.test(want)) { from = ymd(nextWeekStart); to = ymd(nextWeekStart + 6 * DAY); want = want.slice(5); }
+    if (want === 'today') { from = from || today; to = to || today; want = ''; }
+    if (want === 'tomorrow') { from = from || ymd(start + DAY); to = to || ymd(start + DAY); want = ''; }
+    if (from || to) {
+      const inRange = all.filter((s) => { const d = ymd(Date.parse(s)); return (!from || d >= from) && (!to || d <= to); });
+      if (!inRange.length) {
+        const w0 = Date.now() - fetchStart;
+        if (w0 < pauseMs) await new Promise((r) => setTimeout(r, pauseMs - w0));
+        return json({ timezone: tz, slots: [], note: `Nothing open between ${from || 'now'} and ${to || 'three weeks out'}. Say so plainly, with the dates. Ask once if another day could work; if yes, check again with that.` });
+      }
+      all = inRange;
+    }
     // Optional time-of-day window in the lead's own time, 0-23 (e.g. after_hour 21 for "after 9 at night").
     const hourIn = (s) => Number(new Date(s).toLocaleString('en-US', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
     const after = args.after_hour === undefined || args.after_hour === '' ? null : Number(args.after_hour);
@@ -1833,7 +1857,7 @@ async function voiceRoute(request, env, url) {
     const waited = Date.now() - fetchStart;
     if (waited < pauseMs) await new Promise((r) => setTimeout(r, pauseMs - waited));
     if (want && !matched) return json({ timezone: tz, slots: [], note: `Nothing open ${want} in the next two weeks. Say so plainly. Never offer times on days or hours they ruled out. Ask once if any other day or time could work; if yes, check again with that. If not, lock their preference (for example Saturday mornings with his wife) and say Andre will text them the closest time that fits.` });
-    return json({ timezone: tz, slots, note: slots.length ? 'Offer two of these. Only book a time from this list.' : 'No open times in the next few days. Tell them Andrae will text a time.' });
+    return json({ timezone: tz, today: voiceSay(new Date(start).toISOString(), tz).split(' at ')[0], slots, note: slots.length ? 'Offer two of these. Say the weekday AND the date (for example "Tuesday the 22nd"), never the weekday alone. Only book a time from this list.' : 'No open times in the next few days. Tell them Andrae will text a time.' });
   }
 
   if (which === 'book') {

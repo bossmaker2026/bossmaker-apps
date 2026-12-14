@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.9.1— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.9.2— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.9.2 (Dec 14, 2026): Sean's calendar check understands dates: "next week", "next Tuesday", an exact date, and earliest/latest dates, up to 3 weeks out. Francisco asked for next week before Christmas and was booked for tomorrow because "Tuesday" meant the first Tuesday found.
   v2.9.1 (Dec 14, 2026): When Sean tells a lead "Andre will reach out", the lead goes to the top of the queue as "Sean promised you'd reach out" with Sean's note, and is tagged sean-needs-andre so HighLevel posts it in #setter-alerts (Elvies). The row closes once they book or after 3 days.
   v2.9.0 (Dec 14, 2026): Held 9 AM calls are checked again when they start: if the lead booked overnight, the Desk stops the call before Sean talks (Jabari). Sean now gets the lead's time zone, so his clock and callback times are their local time, and is told when they applied (a few minutes ago, last night, earlier this morning) instead of always "a minute ago".
   v2.8.9 (Dec 14, 2026): Sean never calls a new lead who already booked. Before each new-lead or retry call the dialer waits about 12 seconds, then skips anyone with a live appointment or a booked tag (Jean was called the same second she booked).
