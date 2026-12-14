@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.8.9— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.9.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.9.0 (Dec 14, 2026): Held 9 AM calls are checked again when they start: if the lead booked overnight, the Desk stops the call before Sean talks (Jabari). Sean now gets the lead's time zone, so his clock and callback times are their local time, and is told when they applied (a few minutes ago, last night, earlier this morning) instead of always "a minute ago".
   v2.8.9 (Dec 14, 2026): Sean never calls a new lead who already booked. Before each new-lead or retry call the dialer waits about 12 seconds, then skips anyone with a live appointment or a booked tag (Jean was called the same second she booked).
   v2.8.8 (Dec 14, 2026): Sean covers callbacks when Andre is off. If Sean misses a new lead on Friday evening or the weekend, he tries once more about 11 AM their time the next weekend day (a weekday next morning stays with Andre). New function for Sean, schedule_callback: when a lead asks to be called back at a set time (9 AM to 8 PM their time, any day), Andre gets a callback task if it falls in his hours (Mon-Fri 9-6 ET); otherwise Sean calls back himself at that time. Needs the function added in Retell to switch on.
   v2.8.7 (Dec 14, 2026): Sean's texts say "Sean with the Boss Maker team" instead of "Sean with Errol's team" (missed-call iMessage and the booking text), so leads hear about the team, not one person.

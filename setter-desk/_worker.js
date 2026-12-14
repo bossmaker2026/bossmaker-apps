@@ -1209,6 +1209,19 @@ async function voiceLog(request, env, url, which) {
     const body = auth.body;
     const c = body.call || {};
     if (!c.call_id) return json({ ok: true, skipped: 'no call' });
+    // v2.9.0 (Errol, Dec 14): Retell can't cancel a held 9 AM call, so when a new-lead call starts, check the
+    // calendar again and hang up before Sean talks if they booked in the meantime (Jabari booked overnight and
+    // still got a "you just applied" call). Reminder calls are left alone.
+    const m0 = c.metadata || {};
+    if (body.event === 'call_started' && c.direction === 'outbound' && m0.contact_id && ['new_lead', 'retry'].includes(m0.purpose || 'new_lead') && env.RETELL_API_KEY) {
+      const bookedAt = await seanBookedAt(env, m0.contact_id, []).catch(() => '');
+      if (bookedAt) {
+        const st = await fetch(`https://api.retellai.com/v2/stop-call/${encodeURIComponent(c.call_id)}`, { method: 'POST', headers: { Authorization: `Bearer ${env.RETELL_API_KEY}` } }).catch(() => null);
+        await env.DB.prepare('INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)')
+          .bind('sean_stopped', c.call_id, JSON.stringify({ contact_id: m0.contact_id, booked_at: bookedAt, held: !!m0.held, stop_status: st ? st.status : null }), new Date().toISOString(), 'retell').run().catch(() => null);
+        return json({ ok: true, stopped: true, reason: 'Already booked' });
+      }
+    }
     const keep = (t) => String(t || '').slice(0, 40000);
     const tools = (c.transcript_with_tool_calls || []).filter((u) => u && /tool/.test(u.role || '')).map((u) => ({ role: u.role, name: u.name, content: String(u.content || u.arguments || '').slice(0, 600) }));
     const doc = {
@@ -1392,6 +1405,24 @@ function seanNextNine(tz, now = Date.now()) {
   return target;
 }
 
+// v2.9.0 (Errol, Dec 14): has this contact booked? Returns the earliest live appointment's start time, true for a
+// booked tag with no appointment found, or '' if not booked. Live = not cancelled/invalid/no-show, from an hour ago on.
+async function seanBookedAt(env, contactId, tags) {
+  const ap = await ghl(env, `/contacts/${enc(contactId)}/appointments`, '2021-07-28').catch(() => ({}));
+  const live = (ap.events || ap.appointments || []).filter((e) => {
+    const st = String(e.appointmentStatus || e.status || '').toLowerCase().replace(/[^a-z]/g, '');
+    return !['cancelled', 'invalid', 'noshow'].includes(st) && Date.parse(e.startTime) >= Date.now() - 3600 * 1000;
+  }).map((e) => e.startTime).sort();
+  if (live.length) return live[0];
+  return (tags || []).some((t) => /booked-by-sean|sean-booked-confirm/i.test(t)) ? true : '';
+}
+// When the lead applied, in words Sean can say, judged from their local hour now.
+function seanAppliedWhen(purpose, held, hour) {
+  if (purpose === 'retry') return 'a little earlier';
+  if (!held) return 'a few minutes ago';
+  return hour >= 5 && hour < 9 ? 'earlier this morning' : 'last night';
+}
+
 // v2.8.8 (Errol, Dec 14): decent calling hours in the lead's own time, 9 AM-8 PM, weekends included.
 function seanLocal(tz, ms) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'long', hourCycle: 'h23' }).formatToParts(ms).map((x) => [x.type, x.value]));
@@ -1442,17 +1473,16 @@ async function voiceDial(request, env, url) {
   // skip anyone with a live appointment (not cancelled, starting from an hour ago on) or a booked tag.
   if (purpose !== 'reminder') {
     if (purpose === 'new_lead' && !dry) await new Promise((r) => setTimeout(r, 12000));
-    if ((c.tags || []).some((t) => /booked-by-sean|sean-booked-confirm/i.test(t))) return json({ called: false, reason: 'Already booked.' });
-    const ap0 = await ghl(env, `/contacts/${enc(contactId)}/appointments`, '2021-07-28').catch(() => ({}));
-    const live = (ap0.events || ap0.appointments || []).filter((e) => {
-      const st = String(e.appointmentStatus || e.status || '').toLowerCase().replace(/[^a-z]/g, '');
-      return !['cancelled', 'invalid', 'noshow'].includes(st) && Date.parse(e.startTime) >= Date.now() - 3600 * 1000;
-    });
-    if (live.length && !dry) return json({ called: false, reason: 'Already booked: ' + live.map((e) => e.startTime).sort()[0] });
+    const bookedAt = await seanBookedAt(env, contactId, c.tags);
+    if (bookedAt && !dry) return json({ called: false, reason: 'Already booked' + (bookedAt === true ? '.' : ': ' + bookedAt) });
   }
 
   const vars = await seanVars(env, c);
   vars.call_purpose = purpose === 'retry' ? 'new_lead' : purpose;
+  // v2.9.0: Retell's {{current_time}} follows system_timezone, so Sean knows the lead's local time when the call
+  // actually happens (held 9 AM calls included) and can turn "call me in 15 minutes" into a real time.
+  vars.system_timezone = tz;
+  vars.applied_when = seanAppliedWhen(purpose, !inWindow, hour);
   if (purpose === 'reminder') {
     // Andre makes reminder calls in his hours; Sean covers only the rest (evenings, early mornings, weekends).
     if (andreAvailable() === 'yes' && !dry) return json({ called: false, reason: 'Andre handles reminder calls during his hours.' });
@@ -1473,7 +1503,7 @@ async function voiceDial(request, env, url) {
     const res0 = await fetch('https://api.retellai.com/create-batch-call', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: `Sean 9 AM ${contactId}`, from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, trigger_timestamp: at, tasks: [{ to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: variant, purpose } }] }),
+      body: JSON.stringify({ name: `Sean 9 AM ${contactId}`, from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, trigger_timestamp: at, tasks: [{ to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: variant, purpose, held: true } }] }),
     });
     const out0 = await res0.json().catch(() => ({}));
     if (!res0.ok) return json({ called: false, reason: `Retell ${res0.status}: ${out0.message || out0.error_message || JSON.stringify(out0).slice(0, 200)}` }, 502);
