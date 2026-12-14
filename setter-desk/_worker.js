@@ -1180,6 +1180,19 @@ function voiceSay(iso, tz) {
   const et = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
   return tz === 'America/New_York' ? `${day} at ${time} Eastern` : `${day} at ${time} their time (${et} Eastern)`;
 }
+// v2.9.3 (Errol, Dec 14): how Sean says a nearby time out loud. "today at 4 PM", "tomorrow at 10:30 AM",
+// "Tuesday the 22nd at 4 PM". Andrae's test call had Sean read back "Monday, December 14 at four PM your time".
+function voiceSayNear(ms, tz) {
+  const ymd = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: tz });
+  const time = new Date(ms).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  if (ymd(ms) === ymd(Date.now())) return `today at ${time}`;
+  if (ymd(ms) === ymd(Date.now() + DAY)) return `tomorrow at ${time}`;
+  const d = new Date(ms);
+  const wd = d.toLocaleDateString('en-US', { timeZone: tz, weekday: 'long' });
+  const dn = Number(d.toLocaleDateString('en-US', { timeZone: tz, day: 'numeric' }));
+  const suf = (dn % 100 >= 11 && dn % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[dn % 10] || 'th');
+  return `${wd} the ${dn}${suf} at ${time}`;
+}
 // v2.7.7: links (?k=) accept VOICE_LINK_KEY, a letters-and-numbers key made for URLs, or VOICE_FN_SECRET.
 // Retell's function headers keep using VOICE_FN_SECRET, which may contain symbols.
 function voiceQueryKeyOk(url, env) {
@@ -1396,7 +1409,9 @@ async function seanSync(env, doc, c) {
     .bind(now, 'sean', 'sean', o.booked ? 'sean.booked' : 'sean.call', String(contactId || doc.call_id).slice(0, 120), JSON.stringify({ name, outcome: o.outcome, next_step: o.nextStep, kind, when, duration_s: doc.duration_s, summary: clip(summary, 600), call_id: doc.call_id }).slice(0, 4000)).run();
   // v2.9.1 (Errol, Dec 14): Sean told the lead "Andre will reach out" (Elvies). Tag them, put them at the top of
   // Andre's Setter Desk queue, and HighLevel's "Sean: promised Andre" workflow posts the alert to #setter-alerts.
-  const promise = seanPromiseLine(doc.transcript);
+  // v2.9.3: a callback Sean set for Andre is already a timed task in Andre's queue, so it is not a loose promise.
+  const andreCallback = (doc.tools || []).some((t) => /"by"\s*:\s*"andre"/.test(t.content || '') && /"scheduled"\s*:\s*true/.test(t.content || ''));
+  const promise = andreCallback ? '' : seanPromiseLine(doc.transcript);
   if (promise && contactId) {
     await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: ['sean-needs-andre'] }) }).catch(() => null);
     await env.DB.prepare('INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)')
@@ -1763,7 +1778,8 @@ async function voiceRoute(request, env, url) {
     const note = String(args.note || '').replace(/\s+/g, ' ').trim().slice(0, 200);
     if (andreAvailable(new Date(target)) === 'yes') {
       const r = await scheduleCallback(env, contactId, { dueAt: new Date(target).toISOString(), note: 'Asked Sean for a callback' + (note ? ': ' + note : '') }, 'Sean (AI)').catch(() => ({ ok: false }));
-      return json({ scheduled: !!r.ok, by: 'andre', say: r.ok ? `Andre will call you ${when}.` : 'Tell them the team will text to confirm the time.' });
+      // v2.9.3: short, spoken, and Sean waits for their answer before any goodbye.
+      return json({ scheduled: !!r.ok, by: 'andre', say: r.ok ? `Say: "Okay, Andre on the team'll give you a call ${voiceSayNear(target, tz)}." Then stop and let them answer before you say bye.` : 'Tell them the team will text to confirm the time.' });
     }
     if (!env.RETELL_API_KEY) return json({ scheduled: false, say: 'Tell them the team will text to confirm the time.' });
     const c = await getContact(env, contactId);
