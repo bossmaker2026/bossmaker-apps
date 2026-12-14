@@ -1377,6 +1377,17 @@ async function seanFeed(env, url) {
 // Add &dry=1 to see what Sean would be told without calling. Needs the RETELL_API_KEY secret.
 const SEAN_FROM_DEFAULT = '+13477465906';
 function clip(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+// The next 9:00 AM in the lead's time zone, as epoch ms (today if it's before 9 there, else tomorrow).
+function seanNextNine(tz, now = Date.now()) {
+  const parts = (t) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t).map((x) => [x.type, x.value]));
+  const p = parts(now);
+  const offset = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(now / 60000) * 60000; // local minus UTC
+  let target = Date.UTC(+p.year, +p.month - 1, +p.day, 9, 0) - offset;
+  if (target <= now) target += 24 * 3600 * 1000;
+  const q = parts(target); if (+q.hour % 24 !== 9) target += (9 - (+q.hour % 24)) * 3600 * 1000; // DST change overnight
+  return target;
+}
+
 async function voiceDial(request, env, url) {
   if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401);
   const body = request.method === 'POST' ? await request.json().catch(() => ({})) : {};
@@ -1414,8 +1425,26 @@ async function voiceDial(request, env, url) {
   const variant = await openerPick(env);
   vars.opener = variant;
   if (dry) return json({ called: false, dry: true, in_window: inWindow, local_hour: hour, timezone: tz, to: c.phone, variables: vars });
-  if (!inWindow) return json({ called: false, reason: `Outside the 9 AM - 8 PM calling window (${hour}:00 in ${tz}).` });
   if (!env.RETELL_API_KEY) return json({ called: false, reason: 'RETELL_API_KEY is not set on the Setter Desk.' }, 503);
+  if (!inWindow) {
+    // v2.8.5: a lead who applies after 8 PM or before 9 AM their time gets Sean's call at 9 AM their time
+    // (Errol's rule, Dec 12). Retell holds the call and places it then. Reminder calls outside the window are skipped.
+    if (purpose === 'reminder') return json({ called: false, reason: `Outside the 9 AM - 8 PM calling window (${hour}:00 in ${tz}).` });
+    const at = seanNextNine(tz) + Math.floor(Math.random() * 10 * 60000); // spread across 9:00-9:10
+    const res0 = await fetch('https://api.retellai.com/create-batch-call', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RETELL_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `Sean 9 AM ${contactId}`, from_number: env.SEAN_FROM_NUMBER || SEAN_FROM_DEFAULT, trigger_timestamp: at, tasks: [{ to_number: c.phone, retell_llm_dynamic_variables: vars, metadata: { contact_id: contactId, opener: variant, purpose } }] }),
+    });
+    const out0 = await res0.json().catch(() => ({}));
+    if (!res0.ok) return json({ called: false, reason: `Retell ${res0.status}: ${out0.message || out0.error_message || JSON.stringify(out0).slice(0, 200)}` }, 502);
+    if (env.DB) {
+      // Stamp the dial at the scheduled time so the 12-hour no-repeat rule covers the morning call too.
+      await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+        .bind('sean_dials', dialKey, JSON.stringify({ batch: out0.batch_call_id || null, opener: variant, purpose, scheduled_for: new Date(at).toISOString() }), new Date(at).toISOString(), 'dialer').run();
+    }
+    return json({ called: false, scheduled: true, scheduled_for: new Date(at).toISOString(), local: voiceSay(new Date(at).toISOString(), tz) });
+  }
 
   const res = await fetch('https://api.retellai.com/v2/create-phone-call', {
     method: 'POST',
