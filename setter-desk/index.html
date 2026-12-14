@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.8.5— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.8.6— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.8.6 (Dec 13, 2026): When Sean misses someone, his follow-up text goes by iMessage (Sendblue) to prompt a reply: "Hey [name], it's Sean with Errol's team. Just tried calling you about your application." then "When's a good time for a quick call?" Sean can start the iMessage thread himself (new leads run well under Sendblue's 10 new contacts a day). Non-US numbers get it by HighLevel SMS. Replies land in the queue for Andrae. The desk itself still can't start threads.
   v2.8.5 (Dec 13, 2026): Leads who apply after 8 PM or before 9 AM their time now get Sean's call at 9 AM their time (between 9:00 and 9:10), as Errol approved on Dec 12. Before, the dialer skipped them and nobody called. Reminder calls outside the window are still skipped.
   v2.8.4 (Dec 13, 2026): Every Sean call now updates the team. A minute or two after each call, the lead gets a "Sean (AI caller)" note in HighLevel and "Sean: ..." fields (last call, result, next step, summary, call count, recording) plus the sean-called tag. The desk shows a "Sean's calls" button bottom left (last 3 days, with totals), a "Sean:" chip on each lead with his last result, and a Sean section in the lead profile. The same result goes into the shared activity log for the Closing Desk and Command Center.
   v2.8.3 (Dec 13, 2026): Prospect-facing lines no longer promise a call with Errol, since the new closer starts taking calls. Texts and call lines now say "our team" or "your advisor" (works whoever takes the call). Errol's free training and "Errol's team" stay as they are.

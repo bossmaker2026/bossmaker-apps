@@ -801,7 +801,7 @@ function evaluate(env, ctx) {
 }
 
 // Returns a list of reasons the message can't be sent (empty = OK).
-function rules(channel, info, parts, subject) {
+function rules(channel, info, parts, subject, opts = {}) {
   const why = [];
   const all = parts.join(' ') + ' ' + (subject || '');
   if (PRICE_RE.test(all)) why.push('Mentions a price, plan, deposit or discount. The setter never quotes money.');
@@ -820,7 +820,11 @@ function rules(channel, info, parts, subject) {
   if (!info.hasReplied && parts.some(p => LINK_RE.test(p))) why.push('Link before they replied. Ask a question first; send the link after they answer.');
   if (info.outSinceReply >= MAX_UNANSWERED) why.push(`${info.outSinceReply} texts already sent with no reply (max ${MAX_UNANSWERED}).`);
   if (channel === 'imessage') {
-    if (!info.sendblueThread || !info.providerId) why.push('No Sendblue thread with this contact. WF4 starts Sendblue threads; don\'t start one from the desk.');
+    // v2.8.6: Sean (server only, opts.startThread) may text by iMessage right after a missed call, even before
+    // WF4 has a thread or a reply. The desk itself still can't start threads.
+    if (opts.startThread) { if (!info.providerId) why.push('No Sendblue (iMessage) provider set up.'); }
+    else if (opts.inThread) { if (!info.sendblueThread || !info.providerId) why.push('No Sendblue thread with this contact yet.'); }
+    else if (!info.sendblueThread || !info.providerId) why.push('No Sendblue thread with this contact. WF4 starts Sendblue threads; don\'t start one from the desk.');
     else if (!info.hasReplied) why.push('They haven\'t replied yet. WF4 is still working this lead; wait for a reply before texting.');
   }
   if (channel === 'sms') {
@@ -830,7 +834,7 @@ function rules(channel, info, parts, subject) {
   return why;
 }
 
-async function guardedSend(env, contactId, body, user) {
+async function guardedSend(env, contactId, body, user, opts = {}) {
   const channel = String(body.channel || '');
   if (!['imessage', 'sms', 'email'].includes(channel)) return { ok: false, blocked: ['Unknown channel.'] };
   const parts = (Array.isArray(body.parts) ? body.parts : [body.message]).map(p => String(p || '').trim()).filter(Boolean);
@@ -848,7 +852,7 @@ async function guardedSend(env, contactId, body, user) {
       appended = true;
     }
   }
-  const blocked = rules(channel, info, parts, subject);
+  const blocked = rules(channel, info, parts, subject, opts);
   if (blocked.length) return { ok: false, blocked, info };
 
   const sent = [];
@@ -1321,7 +1325,7 @@ async function seanSync(env, doc, c) {
   // The missed-call text and single retry only happen after Sean's first missed call to a new lead.
   const firstMiss = contactId && doc.direction === 'outbound' && doc.purpose === 'new_lead'
     && !(await env.DB.prepare('SELECT 1 FROM docs WHERE coll = ? AND id = ?').bind('sean_missed', contactId).first().catch(() => null));
-  doc.missedNext = firstMiss ? 'Sean texts them now and calls once more if that lands before 7 PM their time.' : 'No more automatic tries. Andre follows up.';
+  doc.missedNext = firstMiss ? 'Sean texts them now (iMessage, SMS if iMessage can\'t go) and calls once more if that lands before 7 PM their time.' : 'No more automatic tries. Andre follows up.';
   const o = seanOutcome(doc, c);
   delete doc.missedNext;
   let name = '';
@@ -1483,8 +1487,15 @@ async function setBookedTime(env, contactId, text) {
 async function seanMissedFollowup(env, contactId, call) {
   const c = await getContact(env, contactId);
   const first = (c.name || '').split(' ')[0] || '';
-  const msg = `${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. Just tried you about your application. When's a good time to call you back.`;
-  await guardedSend(env, contactId, { channel: 'sms', message: msg }, 'Sean (AI)').catch(() => null);
+  // v2.8.6: iMessage (Sendblue) first, to prompt a reply. Non-US numbers (WF11 tag) and anything iMessage can't
+  // send fall back to HighLevel SMS. Same guards either way: consent window 8 AM-9 PM, STOP, DND, no link, max unanswered.
+  const parts = [`${first ? 'Hey ' + first + ', it' : 'Hey, it'}'s Sean with Errol's team. Just tried calling you about your application.`, 'When\'s a good time for a quick call?'];
+  if (parts[0].length > TEXT_MAX) parts[0] = `Hey, it's Sean with Errol's team. Just tried calling you about your application.`;
+  const nonUs = (c.tags || []).some((t) => /non-us-phone/i.test(t));
+  // Errol (Dec 13): Boss Maker gets fewer than 10 new leads a day, well under Sendblue's 10-new-contacts-a-day
+  // limit, so Sean may start an iMessage thread with anyone (US numbers). SMS only for non-US numbers or if iMessage can't go.
+  let sent = nonUs ? null : await guardedSend(env, contactId, { channel: 'imessage', parts }, 'Sean (AI)', { startThread: true }).catch(() => null);
+  if (!sent || !sent.ok) sent = await guardedSend(env, contactId, { channel: 'sms', parts: [parts.join(' ').slice(0, TEXT_MAX)] }, 'Sean (AI)').catch(() => null);
   if (!env.RETELL_API_KEY || !c.phone || c.dnd) return;
   const tz = c.timezone || 'America/New_York';
   const at = Date.now() + 3 * 3600 * 1000;
