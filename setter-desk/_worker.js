@@ -354,6 +354,25 @@ async function buildQueue(env) {
     }));
   }
 
+  // v2.9.1 (Errol, Dec 14): leads Sean promised Andre would reach out to. Top of the queue for 3 days,
+  // gone once they book. Each promise is its own row (apptId 'sp-<call>'), so a later promise shows again.
+  try {
+    const since = new Date(now - 3 * DAY).toISOString();
+    const pr = await env.DB.prepare("SELECT id, data, updated_at FROM docs WHERE coll = 'sean_promise' AND updated_at >= ? ORDER BY updated_at DESC LIMIT 40").bind(since).all();
+    const seen = new Set();
+    for (const r of (pr.results || [])) {
+      let d = {}; try { d = JSON.parse(r.data); } catch { continue; }
+      if (!d.contact_id || seen.has(d.contact_id) || booked.has(d.contact_id)) continue;
+      seen.add(d.contact_id);
+      let c = known.get(d.contact_id);
+      if (!c) { const g = await ghl(env, `/contacts/${enc(d.contact_id)}`, '2021-07-28').catch(() => null); c = (g && (g.contact || g)) || { id: d.contact_id, contactName: d.name || '', phone: d.phone || '' }; if (!c.id) c.id = d.contact_id; }
+      items.push(row('seanpromise', c, fieldsOf(c, defs), r.updated_at, {
+        apptId: 'sp-' + String(d.call_id || r.id).slice(-12),
+        message: clip(`Sean said: "${d.line || 'Andre will reach out'}". ${d.summary || ''}`, 300),
+      }));
+    }
+  } catch (e) { /* no D1 or no promises yet */ }
+
   return { at: new Date(now).toISOString(), complete, items };
 }
 
@@ -1375,7 +1394,22 @@ async function seanSync(env, doc, c) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT, desk TEXT, type TEXT NOT NULL, ref TEXT, data TEXT)').run();
   await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(now, 'sean', 'sean', o.booked ? 'sean.booked' : 'sean.call', String(contactId || doc.call_id).slice(0, 120), JSON.stringify({ name, outcome: o.outcome, next_step: o.nextStep, kind, when, duration_s: doc.duration_s, summary: clip(summary, 600), call_id: doc.call_id }).slice(0, 4000)).run();
-  return { ok: true, contactId, outcome: o.outcome };
+  // v2.9.1 (Errol, Dec 14): Sean told the lead "Andre will reach out" (Elvies). Tag them, put them at the top of
+  // Andre's Setter Desk queue, and HighLevel's "Sean: promised Andre" workflow posts the alert to #setter-alerts.
+  const promise = seanPromiseLine(doc.transcript);
+  if (promise && contactId) {
+    await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: ['sean-needs-andre'] }) }).catch(() => null);
+    await env.DB.prepare('INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)')
+      .bind('sean_promise', doc.call_id, JSON.stringify({ contact_id: contactId, call_id: doc.call_id, name, phone: feed.phone, line: promise, summary: clip(summary, 220) }), now, 'sean').run().catch(() => null);
+  }
+  return { ok: true, contactId, outcome: o.outcome, promise: promise || undefined };
+}
+// The line where Sean promised Andre (spoken "Andre", sometimes written Andrae) would follow up, or ''.
+function seanPromiseLine(transcript) {
+  const lines = String(transcript || '').split('\n').filter((l) => /^\s*Agent:/i.test(l));
+  const re = /andr(?:e|ae|é)\b[^.?!]{0,60}\b(reach out|call you|give you a call|follow up|text you|get back to you|get in touch|be in touch|confirm)/i;
+  for (const l of lines) { const m = l.match(re); if (m) return clip(l.replace(/^\s*Agent:\s*/i, ''), 160); }
+  return '';
 }
 // Setter Desk "Sean's calls" panel: newest first, last N hours (default 72, max 336).
 async function seanFeed(env, url) {
