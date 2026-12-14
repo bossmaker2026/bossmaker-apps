@@ -153,6 +153,13 @@ async function getContact(env, contactId) {
   // so build the hand-off text from them (same line format as the Setter Desk's note); else use the newest note.
   const fromFields = handoffFromFields(contact, fields);
   if (fromFields) handoffs.unshift({ text: fromFields, date: new Date().toISOString() });
+  // v5.6.2: Sean (the AI caller) writes "Sean: ..." fields after every call. Add his last result to the hand-off,
+  // or make it the hand-off when the setter hasn't written one yet.
+  const sean = seanLines(fields);
+  if (sean) {
+    if (handoffs[0]) handoffs[0] = { ...handoffs[0], text: handoffs[0].text + '\n' + sean };
+    else handoffs.unshift({ text: HANDOFF_MARK + ' (from Sean, AI caller)\n' + sean, date: new Date().toISOString() });
+  }
   const attr = contact.attributionSource || {};
   return {
     id: contact.id,
@@ -193,6 +200,16 @@ function originOf(fields, attr) {
   if (src === 'webinar') return 'Expendable training' + (camp && lc !== 'expendable' ? ' (campaign ' + camp + ')' : '');
   if (srcRaw) return srcRaw + (camp ? ' (' + camp + ')' : '');
   return '';
+}
+
+function seanLines(f) {
+  const g = k => String(f['Sean: ' + k] || '').trim();
+  if (!g('Last Outcome')) return '';
+  const out = ['Sean (AI caller), last call: ' + (g('Last Call') || 'date not saved') + ' - ' + g('Last Outcome')];
+  if (g('Last Summary')) out.push('Sean summary: ' + g('Last Summary'));
+  if (g('Next Step')) out.push('Sean next step: ' + g('Next Step'));
+  if (Number(g('Call Count')) > 1) out.push('Sean calls so far: ' + g('Call Count'));
+  return out.join('\n');
 }
 
 function handoffFromFields(contact, f) {

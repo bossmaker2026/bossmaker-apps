@@ -101,6 +101,9 @@ export default {
     if (parts[1] === 'inbox' || parts[1] === 'events') { // Team Inbox (shared/inbox-server.js)
       try { return await inboxRoute(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
+    if (parts[1] === 'sean' && request.method === 'GET') { // v2.8.4: Sean's calls panel
+      try { return json(await seanFeed(env, url)); } catch (e) { return json({ error: e.message || String(e) }, 500); }
+    }
     if (parts[1] === 'touches' || parts[1] === 'whoami') {
       try { return await touches(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
@@ -367,6 +370,7 @@ function row(lane, c, f, eventAt, extra) {
     tags,
     eventAt,
     app: appSummary(f),
+    sean: f['Sean: Last Outcome'] ? { outcome: f['Sean: Last Outcome'], at: f['Sean: Last Call'] || '', next: f['Sean: Next Step'] || '' } : null,
     ...extra,
   };
 }
@@ -1222,6 +1226,11 @@ async function voiceLog(request, env, url, which) {
     const now = new Date().toISOString();
     await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
       .bind('sean_calls', c.call_id, JSON.stringify(doc), now, 'retell').run();
+    // v2.8.4: once Retell's analysis is in, push the result to HighLevel, the activity log and Sean's call feed.
+    if (body.event === 'call_analyzed') {
+      try { doc.sync = await seanSync(env, doc, c); } catch (e) { doc.sync = { error: String(e.message || e).slice(0, 300) }; }
+      await env.DB.prepare('UPDATE docs SET data = ? WHERE coll = ? AND id = ?').bind(JSON.stringify(doc), 'sean_calls', c.call_id).run().catch(() => null);
+    }
     // Missed call: HighLevel workflow "Sean missed call: text + retry" fires on this tag, texts them right away,
     // waits a few hours and calls /voice/dial?purpose=retry once. Only for Sean's first call to a new lead.
     const missed = ['dial_no_answer', 'dial_busy', 'voicemail_reached', 'machine_detected'].includes(String(c.disconnection_reason || ''));
@@ -1244,6 +1253,124 @@ async function voiceLog(request, env, url, which) {
   }
   return json({ error: 'Unknown' }, 404);
 }
+// ---------- v2.8.4: every Sean call updates the whole team ----------
+// When Retell finishes analysing a call (event call_analyzed), Sean's result is written once to:
+//   1. HighLevel: a note on the lead ("Sean (AI caller) call ...") plus "Sean: ..." contact fields and the
+//      sean-called tag. The Setter Desk profile, the Closing Desk hand-off and Command Center all read these.
+//   2. The shared events table (desk "sean", type "sean.call"), the activity log every desk and Command Center read.
+//   3. coll "sean_feed" in D1, which the Setter Desk "Sean's calls" panel lists (GET /api/sean).
+const SEAN_FIELDS = {
+  'Sean: Last Call': 'TEXT', 'Sean: Last Outcome': 'TEXT', 'Sean: Last Summary': 'LARGE_TEXT',
+  'Sean: Next Step': 'TEXT', 'Sean: Call Count': 'NUMERICAL', 'Sean: Recording': 'TEXT',
+};
+const SEAN_MISSED = ['dial_no_answer', 'dial_busy', 'dial_failed', 'invalid_destination', 'voicemail_reached', 'machine_detected'];
+function seanWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
+}
+function seanDur(s) { s = Number(s) || 0; return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+// One plain outcome line from what actually happened on the call (tool results and how it ended), then
+// Retell's own analysis fields if the agent has them (call_outcome, next_step, ...).
+function seanOutcome(doc, c) {
+  const why = String(c.disconnection_reason || '');
+  const tools = doc.tools || [];
+  const bookedTool = tools.find((t) => /"booked"\s*:\s*true/.test(t.content));
+  const custom = (c.call_analysis && c.call_analysis.custom_analysis_data) || {};
+  const pickC = (...keys) => { for (const k of keys) { const v = custom[k]; if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim(); } return ''; };
+  let say = '';
+  if (bookedTool) { const m = bookedTool.content.match(/"say"\s*:\s*"([^"]+)"/); say = m ? m[1] : ''; }
+  const test = bookedTool && /"test"\s*:\s*true/.test(bookedTool.content);
+  let outcome, nextStep = pickC('next_step', 'next_steps', 'follow_up');
+  if (bookedTool) { outcome = (test ? 'Booked (test call) ' : 'Booked ') + (say || '').trim(); nextStep = nextStep || 'Day-before confirm (Andre).'; }
+  else if (why === 'call_transfer' || tools.some((t) => /transfer_to_andre/.test(t.name || '') && /invocation/.test(t.role || ''))) { outcome = why === 'call_transfer' ? 'Transferred live to Andre' : 'Tried to transfer to Andre (did not connect)'; }
+  else if (why === 'voicemail_reached' || why === 'machine_detected') { outcome = 'Voicemail (left Sean\'s message)'; nextStep = nextStep || doc.missedNext; }
+  else if (['dial_no_answer', 'dial_busy', 'dial_failed'].includes(why)) { outcome = 'No answer'; nextStep = nextStep || doc.missedNext; }
+  else if (why === 'invalid_destination') { outcome = 'Bad number'; nextStep = nextStep || 'Get a working number (text or email).'; }
+  else if ((doc.duration_s || 0) < 20) { outcome = 'Picked up, hung up quickly'; }
+  else { outcome = pickC('call_outcome', 'outcome') || (c.call_analysis && c.call_analysis.call_successful ? 'Talked, no booking' : 'Talked, no booking'); }
+  const detailKeys = [['decision_makers', 'Decision-makers'], ['timeline', 'Timeline'], ['main_objection', 'Main objection'], ['objection', 'Objection'], ['business_background', 'Background'], ['interest_level', 'Interest'], ['callback_time', 'Callback time']];
+  const details = detailKeys.map(([k, label]) => (pickC(k) ? label + ': ' + pickC(k) : '')).filter(Boolean);
+  return { outcome: outcome.replace(/\s+/g, ' ').trim(), nextStep, details, booked: !!bookedTool && !test, test: !!test };
+}
+async function seanFindContact(env, doc) {
+  if (doc.contact_id) return doc.contact_id;
+  const phone = doc.direction === 'inbound' ? doc.from : doc.to;
+  if (!phone) return '';
+  const dup = await ghl(env, `/contacts/search/duplicate?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, number: phone })}`, '2021-07-28').catch(() => ({}));
+  return (dup.contact && dup.contact.id) || '';
+}
+async function seanSetFields(env, contactId, values) {
+  const defs = await customFieldNames(env);
+  const byName = {}; for (const id of Object.keys(defs)) byName[defs[id]] = id;
+  let made = false;
+  for (const name of Object.keys(values)) {
+    if (byName[name]) continue;
+    const r = await ghl(env, `/locations/${enc(env.GHL_LOCATION_ID)}/customFields`, '2021-07-28', { method: 'POST', body: JSON.stringify({ name, dataType: SEAN_FIELDS[name] || 'TEXT', model: 'contact' }) }).catch(() => null);
+    const f = r && (r.customField || r); if (f && f.id) { byName[name] = f.id; made = true; }
+  }
+  if (made) fieldCache = null;
+  const customFields = Object.keys(values).filter((n) => byName[n]).map((n) => ({ id: byName[n], field_value: SEAN_FIELDS[n] === 'NUMERICAL' ? Number(values[n]) || 0 : String(values[n] == null ? '' : values[n]).slice(0, 5000) }));
+  if (customFields.length) await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ customFields }) });
+}
+async function seanSync(env, doc, c) {
+  const done = await env.DB.prepare('SELECT 1 FROM docs WHERE coll = ? AND id = ?').bind('sean_feed', doc.call_id).first();
+  if (done) return { skipped: 'already synced' };
+  if (doc.call_type === 'web_call') return { skipped: 'browser test' };
+  const contactId = await seanFindContact(env, doc).catch(() => '');
+  // The missed-call text and single retry only happen after Sean's first missed call to a new lead.
+  const firstMiss = contactId && doc.direction === 'outbound' && doc.purpose === 'new_lead'
+    && !(await env.DB.prepare('SELECT 1 FROM docs WHERE coll = ? AND id = ?').bind('sean_missed', contactId).first().catch(() => null));
+  doc.missedNext = firstMiss ? 'Sean texts them now and calls once more if that lands before 7 PM their time.' : 'No more automatic tries. Andre follows up.';
+  const o = seanOutcome(doc, c);
+  delete doc.missedNext;
+  let name = '';
+  const now = new Date().toISOString();
+  const when = seanWhen(doc.start || now);
+  const kind = doc.purpose === 'reminder' ? 'reminder call' : doc.direction === 'inbound' ? 'call-in' : 'outbound call';
+  const recording = c.recording_url || '';
+  const summary = clip(doc.summary || '', 1500);
+  if (contactId && env.GHL_TOKEN) {
+    const ct = await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28').catch(() => ({}));
+    const k = ct.contact || ct; name = [k.firstName, k.lastName].filter(Boolean).join(' ') || k.contactName || '';
+    const lines = [
+      `Sean (AI caller) ${kind} - ${when} - ${seanDur(doc.duration_s)}`,
+      `Outcome: ${o.outcome}`,
+      summary ? `Summary: ${summary}` : '',
+      ...o.details,
+      o.nextStep ? `Next step: ${o.nextStep}` : '',
+      recording ? `Recording: ${recording}` : '',
+    ].filter(Boolean);
+    await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', { method: 'POST', body: JSON.stringify({ body: lines.join('\n') }) });
+    const cnt = await env.DB.prepare("SELECT COUNT(*) AS n FROM docs WHERE coll = 'sean_calls' AND json_extract(data, '$.contact_id') = ?").bind(contactId).first().catch(() => null);
+    await seanSetFields(env, contactId, {
+      'Sean: Last Call': `${when} (${kind}, ${seanDur(doc.duration_s)})`,
+      'Sean: Last Outcome': o.outcome,
+      'Sean: Last Summary': summary,
+      'Sean: Next Step': o.nextStep || '',
+      'Sean: Call Count': Math.max(1, Number(cnt && cnt.n) || 1),
+      'Sean: Recording': recording,
+    }).catch(() => null);
+    await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: ['sean-called'] }) }).catch(() => null);
+  }
+  const feed = { call_id: doc.call_id, contact_id: contactId || null, name, phone: doc.direction === 'inbound' ? doc.from : doc.to, at: doc.start || now, when, kind, direction: doc.direction, purpose: doc.purpose, duration_s: doc.duration_s, outcome: o.outcome, booked: o.booked, next_step: o.nextStep || '', details: o.details, summary, recording, sentiment: doc.sentiment || '' };
+  await env.DB.prepare('INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('sean_feed', doc.call_id, JSON.stringify(feed), now, 'sean').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT, desk TEXT, type TEXT NOT NULL, ref TEXT, data TEXT)').run();
+  await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(now, 'sean', 'sean', o.booked ? 'sean.booked' : 'sean.call', String(contactId || doc.call_id).slice(0, 120), JSON.stringify({ name, outcome: o.outcome, next_step: o.nextStep, kind, when, duration_s: doc.duration_s, summary: clip(summary, 600), call_id: doc.call_id }).slice(0, 4000)).run();
+  return { ok: true, contactId, outcome: o.outcome };
+}
+// Setter Desk "Sean's calls" panel: newest first, last N hours (default 72, max 336).
+async function seanFeed(env, url) {
+  const hours = Math.min(336, Math.max(1, Number(url.searchParams.get('hours')) || 72));
+  const since = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  const { results } = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'sean_feed' AND json_extract(data, '$.at') >= ? ORDER BY json_extract(data, '$.at') DESC LIMIT 200").bind(since).all().catch(() => ({ results: [] }));
+  const calls = (results || []).map((r) => { try { return JSON.parse(r.data); } catch { return null; } }).filter(Boolean);
+  const t = { calls: calls.length, answered: 0, booked: 0, transferred: 0, missed: 0 };
+  for (const x of calls) { if (x.booked) t.booked++; if (/Transferred live/.test(x.outcome)) t.transferred++; if (/^(No answer|Voicemail|Bad number)/.test(x.outcome)) t.missed++; else t.answered++; }
+  return { since, totals: t, calls };
+}
+
 // Sean's dialer (v2.7.0): a HighLevel workflow posts a new lead here (.../voice/dial?k=<key>, body with contact_id).
 // It reads the lead's application answers and past notes, checks the 9 AM - 8 PM local calling window and a
 // 12-hour no-repeat rule, then asks Retell to call the lead from Sean's number with that context.

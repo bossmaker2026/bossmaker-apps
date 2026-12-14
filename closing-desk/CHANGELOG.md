@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.6.2 (Dec 13, 2026)
+- The hand-off now includes Sean's (AI caller) last call: when, the result, his summary and next step, and how many times he has called. If the setter hasn't written a hand-off yet, Sean's lines become the hand-off.
+
 ## 5.6.1 (Dec 12, 2026)
 - No pop-up cards: the Team tab pulses until you open it; unread people stay highlighted until read.
 

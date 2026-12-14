@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.8.3— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.8.4— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.8.4 (Dec 13, 2026): Every Sean call now updates the team. A minute or two after each call, the lead gets a "Sean (AI caller)" note in HighLevel and "Sean: ..." fields (last call, result, next step, summary, call count, recording) plus the sean-called tag. The desk shows a "Sean's calls" button bottom left (last 3 days, with totals), a "Sean:" chip on each lead with his last result, and a Sean section in the lead profile. The same result goes into the shared activity log for the Closing Desk and Command Center.
   v2.8.3 (Dec 13, 2026): Prospect-facing lines no longer promise a call with Errol, since the new closer starts taking calls. Texts and call lines now say "our team" or "your advisor" (works whoever takes the call). Errol's free training and "Errol's team" stay as they are.
   v2.8.2 (Dec 13, 2026): Day-before confirm adds a fourth prep question after the YES: is there anyone they'd talk this through with before investing, can they join the call, and how they feel about it. Answers go in the Decision-makers fields; flag a decision-maker who is against it for Errol.
   v2.5.1 (Dec 12, 2026): No pop-up cards: the Team tab pulses until you open it, and unread people stay highlighted.
@@ -3564,6 +3565,107 @@ window.bmSyncHL=bmSyncHL;
   function boot(){mount();hook();apply()}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
   setInterval(function(){hook();mount();if(inp&&inp.value)apply()},2000); /* other layers re-wrap qRender; keep the search on top */
+})();
+</script>
+<!-- v2.8.4: Sean's calls. Every call Sean (the AI caller) makes or takes shows up here within a minute or two of
+     hanging up: who, when, what happened, the next step, Retell's summary and the recording. The same result is
+     written to the lead in HighLevel (a "Sean (AI caller)" note and "Sean: ..." fields), so the profile, the
+     Closing Desk hand-off and Command Center all show it. Lead rows get a small "Sean:" chip with his last result. -->
+<style>
+#sean-btn{position:fixed;left:14px;bottom:14px;z-index:60;background:#1f2a3a;color:#fff;border:0;border-radius:18px;padding:8px 14px;font:600 13px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+#sean-btn .n{background:#3ec47a;color:#08240f;border-radius:10px;padding:1px 7px;margin-left:6px}
+#sean-pane{position:fixed;left:14px;bottom:56px;z-index:61;width:min(520px,calc(100vw - 28px));max-height:70vh;overflow:auto;background:#fff;color:#1b2230;border:1px solid #d5dbe5;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.2);padding:12px 14px;display:none;font:13px/1.45 system-ui,sans-serif}
+#sean-pane.open{display:block}
+#sean-pane h3{margin:0 0 4px;font-size:15px}
+#sean-pane .sub{margin:0 0 10px;color:#5b6475;font-size:12px}
+#sean-pane .tot{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;color:#39414f}
+#sean-pane .tot b{font-size:15px;color:#1b2230}
+.sean-c{border-top:1px solid #edf0f4;padding:8px 0}
+.sean-c .top{display:flex;justify-content:space-between;gap:8px}
+.sean-c .nm{font-weight:600}
+.sean-c .wh{color:#6b7385;font-size:12px;white-space:nowrap}
+.sean-c .oc{margin:2px 0}
+.sean-c .oc.good{color:#137a3e;font-weight:600}.sean-c .oc.miss{color:#8a6a12}
+.sean-c .nx{font-size:12px;color:#39414f}
+.sean-c details{font-size:12px;color:#39414f;margin-top:3px}
+.sean-c a{font-size:12px;margin-right:10px}
+.sean-chip{display:inline-block;margin:3px 0 0;padding:1px 8px;border-radius:10px;background:#eef3fb;color:#24406b;font:12px/1.5 system-ui,sans-serif}
+.sean-chip.good{background:#e6f6ec;color:#137a3e}
+.bmsean dt{font-weight:600}
+</style>
+<script>
+(function(){
+  var S={calls:[],byId:{},err:"",at:0};
+  function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+  function cls(o){return /^Booked|Transferred live/.test(o)?"good":/^(No answer|Voicemail|Bad number)/.test(o)?"miss":""}
+  function hl(id){return id&&window.BM_LOC?"https://app.gohighlevel.com/v2/location/"+BM_LOC+"/contacts/detail/"+encodeURIComponent(id):""}
+  function load(){
+    if(typeof bmApi!=="function")return;
+    bmApi("/api/sean?hours=72").then(function(d){
+      S.calls=d.calls||[];S.tot=d.totals||{};S.err="";S.at=Date.now();S.byId={};
+      for(var i=S.calls.length-1;i>=0;i--){var c=S.calls[i];if(c.contact_id)S.byId[c.contact_id]=c} /* newest wins */
+      draw();chips();
+    },function(e){S.err=e.message||"Could not load";draw()});
+  }
+  function today(c){var d=new Date(c.at);return d.toDateString()===new Date().toDateString()}
+  function draw(){
+    var b=document.getElementById("sean-btn"),p=document.getElementById("sean-pane");if(!b||!p)return;
+    var nToday=S.calls.filter(today).length;
+    b.innerHTML="Sean's calls<span class=n>"+nToday+" today</span>";
+    var t=S.tot||{},h="<h3>Sean's calls (last 3 days)</h3><p class=sub>Every call the AI caller made or took. Updated a minute or two after each call ends. The same result is on the lead in HighLevel.</p>";
+    if(S.err)h+="<p class=sub style='color:#a33'>"+esc(S.err)+"</p>";
+    h+="<div class=tot><span><b>"+(t.calls||0)+"</b> calls</span><span><b>"+(t.answered||0)+"</b> answered</span><span><b>"+(t.booked||0)+"</b> booked</span><span><b>"+(t.transferred||0)+"</b> sent to Andre</span><span><b>"+(t.missed||0)+"</b> no answer / voicemail</span></div>";
+    if(!S.calls.length&&!S.err)h+="<p class=sub>No calls in the last 3 days yet.</p>";
+    S.calls.slice(0,80).forEach(function(c){
+      var link=hl(c.contact_id);
+      h+="<div class=sean-c><div class=top><span class=nm>"+esc(c.name||c.phone||"Unknown caller")+"</span><span class=wh>"+esc(c.when||"")+" · "+esc(c.kind||"")+"</span></div>"+
+        "<div class='oc "+cls(c.outcome)+"'>"+esc(c.outcome)+"</div>"+
+        (c.next_step?"<div class=nx>Next: "+esc(c.next_step)+"</div>":"")+
+        ((c.summary||(c.details&&c.details.length))?"<details><summary>What was said</summary>"+esc(c.summary)+((c.details||[]).length?"<br>"+c.details.map(esc).join("<br>"):"")+"</details>":"")+
+        "<div>"+(link?"<a href='"+link+"' target=_blank rel=noopener>Open in HighLevel</a>":"")+(c.recording?"<a href='"+esc(c.recording)+"' target=_blank rel=noopener>Recording</a>":"")+"</div></div>";
+    });
+    p.innerHTML=h;
+  }
+  function chipFor(row,id){
+    var old=row.querySelector(".sean-chip");if(old)old.parentNode.removeChild(old);
+    var c=S.byId[id];if(!c)return;
+    var who=row.querySelector(".who")||row.firstChild;if(!who)return;
+    var s=document.createElement("div");s.className="sean-chip "+cls(c.outcome);
+    s.textContent="Sean: "+c.outcome+" · "+String(c.when||"").replace(/ ET$/,"");s.title=(c.next_step?"Next: "+c.next_step+"\n":"")+(c.summary||"");
+    who.appendChild(s);
+  }
+  function chips(){var rs=document.querySelectorAll("#qrows .qrow[data-sean-id]");for(var i=0;i<rs.length;i++)chipFor(rs[i],rs[i].getAttribute("data-sean-id"))}
+  function wrap(){
+    if(typeof window.bmDecorate==="function"&&!window.bmDecorate.__sean){
+      var d0=window.bmDecorate;window.bmDecorate=function(l,row,det){var r=d0.apply(this,arguments);try{if(l&&l.ghlId){row.setAttribute("data-sean-id",l.ghlId);chipFor(row,l.ghlId)}}catch(e){}return r};window.bmDecorate.__sean=1;
+    }
+    if(typeof window.bmRenderProfile==="function"&&!window.bmRenderProfile.__sean){
+      var p0=window.bmRenderProfile;window.bmRenderProfile=function(l,box,d){
+        var r=p0.apply(this,arguments);
+        try{
+          var f=(d&&d.fields)||{},mine=S.calls.filter(function(c){return c.contact_id&&c.contact_id===(d.id||l.ghlId)});
+          if(f["Sean: Last Outcome"]||mine.length){
+            var sec=document.createElement("div");sec.className="bmsec";sec.textContent="Sean (AI caller)";
+            var dl=document.createElement("dl");dl.className="bmapp bmsean";
+            var add=function(k,v){if(!v)return;var dt=document.createElement("dt");dt.textContent=k;var dd=document.createElement("dd");dd.textContent=v;dl.appendChild(dt);dl.appendChild(dd)};
+            add("Last call",f["Sean: Last Call"]);add("Result",f["Sean: Last Outcome"]);add("Next step",f["Sean: Next Step"]);add("Summary",f["Sean: Last Summary"]);add("Calls so far",f["Sean: Call Count"]);
+            if(mine.length>1)add("Earlier",mine.slice(1,5).map(function(c){return c.when+": "+c.outcome}).join(" | "));
+            var notesHead=null,secs=box.querySelectorAll(".bmsec");for(var i=0;i<secs.length;i++){if(secs[i].textContent==="Notes")notesHead=secs[i]}
+            if(notesHead){box.insertBefore(sec,notesHead);box.insertBefore(dl,notesHead)}else{box.appendChild(sec);box.appendChild(dl)}
+          }
+        }catch(e){}
+        return r;
+      };window.bmRenderProfile.__sean=1;
+    }
+  }
+  function boot(){
+    var b=document.createElement("button");b.id="sean-btn";b.type="button";b.textContent="Sean's calls";
+    var p=document.createElement("div");p.id="sean-pane";
+    b.addEventListener("click",function(){p.classList.toggle("open");if(p.classList.contains("open"))load()});
+    document.body.appendChild(p);document.body.appendChild(b);
+    wrap();load();setInterval(function(){wrap();load()},60000);setInterval(wrap,2000);
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
 })();
 </script>
 <script src="team-inbox.js?v=2.5.1" data-desk="setter"></script>
