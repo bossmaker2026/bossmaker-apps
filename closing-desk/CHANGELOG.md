@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.8.2 (Dec 15, 2026)
+- Team tab huddles (Team Inbox 2.6.0). A Huddle button at the top of the Team panel starts a group call on Google Meet: pick who joins, add a topic and the Meet link (and its join-by-phone number). Everyone picked gets the link in their Team inbox and a ring if they are on a desk. While you are on a live sales call a huddle does not ring you; the link waits in your inbox. No other change.
+
 ## 5.8.1 (Dec 15, 2026)
 - The header now shows the real version (it still said V5.6 after 5.7 and 5.8 went live). No other change.
 
