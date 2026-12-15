@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.10.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.11.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.11.0 (Dec 15, 2026): Team tab huddles (Team Inbox 2.6.0). A Huddle button at the top of the Team panel (and on the Whole team row) starts a group call on Google Meet: pick who joins, add a topic, use the team room or paste a new Meet link, and add the Meet's join-by-phone number. Everyone picked gets the link in their Team inbox; those on a desk get a ring with Join, and anyone busy or on a sales call gets the link without a ring. Your Meet opens in a new tab.
   v2.10.0 (Dec 14, 2026): Sean's instant calls to new leads are off (also retries and reminder calls). Text goes first again and Andre calls in his hours. After hours, when a lead texts back asking to talk, Sean calls right away and says upfront he's our AI assistant. An evening and weekend A/B switch for Sean's first call is built in but off.
   v2.9.3 (Dec 14, 2026): When Sean sets a callback for Andre, he says it short ("Andre on the team'll give you a call today at 4") and waits for an answer before saying bye. Those callbacks no longer also land in the "Sean promised you'd reach out" lane, since they are already timed callbacks in the queue.
   v2.9.2 (Dec 14, 2026): Sean's calendar check understands dates: "next week", "next Tuesday", an exact date, and earliest/latest dates, up to 3 weeks out. Francisco asked for next week before Christmas and was booked for tomorrow because "Tuesday" meant the first Tuesday found.
@@ -3688,5 +3689,5 @@ window.bmSyncHL=bmSyncHL;
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
 })();
 </script>
-<script src="team-inbox.js?v=2.5.1" data-desk="setter"></script>
+<script src="team-inbox.js?v=2.6.0" data-desk="setter"></script>
 </body></html>

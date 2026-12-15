@@ -31,6 +31,7 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 - command-center: 1.2.0, deployed from GitHub Dec 14, 2026. Build: edit command-center-src/, run `python3 build.py` there, copy dist/index.html and dist/_worker.js into command-center/. Settings in Cloudflare: KV binding PAYROLL; variables ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAILS, SALES_EMAILS, GHL_LOCATION_ID, WHOP_ACCOUNT_ID; secrets GHL_TOKEN, WHOP_API_KEY, FATHOM_API_KEY, META_ACCESS_TOKEN, INSTANTLY_API_KEY (each optional; a missing one shows as "not connected").
 
 ## Shared code
-- shared/team-inbox.js (Team tab: messages, voice notes, Meet calls, agenda, activity log) and shared/inbox-server.js (its /api/inbox and /api/events routes).
+- shared/team-inbox.js (Team tab, Team Inbox 2.6.0: messages, voice notes, 1-to-1 in-app calls, group huddles on Google Meet, agenda, activity log) and shared/inbox-server.js (its /api/inbox and /api/events routes).
 - After editing either, run `python3 tools/sync-shared.py`. It copies them into setter-desk/ and closing-desk/, and both deploy on push.
 - Everything is stored in the shared D1 database bm-setter-store (tables inbox, team, events).
+- Huddles (2.6.0): optional Cloudflare secrets GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_MEET_REFRESH_TOKEN (scope meetings.space.created, from hello@thebossmaker.com) let the Huddle button make a fresh Meet room by itself. Without them it uses the team room or a pasted Meet link.

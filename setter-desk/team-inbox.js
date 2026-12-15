@@ -1,4 +1,5 @@
-/* Boss Maker Team Inbox (shared/team-inbox.js, copied into each desk by tools/sync-shared.py). Dec 12, 2026.
+/* Boss Maker Team Inbox 2.6.0 (shared/team-inbox.js, copied into each desk by tools/sync-shared.py). Dec 12, 2026.
+   2.6.0 (Dec 15, 2026): group huddles. Pick team members, start a Google Meet room, each gets the link in the Team inbox and a ring.
    Messages, voice notes, instant Google Meet calls and Errol's daily agenda between Errol, the setter and closers.
    Load with <script src="team-inbox.js" data-desk="setter|closer|command"></script>. Needs /api/inbox on the desk server.
    Also exposes BMTeam.track(type, ref, data): the activity log Command Center reads (batched, sent every 10 s). */
@@ -89,6 +90,10 @@
     '.bmv-st{position:absolute;left:0;right:0;top:40%;text-align:center;color:#c5d2df;padding:0 16px}.bmv-st:empty{display:none}.bmv-bar{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap}' +
     '.bmv .bmt-b{border:1px solid #31404f;background:#18212c;color:#e8edf2;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12.5px;cursor:pointer}.bmv .bmt-b.r{border-color:#6b3530;color:#ef7a6d}.bmv .bmt-sp{flex:1}' +
     '.bmt-agenda{position:sticky;top:0;z-index:30;background:#1d1809;border-bottom:1px solid #6b5524;color:#f0d28a;padding:10px 16px;font:14px/1.45 Inter,-apple-system,"Segoe UI",sans-serif;display:flex;gap:12px;align-items:flex-start}.bmt-agenda .x{white-space:pre-wrap;flex:1;color:#f3e6c2}' +
+    '.bmt-hud{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px}.bmt-hud h4{margin:0 0 6px;font-size:13px;color:#93a1b0;font-weight:600}' +
+    '.bmt-hud label.pk{display:flex;align-items:center;gap:9px;padding:7px 9px;border:1px solid #253140;border-radius:8px;margin-bottom:5px;cursor:pointer}.bmt-hud label.pk:hover{border-color:#3a5878}' +
+    '.bmt-hud input[type=text]{width:100%;background:#0e141b;color:#e8edf2;border:1px solid #31404f;border-radius:8px;padding:8px 10px;font:inherit}' +
+    '.bmt-m.huddle{max-width:100%;border-color:#2f6b4a;background:#0f1d16}.bmt-m.huddle .bmt-b{margin-top:6px}' +
     '.bmt-agenda button{background:transparent;border:1px solid #6b5524;color:#f0d28a;border-radius:8px;padding:4px 10px;cursor:pointer;font:600 12px Inter,sans-serif}';
   document.head.appendChild(el('style', { text: css }));
 
@@ -121,7 +126,7 @@
     fresh.reverse().forEach(function (m) {
       var w = m.to_addr === 'team' ? 'team' : m.from_addr;
       if (T.open && T.sel === w && document.visibilityState === 'visible') return; // already looking at it
-      try { if (document.visibilityState === 'hidden' && window.Notification && Notification.permission === 'granted') new Notification(m.from_name + (m.kind === 'voice' ? ' sent a voice note' : ''), { body: m.kind === 'voice' ? 'Open the desk to play it.' : String(m.body || '').slice(0, 140) }); } catch (e) { }
+      try { if (document.visibilityState === 'hidden' && window.Notification && Notification.permission === 'granted') new Notification(m.from_name + (m.kind === 'voice' ? ' sent a voice note' : m.kind === 'huddle' ? ' started a huddle' : ''), { body: m.kind === 'voice' ? 'Open the desk to play it.' : m.kind === 'huddle' ? 'Open the desk to join the Google Meet.' + (m.body ? ' ' + String(m.body).slice(0, 120) : '') : String(m.body || '').slice(0, 140) }); } catch (e) { }
     });
   }
   function showPop(m, w) {
@@ -156,13 +161,16 @@
     lastRingId = r.id; if (ringBox) ringBox.remove();
     var rtc = /^rtc:/.test(r.meet || '');
     var done = function (ans) { try { localStorage.setItem(LS_SEEN, r.id); } catch (e) { } clearInterval(ringSound); if (ringBox) ringBox.remove(); ringBox = null; if (rtc) { if (ans !== 'joined') post('/api/inbox/rtc/' + r.meet.slice(4), { state: 'declined' }).catch(function () { }); } else post('/api/inbox/answer', { id: r.id, answer: ans }).catch(function () { }); T.track('team.ring.' + ans, r.from_addr); };
-    ringBox = el('div', { cls: 'bmt-ring' }, el('div', null, el('b', { text: r.from_name + ' is calling you' }), el('div', { cls: 'bmt-note', text: r.body === 'Voice call' || r.body === 'Video call' ? r.body : 'Video call' + (r.body ? ' · ' + r.body : '') })),
-      el('button', { cls: 'bmt-b p', onclick: function () { done('joined'); if (rtc) answer(r); else window.open(r.meet, '_blank', 'noopener'); } }, 'Answer'),
+    var hud = r.kind === 'huddle';
+    ringBox = el('div', { cls: 'bmt-ring' }, el('div', null, el('b', { text: r.from_name + (hud ? ' started a huddle' : ' is calling you') }),
+        el('div', { cls: 'bmt-note', text: hud ? 'Google Meet' + (r.body ? ' · ' + r.body : '') : r.body === 'Voice call' || r.body === 'Video call' ? r.body : 'Video call' + (r.body ? ' · ' + r.body : '') }),
+        hud && r.extra ? el('div', { cls: 'bmt-note', text: 'By phone: ' + r.extra }) : null),
+      el('button', { cls: 'bmt-b p', onclick: function () { done('joined'); if (rtc) answer(r); else window.open(r.meet, '_blank', 'noopener'); } }, hud ? 'Join' : 'Answer'),
       el('button', { cls: 'bmt-b', onclick: function () { done('declined'); T.open = true; T.sel = r.from_addr; draw(); } }, 'Message instead'),
       el('button', { cls: 'bmt-b r', onclick: function () { done('declined'); } }, 'Decline'));
     document.body.appendChild(ringBox); chime(3); clearInterval(ringSound); ringSound = setInterval(function () { chime(3); }, 3500);
     setTimeout(function () { clearInterval(ringSound); }, 60000);
-    try { if (window.Notification && Notification.permission === 'granted') new Notification(r.from_name + ' is calling you', { body: 'Open the desk to join the Google Meet call.' }); } catch (e) { }
+    try { if (window.Notification && Notification.permission === 'granted') new Notification(r.from_name + (r.kind === 'huddle' ? ' started a huddle' : ' is calling you'), { body: 'Open the desk to join the Google Meet call.' }); } catch (e) { }
   }
   // ---------- in-app video calls (WebRTC, browser to browser; set up through the desk server) ----------
   var ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
@@ -291,6 +299,85 @@
     }, function () { T.err = 'Microphone blocked. Allow the mic for this site.'; draw(); });
   }
 
+  // ---------- huddles (2.6.0): a group call on Google Meet ----------
+  function huddleBody(m, mine) {
+    var fresh = Date.now() - new Date(m.created_at).getTime() < 3 * 3600 * 1000;
+    return [el('b', { text: '👥 ' + (mine ? 'You started a huddle' : m.from_name + ' started a huddle') }), m.body ? el('div', { text: m.body }) : null,
+      el('div', { cls: 'bmt-note', text: m.meet + (m.answer === 'joined' ? ' · joined' : m.answer === 'busy' ? ' · they were busy, no ring' : m.answer === 'declined' ? ' · declined' : '') }),
+      m.extra ? el('div', { cls: 'bmt-note', text: 'Join by phone: ' + m.extra }) : null,
+      fresh ? el('button', { cls: 'bmt-b g', onclick: function () { window.open(m.meet, '_blank', 'noopener'); if (!mine && m.answer !== 'joined') post('/api/inbox/answer', { id: m.id, answer: 'joined' }).catch(function () { }); T.track('team.huddle.join', m.id); } }, 'Join the Meet') : null];
+  }
+  function openHuddle(all) {
+    var pick = {};
+    T.data.team.forEach(function (p) { if (p.email !== myEmail() && (all || (p.online && !p.busy))) pick[p.email] = true; });
+    var hasRoom = !!T.data.room;
+    T.huddle = { pick: pick, topic: '', mode: T.data.can_make_meet ? 'new' : hasRoom ? 'room' : 'link', link: '', phone: hasRoom ? (T.data.room_phone || '') : '', save: false, busy: false };
+    T.notice = ''; T.err = ''; T.open = true; T.sel = null; draw();
+  }
+  function huddleView() {
+    var H = T.huddle, people = T.data.team.filter(function (p) { return p.email !== myEmail(); });
+    panel.appendChild(el('div', { cls: 'bmt-hd' }, el('button', { cls: 'bmt-b', onclick: function () { T.huddle = null; draw(); } }, '←'), el('h3', { text: 'Start a huddle' }),
+      el('button', { cls: 'bmt-b bmt-close', onclick: function () { T.huddle = null; T.open = false; draw(); } }, 'Close')));
+    var box = el('div', { cls: 'bmt-hud' });
+    var n = Object.keys(H.pick).filter(function (k) { return H.pick[k]; }).length;
+    box.appendChild(el('div', null, el('div', { cls: 'bmt-row' }, el('h4', { text: "Who's in (" + n + ')' }), el('span', { cls: 'bmt-sp' }),
+      el('button', { cls: 'bmt-b', onclick: function () { var on = n < people.length; people.forEach(function (p) { H.pick[p.email] = on; }); draw(); } }, n < people.length ? 'Everyone' : 'Nobody')),
+      people.map(function (p) {
+        var cb = el('input', { type: 'checkbox' }); cb.checked = !!H.pick[p.email];
+        cb.addEventListener('change', function () { H.pick[p.email] = cb.checked; draw(); });
+        return el('label', { cls: 'pk' }, cb, el('span', { cls: 'bmt-dot' + (p.busy ? ' busy' : p.online ? ' on' : '') }), el('b', { text: p.name }), el('span', { cls: 'bmt-sp' }),
+          el('span', { cls: 'bmt-note', text: p.busy ? busyText(p) + ': gets the link, no ring' : p.online ? 'On a desk now' : 'Not on a desk: the link waits in their inbox' }));
+      })));
+    var topic = el('input', { type: 'text', placeholder: 'What is it about? (optional)', value: H.topic, maxlength: '200' });
+    topic.addEventListener('input', function () { H.topic = topic.value; });
+    box.appendChild(el('div', null, el('h4', { text: 'Topic' }), topic));
+    var room = el('div', null, el('h4', { text: 'Google Meet room' }));
+    var opt = function (mode, label) { var r = el('input', { type: 'radio', name: 'bmt-hm' }); r.checked = H.mode === mode; r.addEventListener('change', function () { H.mode = mode; if (mode === 'room') H.phone = T.data.room_phone || ''; else if (mode !== 'room' && H.phone === (T.data.room_phone || '')) H.phone = ''; draw(); }); return el('label', { cls: 'pk' }, r, el('span', { text: label })); };
+    if (T.data.can_make_meet) room.appendChild(opt('new', 'A new Meet room, made for you'));
+    if (T.data.room) room.appendChild(opt('room', 'The team room: ' + T.data.room));
+    room.appendChild(opt('link', 'Another Meet link'));
+    if (H.mode === 'link') {
+      var link = el('input', { type: 'text', placeholder: 'https://meet.google.com/abc-defg-hij', value: H.link });
+      link.addEventListener('input', function () { H.link = link.value; });
+      room.appendChild(link);
+      room.appendChild(el('div', { cls: 'bmt-row', style: 'margin-top:6px' },
+        el('button', { cls: 'bmt-b', title: 'Opens a fresh Meet in a new tab. Copy its link and come back.', onclick: function () { window.open('https://meet.google.com/new', '_blank', 'noopener'); } }, 'Open a new Meet'),
+        navigator.clipboard && navigator.clipboard.readText ? el('button', { cls: 'bmt-b', onclick: function () { navigator.clipboard.readText().then(function (t) { H.link = String(t || '').trim(); draw(); }, function () { T.err = 'Could not read the clipboard. Paste the link with Ctrl+V.'; draw(); }); } }, 'Paste the link') : null,
+        el('span', { cls: 'bmt-note', text: 'In the new Meet, copy its link, then paste it here.' })));
+    }
+    box.appendChild(room);
+    var phone = el('input', { type: 'text', placeholder: 'e.g. +1 260-555-0142 PIN 123 456 789# (optional)', value: H.phone, maxlength: '120' });
+    phone.addEventListener('input', function () { H.phone = phone.value; });
+    box.appendChild(el('div', null, el('h4', { text: 'Join by phone' }), phone,
+      el('div', { cls: 'bmt-note', style: 'margin-top:4px', text: "From the Meet's \"Join by phone\" details. Anyone can call that number from a regular phone, no app needed." })));
+    if (myEmail() === ERROL && H.mode !== 'room') {
+      var sv = el('input', { type: 'checkbox' }); sv.checked = H.save; sv.addEventListener('change', function () { H.save = sv.checked; });
+      box.appendChild(el('label', { cls: 'bmt-note', style: 'display:flex;gap:6px;align-items:center' }, sv, 'Save this room and phone line as the team room'));
+    }
+    panel.appendChild(box);
+    var go = el('button', { cls: 'bmt-b p', disabled: H.busy || !n ? 'disabled' : null, onclick: startHuddle }, H.busy ? 'Starting…' : 'Start the huddle (' + n + ')');
+    panel.appendChild(el('div', { cls: 'bmt-cmp' }, T.err ? el('div', { cls: 'bmt-err', text: T.err }) : null,
+      el('div', { cls: 'bmt-row' }, el('span', { cls: 'bmt-note', text: 'Each person gets the link in their Team inbox. Those on a desk get a ring.' }), el('span', { cls: 'bmt-sp' }), go)));
+  }
+  function startHuddle() {
+    var H = T.huddle; if (!H || H.busy) return;
+    var to = Object.keys(H.pick).filter(function (k) { return H.pick[k]; });
+    if (!to.length) { T.err = 'Pick at least one person.'; draw(); return; }
+    if (H.mode === 'link' && !/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/i.test(H.link.trim())) { T.err = 'Paste a Google Meet link like https://meet.google.com/abc-defg-hij'; draw(); return; }
+    var tab = window.open('', '_blank'); // opened now, on the click, so the browser doesn't block it; filled once the room is known
+    H.busy = true; T.err = ''; draw();
+    var body = { to: to, topic: H.topic, phone: H.phone, desk: DESK, saveRoom: !!H.save };
+    if (H.mode === 'new') body.create = true; else if (H.mode === 'room') body.meet = T.data.room; else body.meet = H.link.trim();
+    post('/api/inbox/huddle', body).then(function (j) {
+      if (tab) { try { tab.opener = null; tab.location.href = j.meet; } catch (e) { window.open(j.meet, '_blank', 'noopener'); } } else window.open(j.meet, '_blank', 'noopener');
+      T.huddle = null;
+      var are = function (l) { return l.join(', ') + (l.length > 1 ? ' are' : ' is'); }, away = j.away || [];
+      T.notice = 'Huddle started. ' + (j.rang.length ? 'Ringing ' + j.rang.join(', ') + '. ' : '') + (j.busy.length ? are(j.busy) + ' busy, so the link waits in their inbox. ' : '') + (away.length ? are(away) + ' not on a desk, so the link waits in their inbox. ' : '') + 'Your Meet opened in a new tab.';
+      T.track('team.huddle.start', j.id, { n: to.length });
+      load(); draw();
+    }, function (e) { if (tab) try { tab.close(); } catch (x) { } H.busy = false; T.err = e.message; draw(); });
+  }
+
   // ---------- panel ----------
   function draw(soft) {
     if (T.open) { T.ackAt = new Date().toISOString(); try { localStorage.setItem('bmteam.ackAt', T.ackAt); } catch (e) { } }
@@ -298,26 +385,30 @@
     var fresh = (T.data ? T.data.messages : []).some(function (m) { return !m.read_at && m.from_addr !== myEmail() && m.kind !== 'ring' && m.created_at > ack; });
     var n = unreadAll(); tab.classList.toggle('pulse', fresh); tab.innerHTML = ''; if (n) tab.appendChild(el('b', { text: String(n) })); tab.appendChild(document.createTextNode(T.data && T.data.me.busy ? 'TEAM · BUSY' : 'TEAM'));
     if (!T.open) { if (panel) { panel.remove(); panel = null; } return; }
+    if (soft && T.huddle && panel && T.data) return; // 2.6.0: don't rebuild the huddle form under someone who is typing in it
     var oldTa = panel && panel.querySelector('textarea'), keepTxt = oldTa ? oldTa.value : '', hadFocus = !!(oldTa && document.activeElement === oldTa), caret = oldTa ? oldTa.selectionStart : 0;
     var oldTh = panel && panel.querySelector('.bmt-thread'), atBottom = !oldTh || oldTh.scrollTop + oldTh.clientHeight >= oldTh.scrollHeight - 30, keepScroll = oldTh ? oldTh.scrollTop : 0;
     T._restore = { focus: hadFocus, caret: caret, atBottom: atBottom, scroll: keepScroll };
     if (panel) panel.remove();
     panel = el('div', { cls: 'bmt' + (FULL ? ' full' : '') }); document.body.appendChild(panel);
     if (!T.data) { panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), el('button', { cls: 'bmt-b bmt-close', onclick: function () { T.open = false; draw(); } }, 'Close'))); panel.appendChild(el('div', { style: 'padding:14px', cls: T.err ? 'bmt-err' : 'bmt-note', text: T.err || 'Loading…' })); return; }
+    if (T.huddle) return huddleView();
     if (T.sel) return thread(keepTxt);
     var people = T.data.team.filter(function (t) { return t.email !== myEmail(); });
     if (T.data.messages.some(function (m) { return m.from_addr === myEmail() && m.to_addr === myEmail(); })) people.push({ email: myEmail(), name: 'Notes to self', online: false });
     if (!people.some(function (p) { return p.email === ERROL; }) && myEmail() !== ERROL) people.unshift({ email: ERROL, name: 'Errol', online: false });
-    panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), statusControl(), el('button', { cls: 'bmt-b bmt-close', onclick: function () { T.open = false; draw(); } }, 'Close')));
+    panel.appendChild(el('div', { cls: 'bmt-hd' }, el('h3', { text: 'Team' }), el('button', { cls: 'bmt-b g', title: 'Group call on Google Meet: pick who joins', onclick: function () { openHuddle(); } }, '👥 Huddle'), statusControl(), el('button', { cls: 'bmt-b bmt-close', onclick: function () { T.open = false; draw(); } }, 'Close')));
+    if (T.notice) panel.appendChild(el('div', { cls: 'bmt-note', style: 'padding:8px 14px;border-bottom:1px solid #253140;color:#5fc48b', text: T.notice }));
     var list = el('div', { cls: 'bmt-list' });
     [{ email: 'team', name: 'Whole team', online: false, desk: '' }].concat(people).forEach(function (p) {
       var last = T.data.messages.find(function (m) { return other(m) === p.email; }), u = unreadFrom(p.email);
-      list.appendChild(el('div', { cls: 'bmt-p' + (u ? ' unread' : ''), onclick: function () { T.sel = p.email; draw(); } },
+      list.appendChild(el('div', { cls: 'bmt-p' + (u ? ' unread' : ''), onclick: function () { T.sel = p.email; T.notice = ''; draw(); } },
         el('span', { cls: 'bmt-dot' + (p.busy ? ' busy' : p.online ? ' on' : ''), title: p.busy ? busyText(p) : p.online ? 'On a desk now' : (p.last_seen ? 'Last seen ' + when(p.last_seen) : '') }),
-        el('div', { cls: 'n' }, el('b', { text: p.name }), p.busy ? el('div', { cls: 's', style: 'color:#e6b450', text: busyText(p) }) : null, el('div', { cls: 's', text: last ? (last.kind === 'voice' ? '🎙 Voice note' : last.kind === 'ring' ? 'Video call' : last.body) : (p.desk ? 'Uses the ' + p.desk + ' desk' : (p.email !== 'team' ? "Hasn't opened the new desk yet" : '')) })),
+        el('div', { cls: 'n' }, el('b', { text: p.name }), p.busy ? el('div', { cls: 's', style: 'color:#e6b450', text: busyText(p) }) : null, el('div', { cls: 's', text: last ? (last.kind === 'voice' ? '🎙 Voice note' : last.kind === 'ring' ? 'Video call' : last.kind === 'huddle' ? '👥 Huddle' + (last.body ? ': ' + last.body : '') : last.body) : (p.desk ? 'Uses the ' + p.desk + ' desk' : (p.email !== 'team' ? "Hasn't opened the new desk yet" : '')) })),
         u ? el('span', { cls: 'bmt-badge', text: String(u) }) : null,
         el('div', { cls: 'bmt-acts' }, el('button', { cls: 'bmt-b', title: 'Message ' + p.name, onclick: function (e) { e.stopPropagation(); T.sel = p.email; T.focusMsg = true; draw(); } }, '💬 Message'),
         el('button', { cls: 'bmt-b', title: 'Record a voice note to ' + p.name, onclick: function (e) { e.stopPropagation(); T.sel = p.email; draw(); startRec(p.email); } }, '🎙 Note'),
+        p.email === 'team' ? el('button', { cls: 'bmt-b g', title: 'Group call on Google Meet', onclick: function (e) { e.stopPropagation(); openHuddle(true); } }, '👥 Huddle') : null,
         p.email !== 'team' && p.email !== myEmail() ? el('button', { cls: 'bmt-b g', disabled: p.busy ? 'disabled' : null, title: p.busy ? busyText(p) + ': leave a voice note or a message' : 'Voice call (audio only)', onclick: function (e) { e.stopPropagation(); call(p.email, true); } }, '📞 Call') : null,
         p.email !== 'team' && p.email !== myEmail() ? el('button', { cls: 'bmt-b g', disabled: p.busy ? 'disabled' : null, title: p.busy ? busyText(p) + ': leave a voice note or a message' : 'Video call, right here in the desk', onclick: function (e) { e.stopPropagation(); call(p.email); } }, '🎥 Video') : null)));
     });
@@ -336,8 +427,9 @@
     var th = el('div', { cls: 'bmt-thread' });
     if (!msgs.length) th.appendChild(el('div', { cls: 'bmt-note', text: 'No messages yet.' }));
     msgs.forEach(function (m) {
-      var mine = m.from_addr === myEmail(), cls = 'bmt-m' + (mine ? ' mine' : '') + (m.kind === 'agenda' ? ' agenda' : '') + (m.kind === 'ring' || m.kind === 'missed' ? ' call' : '');
-      var body = m.kind === 'voice' ? el('audio', { controls: '', preload: 'none', src: '/api/inbox/audio/' + encodeURIComponent(m.id) })
+      var mine = m.from_addr === myEmail(), cls = 'bmt-m' + (mine ? ' mine' : '') + (m.kind === 'agenda' ? ' agenda' : '') + (m.kind === 'ring' || m.kind === 'missed' ? ' call' : '') + (m.kind === 'huddle' ? ' huddle' : '');
+      var body = m.kind === 'huddle' ? huddleBody(m, mine)
+        : m.kind === 'voice' ? el('audio', { controls: '', preload: 'none', src: '/api/inbox/audio/' + encodeURIComponent(m.id) })
         : m.kind === 'ring' ? (mine ? 'You called' : m.from_name + ' called') + (m.answer === 'joined' ? ' · joined' : m.answer === 'declined' ? ' · declined' : '')
         : m.kind === 'agenda' ? [el('b', { text: 'Agenda for ' + new Date(m.created_at).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) }), '\n' + m.body] : m.body;
       var canDel = mine || myEmail() === ERROL;
