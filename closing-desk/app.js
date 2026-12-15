@@ -31,6 +31,7 @@
     var c = callForAppt(a);
     if (!c) { c = CD.newCall({ apptId: a.id, apptTime: a.startTime, contactId: a.contactId }); c.prospect.name = apptName(a); CD.save(c); }
     if (a.meetLink && c.meetLink !== a.meetLink) { c.meetLink = a.meetLink; CD.save(c); }
+    if (a.startTime && c.apptTime !== a.startTime && c.status === 'prep') { c.apptTime = a.startTime; CD.save(c); } // v5.9.1: moved elsewhere
     go(c.status === 'live' ? 'live' : c.status === 'wrap' || c.status === 'done' ? 'wrap' : 'prep', c.id);
     if (c.status === 'prep' && c.contactId && !c.loaded) importContact(c);
   }
@@ -106,7 +107,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.9.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.9.1</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -268,33 +269,79 @@
       c.apptId ? h('button', { class: 'btn danger', onclick: function () { c.outcome = 'No-show'; c.status = 'wrap'; CD.save(c); setStatus(c, 'noshow'); go('wrap', c.id); } }, 'They did not show') : null,
       armed('Cancel this call', 'Click again to cancel', 'danger', function () { CD.deleteCall(c); }),
       c.apptId ? h('button', { class: 'btn', title: 'Marks the appointment cancelled in HighLevel', onclick: function () { setStatus(c, 'cancelled'); c.status = 'done'; c.outcome = 'Cancelled'; c.closed = 'Cancelled'; CD.save(c); go('home', null); loadAppts(); } }, 'They cancelled the appointment') : null,
-      h('button', { class: 'btn', title: 'They asked for another time. Not counted as a cancellation or a no-show.', onclick: function () { c._resched = !c._resched; R(); } }, 'They rescheduled')));
+      h('button', { id: 'cd-resched-btn', class: 'btn' + (c._resched ? ' on' : ''), title: 'Pick a new date and time. Not counted as a cancellation or a no-show.', onclick: function () { c._resched = !c._resched; if (c._resched && c.apptId && !c._rsSlots) rsLoad(c); R(); } }, 'Reschedule')));
     if (c._resched) k.push(reschedPanel(c));
     return h('div', { class: 'wrap' }, k);
   }
-  // Rescheduled: the call did not happen at this time because they asked to move it. It leaves today's list and
-  // stays out of the show-rate numbers. With a new time, the appointment is moved in HighLevel.
+  // v5.9.1 (Errol, Dec 15): Reschedule on the pre-call screen. Pick a day, see the open times on this booking's
+  // calendar (or type another time), confirm, and the booking moves in HighLevel. HighLevel's calendar sync moves the
+  // Google Calendar event, and this call record keeps its notes and follows the booking to the new day.
+  // "Mark only" is kept for a call that was already rebooked somewhere else.
+  function rsYmd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function rsLoad(c) {
+    if (!c._rsDay) { var t = new Date(); t.setDate(t.getDate() + 1); c._rsDay = rsYmd(t); }
+    c._rsSlots = 'loading'; c._rsErr = ''; c._rsPick = ''; c._rsConfirm = false; R();
+    var day = c._rsDay;
+    return CD.api('/api/appointments/' + encodeURIComponent(c.apptId) + '/slots?date=' + encodeURIComponent(day)).then(function (j) {
+      if (c._rsDay !== day) return;
+      c._rsSlots = j.slots || []; c._rsErr = j.error || ''; R();
+    }, function (e) { if (c._rsDay !== day) return; c._rsSlots = []; c._rsErr = 'Could not load open times: ' + e.message; R(); });
+  }
   function reschedPanel(c) {
-    var when = h('input', { type: 'datetime-local', style: 'width:230px' });
+    var first = String(c.prospect.name || 'the lead').split(' ')[0];
     var finish = function (iso, note) {
       c.status = 'done'; c.outcome = 'Rescheduled'; c.closed = 'Rescheduled'; c.rescheduledTo = iso || ''; delete c._resched;
       CD.log(c, note); CD.save(c); go('home', null); loadAppts(); CD.toast('Marked rescheduled');
     };
-    return h('div', { class: 'card', style: 'margin-top:12px' }, h('div', { class: 'label', text: 'Rescheduled' }),
-      h('p', { class: 'small muted', style: 'margin:6px 0 10px', text: 'Pick the new time (your local time) to move the appointment in HighLevel. If it is already rebooked there, or the new time is not known yet, mark it without moving anything.' }),
-      h('div', { class: 'row' }, when,
-        c.apptId ? h('button', { class: 'btn primary', onclick: function () {
-          var d = when.value ? new Date(when.value) : null;
-          if (!d || isNaN(d.getTime())) return CD.toast('Pick the new date and time first');
-          if (d.getTime() < Date.now()) return CD.toast('That time is in the past');
-          CD.api('/api/appointments/' + encodeURIComponent(c.apptId) + '/reschedule', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ startTime: d.toISOString() }) })
-            .then(function () { c.apptStatus = 'confirmed'; finish(d.toISOString(), 'Rescheduled to ' + CD.fmtWhen(d.toISOString()) + ' (appointment moved in HighLevel)'); },
-              function (e) { CD.toast('HighLevel did not move it: ' + e.message); });
-        } }, 'Move the appointment') : null,
-        h('button', { class: 'btn', title: 'Nothing changes in HighLevel', onclick: function () {
-          var d = when.value ? new Date(when.value) : null, iso = d && !isNaN(d.getTime()) ? d.toISOString() : '';
-          finish(iso, iso ? 'Rescheduled to ' + CD.fmtWhen(iso) + ' (already rebooked; HighLevel not changed here)' : 'Rescheduled (new time not set here; HighLevel not changed)');
-        } }, 'Mark only, already rebooked')));
+    var markOnly = h('button', { class: 'btn sm', title: 'Nothing changes in HighLevel', onclick: function () {
+      finish(c._rsPick || '', c._rsPick ? 'Rescheduled to ' + CD.fmtWhen(c._rsPick) + ' (already rebooked; HighLevel not changed here)' : 'Rescheduled (new time not set here; HighLevel not changed)');
+    } }, 'Mark only, already rebooked');
+    if (!c.apptId) return h('div', { class: 'card', id: 'cd-resched', style: 'margin-top:12px' }, h('div', { class: 'label', text: 'Reschedule' }),
+      h('p', { class: 'small muted', style: 'margin:6px 0 10px', text: 'This call has no booking in HighLevel, so there is nothing to move. You can still mark it rescheduled.' }), markOnly);
+    var today = rsYmd(new Date());
+    var dayBox = h('input', { id: 'cd-resched-day', type: 'date', min: today, value: c._rsDay || '', style: 'width:180px', onchange: function (e) { c._rsDay = e.target.value; if (c._rsDay) rsLoad(c); } });
+    var slots = c._rsSlots;
+    var slotArea = slots === 'loading' ? h('p', { class: 'small muted', text: 'Loading open times…' })
+      : c._rsErr ? h('div', { class: 'banner red', text: c._rsErr })
+      : Array.isArray(slots) && !slots.length ? h('p', { class: 'small muted', text: 'No open times on this day. Pick another day, or type a time below.' })
+      : Array.isArray(slots) ? h('div', { id: 'cd-resched-slots', class: 'chips', style: 'margin-top:4px' }, slots.map(function (iso) {
+          return h('button', { class: 'chip' + (c._rsPick === iso ? ' on' : ''), onclick: function () { c._rsPick = iso; c._rsOwn = false; c._rsConfirm = false; R(); } }, CD.fmtTime(iso));
+        })) : null;
+    var timeBox = h('input', { id: 'cd-resched-time', type: 'time', style: 'width:140px', value: c._rsOwn && c._rsPick ? ('0' + new Date(c._rsPick).getHours()).slice(-2) + ':' + ('0' + new Date(c._rsPick).getMinutes()).slice(-2) : '', onchange: function (e) {
+      if (!e.target.value || !c._rsDay) return;
+      var d = new Date(c._rsDay + 'T' + e.target.value);
+      if (isNaN(d.getTime())) return;
+      c._rsPick = d.toISOString(); c._rsOwn = true; c._rsConfirm = false; R();
+    } });
+    var pick = c._rsPick, past = pick && new Date(pick).getTime() < Date.now();
+    var move = function () {
+      c._rsBusy = true; R();
+      var from = c.apptTime;
+      CD.api('/api/appointments/' + encodeURIComponent(c.apptId) + '/reschedule', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ startTime: pick }) })
+        .then(function (j) {
+          var to = j.startTime || pick;
+          c.rescheduledFrom = from || j.from || ''; c.rescheduledTo = to; c.apptTime = to; c.apptStatus = 'confirmed';
+          c.reschedules = (c.reschedules || []).concat([{ from: c.rescheduledFrom, to: to, at: new Date().toISOString(), by: S.closer || '' }]);
+          ['_resched', '_rsSlots', '_rsPick', '_rsOwn', '_rsConfirm', '_rsBusy', '_rsErr', '_rsDay'].forEach(function (k) { delete c[k]; });
+          CD.log(c, 'Rescheduled' + (from ? ' from ' + CD.fmtWhen(from) : '') + ' to ' + CD.fmtWhen(to) + ' (moved in HighLevel; HighLevel sends ' + first + ' its rescheduled text and email)');
+          CD.save(c); go('home', null); loadAppts(); CD.toast('Moved to ' + CD.fmtWhen(to));
+        }, function (e) { c._rsBusy = false; c._rsConfirm = false; R(); CD.toast('Not moved: ' + e.message); });
+    };
+    var action = !pick ? h('p', { class: 'small faint', style: 'margin:8px 0 0', text: 'Pick an open time, or type one.' })
+      : past ? h('div', { class: 'banner red', text: 'That time is in the past. Pick another.' })
+      : !c._rsConfirm ? h('button', { id: 'cd-resched-move', class: 'btn primary', onclick: function () { c._rsConfirm = true; R(); } }, 'Move to ' + CD.fmtWhen(pick))
+      : h('div', { id: 'cd-resched-confirm', class: 'banner', style: 'margin-top:4px' },
+          h('div', { text: 'Move ' + (c.prospect.name || 'this call') + ' to ' + CD.fmtWhen(pick) + '? HighLevel texts and emails ' + first + ' the new time, and your reminders move with it.' }),
+          h('div', { class: 'row', style: 'margin-top:8px' },
+            h('button', { id: 'cd-resched-yes', class: 'btn primary', disabled: !!c._rsBusy, onclick: move }, c._rsBusy ? 'Moving…' : 'Yes, move it'),
+            h('button', { class: 'btn', disabled: !!c._rsBusy, onclick: function () { c._rsConfirm = false; R(); } }, 'Back')));
+    return h('div', { class: 'card', id: 'cd-resched', style: 'margin-top:12px' }, h('div', { class: 'label', text: 'Reschedule' + (c.apptTime ? ' · now ' + CD.fmtWhen(c.apptTime) : '') }),
+      h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'small muted', text: 'Day' }), dayBox),
+      h('div', { class: 'label', style: 'margin-top:10px', text: 'Open times' }), slotArea,
+      h('div', { class: 'row', style: 'margin-top:10px' }, h('span', { class: 'small muted', text: 'Or another time' }), timeBox,
+        c._rsOwn ? h('span', { class: 'small faint', text: 'Not one of the open times. It is still checked so it never lands on another call.' }) : null),
+      h('div', { style: 'margin-top:10px' }, action),
+      h('div', { class: 'row', style: 'margin-top:12px' }, markOnly, h('span', { class: 'small faint', text: 'Already rebooked somewhere else? Mark it without moving anything.' })));
   }
   function setStatus(c, status) {
     if (!c.apptId) return;
