@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Boss Maker Closing Desk Listener",
+  "version": "1.0.0",
+  "description": "One click on the Google Meet tab sends the call's audio to Closing Desk. No screen or tab sharing.",
+  "permissions": ["tabCapture", "activeTab"],
+  "host_permissions": [
+    "https://closingdesk.thebossmaker.com/*",
+    "https://bm-closing-desk.pages.dev/*",
+    "https://*.bm-closing-desk.pages.dev/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Closing Desk: listen to this Meet call (click again to stop)", "default_icon": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" } },
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Alt+Shift+L" }, "description": "Listen to this Meet call in Closing Desk" } },
+  "content_scripts": [{
+    "matches": [
+      "https://closingdesk.thebossmaker.com/*",
+      "https://bm-closing-desk.pages.dev/*",
+      "https://*.bm-closing-desk.pages.dev/*"
+    ],
+    "js": ["content.js"],
+    "run_at": "document_start"
+  }]
+}

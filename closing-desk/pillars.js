@@ -72,7 +72,9 @@
 
   // ---------- listening ----------
   function stop(msg) {
+    var was = P.on && P.mode === 'addon';
     P.on = false;
+    if (was) try { window.postMessage({ bmcd: 'page', event: 'stopped' }, location.origin); } catch (e) { }
     try { if (P.recog) { P.recog.onend = null; P.recog.stop(); } } catch (e) { }
     (P.streams || []).forEach(function (s) { s.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { } }); });
     try { if (P.ctx) P.ctx.close(); } catch (e) { }
@@ -100,24 +102,40 @@
   function startCall(c) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || !(window.AudioContext || window.webkitAudioContext)) { P.err = 'This browser cannot share a tab. Use Chrome on a computer, or use "Listen to my mic".'; refresh(c); return; }
     P.err = ''; P.note = 'Pick the Google Meet tab and turn on "Also share tab audio".'; refresh(c);
-    navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false }, preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include' }).then(function (tab) {
-      P.streams = [tab];
-      var ctx = P.ctx = new (window.AudioContext || window.webkitAudioContext)(), dest = ctx.createMediaStreamDestination(), any = false;
-      if (tab.getAudioTracks().length) { ctx.createMediaStreamSource(new MediaStream(tab.getAudioTracks())).connect(dest); any = true; }
-      tab.getVideoTracks().forEach(function (t) { t.onended = function () { if (P.on) stop('Tab sharing ended.'); }; });
-      return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (mic) {
-        P.streams.push(mic); ctx.createMediaStreamSource(mic).connect(dest); return { dest: dest, tabAudio: any };
-      }, function () { return { dest: dest, tabAudio: any, noMic: true }; });
-    }).then(function (o) {
-      if (!o.tabAudio && o.noMic) { stop('No audio came through. Share the Meet tab with "Also share tab audio" turned on.'); return; }
+    navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false }, preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include' })
+      .then(function (tab) { return wire(c, tab, false); })
+      .catch(function (e) { if (e && e.handled) return; if (e && e.name === 'NotAllowedError') stop('Sharing was cancelled.'); else stop('Could not start: ' + (e && e.message || e)); });
+  }
+  // v5.8.0 (Errol, Dec 15): the Closing Desk Listener add-on hands over the Meet tab's audio with one click on the Meet tab,
+  // so nothing is shared and presenting slides in Meet is untouched. Chrome mutes a captured tab, so the desk plays it back.
+  function startFromAddon(c, streamId) {
+    if (!navigator.mediaDevices || !(window.AudioContext || window.webkitAudioContext)) return Promise.reject(new Error('This browser cannot listen.'));
+    if (P.on) stop('');
+    return navigator.mediaDevices.getUserMedia({ audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } }, video: false })
+      .then(function (tab) { return wire(c, tab, true); });
+  }
+  function wire(c, tab, viaAddon) {
+    P.streams = [tab];
+    var ctx = P.ctx = new (window.AudioContext || window.webkitAudioContext)(), dest = ctx.createMediaStreamDestination(), any = false;
+    if (tab.getAudioTracks().length) {
+      var tsrc = ctx.createMediaStreamSource(new MediaStream(tab.getAudioTracks()));
+      tsrc.connect(dest); any = true;
+      if (viaAddon) tsrc.connect(ctx.destination); // you keep hearing the call
+    }
+    tab.getTracks().forEach(function (t) { t.onended = function () { if (P.on) stop(viaAddon ? 'The add-on stopped listening.' : 'Tab sharing ended.'); }; });
+    return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (mic) {
+      P.streams.push(mic); ctx.createMediaStreamSource(mic).connect(dest); return { dest: dest, tabAudio: any };
+    }, function () { return { dest: dest, tabAudio: any, noMic: true }; }).then(function (o) {
+      if (!o.tabAudio && o.noMic) { stop(viaAddon ? 'No audio came from the Meet tab.' : 'No audio came through. Share the Meet tab with "Also share tab audio" turned on.'); var er = new Error('No audio came from the Meet tab.'); er.handled = true; throw er; }
       // Both voices are mixed and cut into ~12-second WAV pieces (16 kHz mono), which every speech model reads.
-      var src = o.dest.stream, ctx = P.ctx, node = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(), buf = [], n = 0, rate = ctx.sampleRate;
+      var src = o.dest.stream, node = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(), buf = [], n = 0, rate = ctx.sampleRate;
       mute.gain.value = 0; ctx.createMediaStreamSource(src).connect(node); node.connect(mute); mute.connect(ctx.destination);
       node.onaudioprocess = function (e) { if (!P.on) return; var d = e.inputBuffer.getChannelData(0); buf.push(new Float32Array(d)); n += d.length; if (n >= rate * CHUNK_MS / 1000) { var all = buf; buf = []; n = 0; flush(all, rate); } };
-      P.on = true; P.mode = 'call'; P.callId = c.id;
-      P.note = o.tabAudio ? (o.noMic ? 'Hearing the call tab (your mic was blocked, so only their side).' : 'Hearing both sides.') : 'Tab audio was not shared, so only your mic is heard. Stop and share again with "Also share tab audio" on to hear them.';
+      P.on = true; P.mode = viaAddon ? 'addon' : 'call'; P.callId = c.id; P.err = '';
+      P.note = o.tabAudio ? (o.noMic ? 'Hearing the Meet tab (your mic was blocked, so only their side).' : 'Hearing both sides.') : 'Tab audio was not shared, so only your mic is heard. Stop and share again with "Also share tab audio" on to hear them.';
       guard(); refresh(c);
-    }).catch(function (e) { if (e && e.name === 'NotAllowedError') stop('Sharing was cancelled.'); else stop('Could not start: ' + (e && e.message || e)); });
+      return o;
+    });
   }
   function flush(parts, rate) {
     var len = parts.reduce(function (a, p) { return a + p.length; }, 0), step = rate / 16000, outLen = Math.floor(len / step), pcm = new Int16Array(outLen), flat = new Float32Array(len), o = 0, loud = 0;
@@ -148,10 +166,11 @@
     var auto = c.beliefAuto || {}, heard = heardIds(c).length, nx = nextPillar(c), caps = P.caps || {};
     var lines = String(c.transcript || '').split('\n').filter(Boolean).slice(-4);
     var listenRow = P.on
-      ? h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'pulse' }), h('b', { class: 'small', text: P.mode === 'call' ? 'Listening to the call' : 'Listening to your mic' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { stop('Stopped.'); } }, 'Stop'))
+      ? h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'pulse' }), h('b', { class: 'small', text: P.mode === 'addon' ? 'Listening to the call (add-on)' : P.mode === 'call' ? 'Listening to the call' : 'Listening to your mic' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { stop('Stopped.'); } }, 'Stop'))
       : h('div', { class: 'row', style: 'margin-top:8px' },
         caps.call ? h('button', { class: 'btn sm primary', title: 'Share the Google Meet tab with its audio. Both voices are heard.', onclick: function () { startCall(c); } }, 'Listen to the call') : null,
-        h('button', { class: 'btn sm', title: 'Your microphone only. Works best on speakers, not headphones.', onclick: function () { startMic(c); } }, 'Listen to my mic'));
+        h('button', { class: 'btn sm', title: 'Your microphone only. Works best on speakers, not headphones.', onclick: function () { startMic(c); } }, 'Listen to my mic'),
+        addonVersion() ? h('span', { class: 'small muted', style: 'margin-left:6px', text: 'or click the Closing Desk Listener add-on on the Meet tab (no sharing)' }) : null);
     return h('div', { class: 'card', id: 'cd-pillars' },
       h('div', { class: 'row' }, h('div', { class: 'label', text: 'Pillars heard' }), h('span', { class: 'spacer' }), h('b', { text: heard + ' / ' + BM.Qt.length })),
       nx ? h('div', { class: 'asknext' }, h('div', { class: 'label', text: 'Ask next · ' + nx.label }), h('div', { class: 'q', text: nx.ask }),
@@ -189,5 +208,21 @@
     if (old && CD.S.screen === 'live' && CD.cur() && CD.cur().id === c.id) old.replaceWith(build(c));
   }
   CD.pillarsCard = build;
+  function addonVersion() { return document.documentElement.getAttribute('data-bmcd-listener') || ''; }
+  // Messages from the Closing Desk Listener add-on (its content script on this page).
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (e.source !== window || !d || d.bmcd !== 'listener' || !d.id) return;
+    var answer = function (o) { o.bmcd = 'page'; o.id = d.id; o.on = P.on && P.mode === 'addon'; window.postMessage(o, location.origin); };
+    if (d.type === 'status') return answer({ ok: true });
+    if (d.type === 'stop') { if (P.on) stop('Stopped from the add-on.'); return answer({ ok: true, msg: 'Stopped listening.' }); }
+    if (d.type !== 'start' || !d.streamId) return answer({ ok: false, msg: 'Unknown request.' });
+    var c = CD.cur();
+    if (!c || CD.S.screen !== 'live') return answer({ ok: false, msg: 'Open the call in Closing Desk first (the live call screen), then click again.' });
+    if (P.caps && !P.caps.call) return answer({ ok: false, msg: 'Call listening is not switched on for this desk.' });
+    startFromAddon(c, d.streamId).then(function (o) {
+      answer({ ok: true, msg: o.noMic ? 'Listening to their side (your mic was blocked).' : 'Listening to both sides.' });
+    }, function (err) { P.err = 'Add-on: ' + (err && err.message || err); refresh(c); answer({ ok: false, msg: P.err }); });
+  });
   window.addEventListener('beforeunload', function () { if (P.on) stop(); });
 })();
