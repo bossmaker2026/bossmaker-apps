@@ -1,5 +1,10 @@
 # Closing Desk changelog
 
+## 5.9.0 (Dec 15, 2026)
+- Pre-call screen: a Google Meet card with "Open Meet room" (opens the booking's Meet link in a new tab) and "Text Meet link" (an editable text to the prospect with their first name and the link, "Open in Messages" to fill it in your own messaging app, and Copy). The desk never sends a text itself.
+- The Meet link comes from the HighLevel booking. Only a real meet.google.com room counts; otherwise the card says "No Meet link on this booking".
+- Nothing else changed: listening and the Chrome add-on are as in 5.8.0, and the Team tab huddles are as in 5.8.2.
+
 ## 5.8.2 (Dec 15, 2026)
 - Team tab huddles (Team Inbox 2.6.0). A Huddle button at the top of the Team panel starts a group call on Google Meet: pick who joins, add a topic and the Meet link (and its join-by-phone number). Everyone picked gets the link in their Team inbox and a ring if they are on a desk. While you are on a live sales call a huddle does not ring you; the link waits in your inbox. No other change.
 

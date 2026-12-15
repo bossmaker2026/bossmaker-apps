@@ -130,6 +130,12 @@ async function reschedClash(env, ev, selfId, start, end) {
   return '';
 }
 
+// v5.9.0: only a real Google Meet room address counts. Anything else on the booking gives '' (no guessing).
+function meetLink(addr) {
+  const m = String(addr || '').trim().match(/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[?#][^\s]*)?$/i);
+  return m ? m[0].split(/[?#]/)[0] : '';
+}
+
 async function listAppointments(env, date) {
   const tz = env.TIME_ZONE || 'America/New_York';
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : todayIn(tz);
@@ -152,6 +158,7 @@ async function listAppointments(env, date) {
         calendarId: ev.calendarId || calendarId,
         startTime: ev.startTime,
         status: ev.appointmentStatus || ev.status || '',
+        meetLink: meetLink(ev.address), // v5.9.0: the booking's Google Meet room, for the pre-call screen
       });
     }
   }

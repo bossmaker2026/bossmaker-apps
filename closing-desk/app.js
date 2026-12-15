@@ -30,6 +30,7 @@
   function openCall(a) {
     var c = callForAppt(a);
     if (!c) { c = CD.newCall({ apptId: a.id, apptTime: a.startTime, contactId: a.contactId }); c.prospect.name = apptName(a); CD.save(c); }
+    if (a.meetLink && c.meetLink !== a.meetLink) { c.meetLink = a.meetLink; CD.save(c); }
     go(c.status === 'live' ? 'live' : c.status === 'wrap' || c.status === 'done' ? 'wrap' : 'prep', c.id);
     if (c.status === 'prep' && c.contactId && !c.loaded) importContact(c);
   }
@@ -105,7 +106,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.8.2</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.9.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -207,11 +208,46 @@
     if (priceLine) out.push(h('div', { class: 'small muted', style: 'margin-top:6px', text: priceLine }));
     return out;
   };
+  // v5.9.0 (Errol, Dec 15): the booking's Google Meet room and a ready text to the prospect, on the pre-call screen.
+  // The desk never sends a text itself: "Open in Messages" opens his own messaging app with the text filled in.
+  function meetFor(c) {
+    if (c.meetLink) return c.meetLink;
+    var a = (S.appts || []).find(function (x) { return x.id === c.apptId; });
+    return (a && a.meetLink) || '';
+  }
+  function meetText(c, link) {
+    var first = String(c.prospect.name || '').trim().split(/\s+/)[0] || 'there';
+    return 'Hi ' + first + ', this is Errol from The Boss Maker (not a bot). I\'m joining our scheduled meeting now. ' + link;
+  }
+  function smsHref(phone, text) {
+    var num = String(phone || '').replace(/[^\d+]/g, '');
+    return 'sms:' + num + '?&body=' + encodeURIComponent(text);
+  }
+  function meetCard(c) {
+    var link = meetFor(c), p = c.prospect;
+    if (!link) return h('div', { class: 'card', id: 'cd-meet' }, h('div', { class: 'label', text: 'Google Meet' }), h('p', { class: 'muted small', style: 'margin:6px 0 0', text: 'No Meet link on this booking.' }));
+    if (c._smsText == null) c._smsText = meetText(c, link);
+    var box = c._smsOpen ? h('div', { style: 'margin-top:10px' },
+      h('label', { class: 'label', text: p.phone ? 'Text to ' + p.phone : 'Text (no phone on file, copy it instead)' }),
+      h('textarea', { id: 'cd-meet-text', style: 'margin-top:6px;min-height:80px', value: c._smsText, oninput: function (e) { c._smsText = e.target.value; var a = document.getElementById('cd-meet-sms'); if (a) a.href = smsHref(p.phone, c._smsText); } }),
+      h('div', { class: 'row', style: 'margin-top:6px' },
+        p.phone ? h('a', { id: 'cd-meet-sms', class: 'btn sm primary', href: smsHref(p.phone, c._smsText) }, 'Open in Messages') : null,
+        h('button', { class: 'btn sm', onclick: function () { var t = c._smsText; (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { CD.toast('Copied'); }, function () { var ta = document.getElementById('cd-meet-text'); if (ta) { ta.select(); try { document.execCommand('copy'); CD.toast('Copied'); } catch (e) { CD.toast('Select the text and copy it'); } } }); } }, 'Copy'),
+        h('button', { class: 'btn sm', onclick: function () { c._smsText = meetText(c, link); R(); } }, 'Reset text')),
+      h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Nothing is sent from here. Open in Messages fills the text in your own messaging app, and you press Send.' })) : null;
+    return h('div', { class: 'card', id: 'cd-meet' }, h('div', { class: 'label', text: 'Google Meet' }),
+      h('div', { class: 'row', style: 'margin-top:8px' },
+        h('a', { id: 'cd-meet-join', class: 'btn primary', href: link, target: '_blank', rel: 'noopener' }, 'Open Meet room'),
+        h('button', { id: 'cd-meet-textbtn', class: 'btn' + (c._smsOpen ? ' on' : ''), onclick: function () { c._smsOpen = !c._smsOpen; R(); } }, 'Text Meet link'),
+        h('span', { class: 'small muted', text: link.replace('https://', '') })),
+      box);
+  }
   function prep(c) {
     var p = c.prospect, prev = c.prevId ? S.calls[c.prevId] : null;
     var k = [h('div', { class: 'row' }, h('h1', { text: p.name || 'New call' }), c.apptTime ? h('span', { class: 'badge', text: CD.fmtWhen(c.apptTime) }) : null)];
     if (c.loading) k.push(h('p', { class: 'muted', text: 'Loading the application and setter notes…' }));
     if (c.loadErr) k.push(h('div', { class: 'banner red', text: 'Could not load this contact from HighLevel: ' + c.loadErr + ' You can still fill it in by hand below.' }));
+    if (c.apptId) k.push(meetCard(c));
     k.push(h('div', { class: 'card' }, h('div', { class: 'label', text: 'What kind of call is this?' }), h('div', { class: 'chips', style: 'margin-top:8px' }, Object.keys(TYPES).map(function (t) {
       return h('button', { class: 'chip' + (c.type === t ? ' on' : ''), onclick: function () { c.type = t; c.typeSet = true; if (t === 'payment') c.decide = 'enroll'; CD.save(c); R(); } }, TYPES[t]);
     })), h('div', { class: 'small faint', style: 'margin-top:6px', text: c.type === 'first' ? 'Full call: discover, recommend, close. About 45 minutes.' : c.type === 'followup' ? 'Recap, resolve what is open, decide. About 20 minutes.' : 'Confirm the terms, take the payment, log it. About 10 minutes.' })));
