@@ -749,8 +749,9 @@ async function whoami(env, user) {
 
 // ---------- V5.1: live pillars ----------
 // POST /api/live/transcribe  body: one short audio file (webm/ogg). Returns { text }. Audio is not stored.
-// POST /api/live/assist      body: { beliefs:[{id,label,test}], heard:[ids], skip:[ids], transcript, stage }
-//                            Returns { found:[{id, quote}], next: id }.
+// POST /api/live/assist      body: { beliefs:[{id,label,test}], heard:[ids], skip:[ids], transcript, stage,
+//                                    fields?:[{key,label,choices?}] }   (v5.7.0: the desk fields still open)
+//                            Returns { found:[{id, quote}], next: id, fill: {key: value} }.
 const LIVE_MODEL = 'claude-haiku-5-5';
 async function live(request, env, parts, user) {
   if (request.method === 'GET' && parts[2] === 'caps') return json({ call: !!env.AI, assist: !!env.ANTHROPIC_API_KEY });
@@ -770,22 +771,35 @@ async function live(request, env, parts, user) {
     const beliefs = (Array.isArray(b.beliefs) ? b.beliefs : []).slice(0, 12).map(x => ({ id: String(x.id).slice(0, 30), label: String(x.label).slice(0, 40), test: String(x.test).slice(0, 300) }));
     const heard = new Set((b.heard || []).map(String)), skip = new Set((b.skip || []).map(String));
     const open = beliefs.filter(x => !heard.has(x.id));
-    if (!open.length) return json({ found: [], next: '' });
+    // v5.7.0 (Errol, Dec 15): fill the desk fields as the answers are heard, so everything is filled by the pitch.
+    const fields = (Array.isArray(b.fields) ? b.fields : []).filter(f => f && f.key && f.label).slice(0, 20).map(f => ({
+      key: String(f.key).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40), label: String(f.label).slice(0, 60),
+      choices: Array.isArray(f.choices) ? f.choices.map(String).slice(0, 10) : null, now: String(f.now || '').slice(0, 300) }));
+    if (!open.length && !fields.length) return json({ found: [], next: '', fill: {} });
     const transcript = String(b.transcript || '').slice(-9000);
+    const fillProps = {};
+    for (const f of fields) fillProps[f.key] = f.choices
+      ? { type: 'string', enum: f.choices.concat(['']), description: f.label + '. The option the prospect\'s answer fits, or "" if not heard yet.' }
+      : { type: 'string', description: f.label + '. One short sentence, in the prospect\'s own words where possible, or "" if not heard yet.' };
+    const props = {
+      found: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', enum: open.length ? open.map(x => x.id) : [''] }, quote: { type: 'string', description: 'The prospect\'s own words that show it, under 20 words.' } }, required: ['id', 'quote'] } },
+      next: { type: 'string', enum: open.map(x => x.id).concat(['']), description: 'The open pillar that fits best as the next question right now ("" if none are open).' },
+    };
+    if (fields.length) props.fill = { type: 'object', properties: fillProps, additionalProperties: false, description: 'Desk fields the prospect has now answered. Leave out or "" any field not answered yet.' };
     const tool = {
-      name: 'pillars', description: 'Report which open pillars the prospect has clearly covered, and which pillar the closer should ask about next.',
-      input_schema: { type: 'object', properties: {
-        found: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', enum: open.map(x => x.id) }, quote: { type: 'string', description: 'The prospect\'s own words that show it, under 20 words.' } }, required: ['id', 'quote'] } },
-        next: { type: 'string', enum: open.map(x => x.id), description: 'The open pillar that fits best as the next question right now.' },
-      }, required: ['found', 'next'] },
+      name: 'pillars', description: 'Report which open pillars the prospect has clearly covered, which pillar to ask about next, and any desk fields the prospect has answered.',
+      input_schema: { type: 'object', properties: props, required: ['found', 'next'] },
     };
     const system = 'You listen along to a live Boss Maker sales consultation (the transcript has both people, unlabeled, and may have transcription errors). ' +
       'The closer must hear the prospect cover each pillar below. Mark a pillar found only when the PROSPECT clearly said something that meets its test. ' +
-      'The closer asking about it is not enough. If unsure, leave it out. Then pick the open pillar that would be the most natural next question given where the conversation is (current step: ' + String(b.stage || 'unknown').slice(0, 40) + ').';
-    const msg = 'Open pillars:\n' + open.map(x => `- ${x.id} (${x.label}): ${x.test}`).join('\n') + '\n\nTranscript so far (latest at the end):\n' + transcript;
+      'The closer asking about it is not enough. If unsure, leave it out. Then pick the open pillar that would be the most natural next question given where the conversation is (current step: ' + String(b.stage || 'unknown').slice(0, 40) + '). ' +
+      'Also fill each desk field the prospect has now answered, using only what they said; never guess or invent numbers, names or dates. A field that shows a current value was filled earlier in this call: give a better value only if the prospect has since said more, otherwise leave it out.';
+    const msg = 'Open pillars:\n' + (open.map(x => `- ${x.id} (${x.label}): ${x.test}`).join('\n') || '(none)') +
+      (fields.length ? '\n\nDesk fields still open:\n' + fields.map(f => `- ${f.key}: ${f.label}` + (f.choices ? ` (one of: ${f.choices.join(' | ')})` : '') + (f.now ? ` [current: ${f.now}]` : '')).join('\n') : '') +
+      '\n\nTranscript so far (latest at the end):\n' + transcript;
     const call = async (model) => fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model, max_tokens: 600, system, tools: [tool], tool_choice: { type: 'tool', name: 'pillars' }, messages: [{ role: 'user', content: msg }] }),
+      body: JSON.stringify({ model, max_tokens: fields.length ? 1400 : 600, system, tools: [tool], tool_choice: { type: 'tool', name: 'pillars' }, messages: [{ role: 'user', content: msg }] }),
     });
     let r = await call(env.LIVE_MODEL || LIVE_MODEL);
     if (r.status === 404 || r.status === 400) r = await call(CLAUDE_MODEL); // model name not available: use the desk's main model
@@ -793,7 +807,13 @@ async function live(request, env, parts, user) {
     if (!r.ok) return json({ error: (d.error && d.error.message) || ('Claude answered ' + r.status) }, 502);
     const use = (d.content || []).find(c => c.type === 'tool_use') || { input: {} };
     const found = (use.input.found || []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id)).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
-    return json({ found, next: open.some(x => x.id === use.input.next) ? use.input.next : '' });
+    const fill = {}, got = use.input.fill || {};
+    for (const f of fields) {
+      const v = String(got[f.key] == null ? '' : got[f.key]).trim().slice(0, 400);
+      if (!v || (f.choices && f.choices.indexOf(v) < 0) || v === f.now) continue;
+      fill[f.key] = v;
+    }
+    return json({ found, next: open.some(x => x.id === use.input.next) ? use.input.next : '', fill });
   }
   return json({ error: 'Not found' }, 404);
 }

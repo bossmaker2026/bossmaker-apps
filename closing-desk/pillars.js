@@ -13,6 +13,16 @@
   var CD = window.CD, BM = CD.BM, h = CD.h;
   var P = CD.P = { on: false, mode: '', callId: null, err: '', note: '', busy: false, lastLen: 0, lastAt: 0, caps: null, parts: [] };
   var CHUNK_MS = 12000;
+  // v5.7.0 (Errol, Dec 15): the desk fields fill themselves as the answers are heard, so everything is in by the pitch.
+  // A field is only filled while it is blank, or while it still holds what the desk filled earlier (a better answer
+  // can replace it). Anything the closer typed or edited is never overwritten.
+  var LIVE_FIELDS = ['whyNow', 'outcome', 'problem', 'tried', 'cost', 'trustNeeds', 'money', 'adSpend', 'decision', 'leverage'];
+  function liveFields() { return LIVE_FIELDS.map(function (id) { return BM.ml.find(function (m) { return m.id === id; }); }).filter(Boolean); }
+  function isAuto(c, id) { return !!(c.wAuto && c.wAuto[id] && c.w[id] === c.wAuto[id]); }
+  function openFields(c) {
+    return liveFields().filter(function (m) { return !c.w[m.id] || isAuto(c, m.id); })
+      .map(function (m) { return { key: m.id, label: m.label, choices: m.choices || null, now: c.w[m.id] || '' }; });
+  }
 
   CD.api('/api/live/caps').then(function (j) { P.caps = j; }, function () { P.caps = { call: false, assist: false }; });
 
@@ -38,7 +48,7 @@
     if (!force && (t.length - P.lastLen < 160 || Date.now() - P.lastAt < 15000)) return;
     P.busy = true; P.lastLen = t.length; P.lastAt = Date.now();
     var body = { stage: c.stage || '', heard: heardIds(c), skip: Object.keys(c.beliefNo || {}), transcript: t.slice(-9000),
-      beliefs: BM.Qt.map(function (b) { return { id: b.id, label: b.label, test: b.test }; }) };
+      beliefs: BM.Qt.map(function (b) { return { id: b.id, label: b.label, test: b.test }; }), fields: openFields(c) };
     CD.api('/api/live/assist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
       c.beliefAuto = c.beliefAuto || {}; c.beliefNo = c.beliefNo || {};
       (j.found || []).forEach(function (f) {
@@ -47,6 +57,15 @@
         var b = BM.Qt.find(function (x) { return x.id === f.id; }); CD.toast('Heard: ' + b.label);
       });
       if (j.next) c.nextPillar = j.next;
+      c.wAuto = c.wAuto || {};
+      Object.keys(j.fill || {}).forEach(function (id) {
+        var m = BM.ml.find(function (x) { return x.id === id; }), v = String(j.fill[id] || '').trim();
+        if (!m || LIVE_FIELDS.indexOf(id) < 0 || !v) return;
+        if (c.w[id] && !isAuto(c, id)) return; // the closer's own words stay
+        var first = !c.w[id];
+        c.w[id] = v; c.wAuto[id] = v;
+        if (first) CD.toast('Filled: ' + m.label);
+      });
       P.err = ''; CD.save(c); refresh(c);
     }, function (e) { P.err = 'Pillar check failed: ' + e.message; refresh(c); }).then(function () { P.busy = false; });
   }
@@ -142,6 +161,7 @@
         return h('button', { class: 'pillar' + (on ? ' on' : ''), title: b.test + (auto[b.id] ? '\n\nHeard: "' + auto[b.id] + '"' : '\n\nAsk: ' + b.ask), onclick: function () { toggle(c, b); } },
           h('span', { class: 'box', text: on ? '✓' : '' }), h('span', { text: b.label }), on && auto[b.id] ? h('span', { class: 'auto', text: 'auto' }) : null);
       })),
+      fieldsBox(c),
       listenRow,
       P.note ? h('div', { class: 'small muted', style: 'margin-top:6px', text: P.note }) : null,
       P.err ? h('div', { class: 'small', style: 'margin-top:6px;color:var(--red)', text: P.err }) : null,
@@ -149,8 +169,23 @@
       !caps.assist && (P.on || lines.length) ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Auto-ticking is off on this desk (no AI key). Tick by hand.' }) : null,
       !P.on && !lines.length ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Only listen on calls that already give the recording notice. Audio is not kept; the words are saved with the call.' }) : null);
   }
+  function fieldsBox(c) {
+    var ms = liveFields(), filled = ms.filter(function (m) { return c.w[m.id]; }).length;
+    return h('details', { class: 'cd-livefields', style: 'margin-top:10px', open: P.fieldsOpen !== false, ontoggle: function (e) { P.fieldsOpen = e.target.open; } },
+      h('summary', null, h('span', { class: 'label', text: 'Filled from the call · ' + filled + ' / ' + ms.length })),
+      ms.map(function (m) {
+        var auto = isAuto(c, m.id), set = function (v) { c.w[m.id] = v; if (c.wAuto) delete c.wAuto[m.id]; CD.save(c); };
+        var input = m.choices
+          ? h('select', { onchange: function (e) { set(e.target.value); refresh(c); } }, [h('option', { value: '', text: '—' })].concat(m.choices.map(function (o) { var op = h('option', { value: o, text: o }); if (c.w[m.id] === o) op.selected = true; return op; })))
+          : h('input', { value: c.w[m.id] || '', placeholder: 'not heard yet', oninput: function (e) { set(e.target.value); }, onblur: function () { if (P.pending) refresh(c); } });
+        return h('div', { style: 'margin-top:6px' }, h('div', { class: 'small muted' }, h('span', { text: m.label }), auto ? h('span', { class: 'auto', style: 'margin-left:6px', text: 'heard' }) : null), input);
+      }));
+  }
   function refresh(c) {
     var old = document.getElementById('cd-pillars');
+    var a = document.activeElement; // don't pull a field out from under the closer mid-typing; redraw when they leave it
+    if (old && a && old.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'SELECT')) { P.pending = true; return; }
+    P.pending = false;
     if (old && CD.S.screen === 'live' && CD.cur() && CD.cur().id === c.id) old.replaceWith(build(c));
   }
   CD.pillarsCard = build;

@@ -1,5 +1,10 @@
 # Closing Desk changelog
 
+## 5.7.0 (Dec 15, 2026)
+- Fields fill themselves while the call is heard. Why now, desired outcome, main problem, what they tried, cost of waiting, trust needs, money, ad spend readiness, decision-maker and their words fill in as the prospect answers, so they're done by the pitch. They show in a new "Filled from the call" list on the pillars card, marked "heard", and each can be corrected there.
+- A filled field can be improved later in the call if the prospect says more. Anything the closer typed or edited is never overwritten.
+- Same listening as before (Meet tab or mic). Fathom only sends its transcript after the call, so it still fills what's missed afterwards with "Fill from recording".
+
 ## 5.6.3 (Dec 14, 2026)
 - "They rescheduled" → "Move the appointment" no longer double-books. Before moving, it checks the owner's calendar and refuses a time that overlaps another live call ("That overlaps Jean JosephJoseph at 4:00 PM ET. Pick a time that's open."). Rachel had been moved to 4:30 PM on top of Jean's 4:00–4:45 call because the move skipped HighLevel's open-time check.
 
