@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.8.1 (Dec 15, 2026)
+- The header now shows the real version (it still said V5.6 after 5.7 and 5.8 went live). No other change.
+
 ## 5.8.0 (Dec 15, 2026)
 - Listen without sharing: works with the new Closing Desk Listener Chrome add-on (repo folder closing-desk-listener/, version 1.0.0). With the call open in Closing Desk, click the add-on on the Google Meet tab (or press Alt+Shift+L there). Closing Desk hears both sides, ticks pillars and fills fields, and you can present slides in Meet as usual. Click the add-on again, or Stop on the desk, to stop.
 - The Meet tab's sound plays through the Closing Desk tab while the add-on listens (Chrome mutes a captured tab), so you keep hearing the prospect.
