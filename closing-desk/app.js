@@ -107,7 +107,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.10.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.11.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -378,7 +378,7 @@
     if (!c.objection) fields.push({ key: 'objection', label: 'The real outstanding objection, if any', kind: 'text' });
     if (!c.followUp.what) fields.push({ key: 'followUp.what', label: 'Agreed next step', kind: 'text' });
     if (!c.followUp.date) fields.push({ key: 'followUp.date', label: 'Follow-up call date and time', kind: 'datetime' });
-    var body = { fields: fields, known: { Name: c.prospect.name, Background: c.prospect.background }, closer: c.closer };
+    var body = { fields: fields, known: { Name: c.prospect.name, Background: c.prospect.background }, closer: c.closer, callType: c.type };
     if (transcript) body.transcript = transcript; else body.url = c.recording.url;
     c.recBusy = true; c.recErr = ''; R();
     return CD.api('/api/recording', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
@@ -415,7 +415,7 @@
       k.push(CD.recBox(c));
       var sc = c.recording.score;
       if (sc) k.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'One thing for your next call' }), h('span', { class: 'spacer' }), h('b', { text: sc.total + ' / 100' })), h('p', { style: 'margin:8px 0 0', text: sc.note || '' }), sc.redLine ? h('div', { class: 'banner red', style: 'margin-top:8px', text: sc.redLine }) : null,
-        c.type !== 'first' ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'The score uses the first-call rubric, so it reads low on a follow-up or payment call.' }) : null));
+        h('div', { class: 'small faint', style: 'margin-top:6px', text: CD.scoreBasis(sc) })));
       var dk = draftKey(c), txt = CD.fillText(BM.Zb[dk], c), em = BM.Jb[dk];
       if (c.outcome) k.push(h('details', null, h('summary', { text: 'Follow-up text, email and HighLevel note' }), h('div', { class: 'in' },
         h('div', { class: 'row' }, h('div', { class: 'label', text: 'Text' }), h('button', { class: 'btn sm', onclick: function () { CD.copy(txt); } }, 'Copy')), h('pre', { class: 'copy', text: txt }),
@@ -442,7 +442,27 @@
   }
 
   // ---------- results ----------
-  function loadScores() { CD.api('/api/store/closerscores').then(function (j) { S.scores = (j.docs || []).map(function (d) { return d.data; }); R(); }, function () { }); }
+  function loadScores() { CD.api('/api/store/closerscores').then(function (j) { S.scores = (j.docs || []).map(function (d) { var x = d.data; if (!x.id) x.id = d.id; return x; }); R(); recheckScores(); }, function () { }); }
+  // V5.11.0: scores made before the call-type rubric are read again once. Follow-ups and payment check-ins get the
+  // follow-up rubric; first consultations keep their score. The old score is kept on the record ("original").
+  S.recheck = S.recheck || { running: false, done: 0, todo: 0, changed: 0, failed: 0, tried: {} };
+  function recheckScores(force) {
+    var rc = S.recheck; if (rc.running) return;
+    var list = S.scores.filter(function (x) { return x.id && (force || Number(x.rubricV || 0) < 2) && !rc.tried[x.id]; });
+    if (!list.length) return;
+    rc.running = true; rc.done = 0; rc.todo = list.length; rc.changed = 0; rc.failed = 0; R();
+    var next = function () {
+      var x = list.shift();
+      if (!x) { rc.running = false; R(); CD.load().then(R); return; }
+      rc.tried[x.id] = true;
+      CD.api('/api/rescore/' + encodeURIComponent(x.id) + (force ? '?force=1' : ''), { method: 'POST' }).then(function (j) {
+        if (j.status === 'error') rc.failed++;
+        if (j.score) { var i = S.scores.indexOf(x); if (i >= 0) S.scores[i] = Object.assign({ id: x.id }, j.score); }
+        if (j.status === 'rescored') rc.changed++;
+      }, function () { rc.failed++; }).then(function () { rc.done++; R(); next(); });
+    };
+    next();
+  }
   // V5.1: results per closer. Every call is in the shared store, so "Everyone" covers all closers on any computer.
   function closerOf(c) { return String(c.closer || '').trim() || 'No name'; }
   function stats(list) {
@@ -460,15 +480,18 @@
     var team = S.who === 'all' && names.length ? h('div', { class: 'card' }, h('h2', { text: 'By closer' }), h('table', { class: 'tbl' }, h('tr', null, ['Closer', 'Calls', 'Held', 'No-shows', 'Enrolled', 'Reserved', 'Close rate'].map(function (t) { return h('th', { text: t }); })),
       names.map(function (n) { var st = stats(allDone.filter(function (c) { return closerOf(c) === n; })); return h('tr', null, [n, st.booked, st.held, st.noShow, st.enrolled, st.reserved, st.rate === null ? '—' : st.rate + '%'].map(function (v) { return h('td', { text: String(v) }); })); }))) : null;
     var enrolled = done.filter(function (c) { return c.outcome === 'Enrolled'; }), reserved = done.filter(function (c) { return c.outcome === 'Reserved with deposit'; });
-    var local = done.filter(function (c) { return c.recording.score; }).map(function (c) { var s = c.recording.score; return { date: (c.updatedAt || '').slice(0, 10), prospect: c.prospect.name, total: s.total, note: s.note }; });
+    var local = done.filter(function (c) { return c.recording.score; }).map(function (c) { var s = c.recording.score; return { id: s.id, date: (c.updatedAt || '').slice(0, 10), prospect: c.prospect.name, total: s.total, note: s.note, callTypeLabel: s.callTypeLabel, original: s.original }; });
     var srv = S.who === 'all' ? S.scores : S.scores.filter(function (x) { return S.who === 'me' ? (S.me && x.by === S.me.email) || (x.closer && String(x.closer).toLowerCase() === String(S.closer).toLowerCase()) : x.closer === S.who; });
-    var scores = srv.concat(local.filter(function (l) { return !srv.some(function (s) { return s.prospect === l.prospect && s.date === l.date; }); })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var scores = srv.concat(local.filter(function (l) { return !srv.some(function (s) { return (l.id && s.id === l.id) || (s.prospect === l.prospect && s.date === l.date); }); })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     var avg = scores.length ? Math.round(scores.reduce(function (a, s) { return a + (s.total || 0); }, 0) / scores.length) : null;
     var old = CD.oldSessions().filter(function (e) { return !S.calls['v4_' + String(e.id).replace(/[^A-Za-z0-9._-]/g, '')]; });
     return h('div', { class: 'wrap' }, h('h1', { text: S.who === 'me' ? 'My results' : S.who === 'all' ? 'Everyone\'s results' : S.who + '\'s results' }), who, team,
       old.length ? h('div', { class: 'card' }, h('b', { text: old.length + ' saved call' + (old.length === 1 ? '' : 's') + ' from the old desk on this device.' }), h('div', { class: 'small muted', text: 'Importing copies them here as history. Follow-ups from the last 30 days go into your queue. The old desk keeps its own copy.' }), h('button', { class: 'btn primary', style: 'margin-top:8px', onclick: function () { var n = CD.importOld(); CD.toast('Imported ' + n + ' call' + (n === 1 ? '' : 's')); R(); } }, 'Import them')) : null,
       h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Calls held' }), h('b', { text: String(held.length) })), h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Enrolled / reserved' }), h('b', { text: enrolled.length + ' / ' + reserved.length })), h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Average call score' }), h('b', { text: avg === null ? '—' : String(avg) }))),
-      h('div', { class: 'card' }, h('h2', { text: 'Scored calls' }), scores.length ? h('div', { class: 'list', style: 'margin-top:6px' }, scores.slice(0, 30).map(function (s) { return h('div', { class: 'item' }, h('div', { class: 't', text: s.date || '' }), h('div', { class: 'n' }, h('b', { text: s.prospect || 'Unnamed' }), h('div', { class: 'small muted', text: s.note || '' })), h('b', { text: String(s.total) })); })) : h('p', { class: 'muted', text: 'No scored calls yet. A call is scored when you fill it from its recording.' })),
+      h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { text: 'Scored calls' }), h('span', { class: 'spacer' }), S.recheck.running ? null : h('button', { class: 'btn sm', title: 'Reads every scored recording again and scores it on the rubric for its call type', onclick: function () { S.recheck.tried = {}; recheckScores(true); } }, 'Re-check all scores')),
+        S.recheck.running ? h('div', { class: 'banner amber', style: 'margin-top:8px', text: 'Re-checking past scores by call type: ' + S.recheck.done + ' of ' + S.recheck.todo + ' done. Follow-ups and payment calls get the follow-up rubric.' })
+          : S.recheck.todo ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Re-checked ' + S.recheck.todo + ' past score' + (S.recheck.todo === 1 ? '' : 's') + ': ' + S.recheck.changed + ' re-scored with the follow-up rubric' + (S.recheck.failed ? ', ' + S.recheck.failed + ' could not be read again' : '') + '.' }) : null,
+        scores.length ? h('div', { class: 'list', style: 'margin-top:6px' }, scores.slice(0, 30).map(function (s) { return h('div', { class: 'item' }, h('div', { class: 't', text: s.date || '' }), h('div', { class: 'n' }, h('b', { text: s.prospect || 'Unnamed' }), s.callTypeLabel ? h('span', { class: 'badge', style: 'margin-left:6px', text: s.callTypeLabel }) : null, h('div', { class: 'small muted', text: s.note || '' })), h('div', { style: 'text-align:right' }, h('b', { text: String(s.total) }), s.original && s.original.total !== s.total ? h('div', { class: 'small faint', text: 'was ' + s.original.total }) : null)); })) : h('p', { class: 'muted', text: 'No scored calls yet. A call is scored when you fill it from its recording.' })),
       h('div', { class: 'card' }, h('h2', { text: 'All calls' }), done.length ? h('div', { class: 'list', style: 'margin-top:6px' }, done.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); }).slice(0, 60).map(function (c) { return h('div', { class: 'item' }, h('div', { class: 't', text: CD.fmtDay(c.updatedAt) }), h('div', { class: 'n' }, h('b', { text: c.prospect.name || 'Unnamed' }), h('div', { class: 'small muted', text: TYPES[c.type] + ' · ' + (c.outcomeLabel || c.outcome) })), h('button', { class: 'btn sm', onclick: function () { go('wrap', c.id); } }, 'Open')); })) : h('p', { class: 'muted', text: 'No completed calls yet.' })));
   }
 

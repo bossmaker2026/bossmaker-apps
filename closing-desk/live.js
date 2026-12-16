@@ -438,7 +438,7 @@
     }
     if (d === 'recording') {
       var sc = c.recording.score;
-      return drawer('Recording', [CD.recBox(c), sc ? h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'One thing for your next call' }), h('span', { class: 'spacer' }), h('b', { text: sc.total + ' / 100' })), h('p', { style: 'margin:8px 0 0', text: sc.note || '' })) : null,
+      return drawer('Recording', [CD.recBox(c), sc ? h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'One thing for your next call' }), h('span', { class: 'spacer' }), h('b', { text: sc.total + ' / 100' })), h('p', { style: 'margin:8px 0 0', text: sc.note || '' }), h('div', { class: 'small faint', style: 'margin-top:6px', text: CD.scoreBasis(sc) })) : null,
         h('p', { class: 'small faint', style: 'margin-top:10px', text: 'This is the same box as on the wrap-up screen. Anything you keep here is already saved to the call.' })]);
     }
     if (d === 'lost') {

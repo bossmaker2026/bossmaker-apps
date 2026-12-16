@@ -66,9 +66,21 @@
       (j.docs || []).forEach(function (d) {
         var mine = S.calls[d.id];
         if (!mine || String(d.data.updatedAt || '') > String(mine.updatedAt || '')) S.calls[d.id] = d.data;
+        else { // V5.11.0: a score re-checked on the server wins over an older score kept in this browser
+          var ss = d.data.recording && d.data.recording.score, ms = mine.recording && mine.recording.score;
+          if (ss && ms && Number(ss.rubricV || 0) > Number(ms.rubricV || 0)) mine.recording.score = ss;
+        }
       });
       S.sync = 'shared'; lsSet(LS_CALLS, S.calls);
     }).catch(function () { S.sync = 'local'; });
+  };
+  // V5.11.0: one line under a score saying which rubric it used.
+  CD.scoreBasis = function (sc) {
+    if (!sc) return '';
+    var was = sc.original && sc.original.total !== sc.total ? ' It was ' + sc.original.total + ' on the first-call rubric before.' : '';
+    if (sc.rubric === 'followup') return 'Scored as a ' + (sc.callTypeLabel || 'follow-up').toLowerCase() + ': clear answer, new objection handled, next step locked, kept short.' + was;
+    if (sc.callType === 'first') return 'Scored as a first consultation.';
+    return 'Scored on the first-call rubric (before call types were checked).';
   };
   CD.setCloser = function (n) {
     S.closer = String(n || '').trim(); lsSet(LS_CLOSER, S.closer);
