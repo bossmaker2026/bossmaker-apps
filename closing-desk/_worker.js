@@ -74,6 +74,12 @@ export default {
         });
         return json({ ok: true, id: parts[2], status, by: user });
       }
+      // v5.9.1 (Errol, Dec 15): open times on the booking's own calendar for one day, for the Reschedule picker.
+      if (request.method === 'GET' && parts[1] === 'appointments' && parts[2] && parts[3] === 'slots') {
+        const day = String(url.searchParams.get('date') || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: 'Pick a day first.' }, 400);
+        return json(await openSlots(env, parts[2], day));
+      }
       // Move an appointment to a new time (closer picked it with the prospect). Keeps the original length.
       if (request.method === 'POST' && parts[1] === 'appointments' && parts[2] && parts[3] === 'reschedule') {
         const body = await request.json().catch(() => ({}));
@@ -97,7 +103,17 @@ export default {
           method: 'PUT',
           body: JSON.stringify({ startTime: start.toISOString(), endTime: end.toISOString(), appointmentStatus: 'confirmed', ignoreFreeSlotValidation: true, ignoreDateRange: true }),
         });
-        return json({ ok: true, id: parts[2], startTime: start.toISOString(), endTime: end.toISOString(), minutes: mins, by: user });
+        // v5.9.1: read it back so the desk only says "moved" when HighLevel shows the new time. HighLevel's own
+        // calendar sync then moves the Google Calendar event that it made for this booking.
+        let saved = start.toISOString();
+        try {
+          const back = await ghl(env, `/calendars/events/appointments/${enc(parts[2])}`, '2021-04-15');
+          const b = back.appointment || back.event || back;
+          const t = new Date(b.startTime).getTime();
+          if (!isNaN(t) && Math.abs(t - start.getTime()) > 60000) return json({ error: 'HighLevel still shows the old time after the move. Check the booking in HighLevel.' }, 502);
+          if (!isNaN(t)) saved = new Date(t).toISOString();
+        } catch (e) { /* the move itself went through; keep the requested time */ }
+        return json({ ok: true, id: parts[2], startTime: saved, endTime: end.toISOString(), minutes: mins, from: ev.startTime || '', by: user });
       }
       return json({ error: 'Not found' }, 404);
     } catch (e) {
@@ -130,6 +146,50 @@ async function reschedClash(env, ev, selfId, start, end) {
   return '';
 }
 
+// v5.9.1: open start times for one day (YYYY-MM-DD in the desk's time zone) on the booking's own calendar, as ISO
+// strings, earliest first. Times already past, and times that overlap another call of the same owner, are left out.
+async function openSlots(env, apptId, day) {
+  const tz = env.TIME_ZONE || 'America/New_York';
+  const cur = await ghl(env, `/calendars/events/appointments/${enc(apptId)}`, '2021-04-15');
+  const ev = cur.appointment || cur.event || cur;
+  if (!ev || !ev.calendarId) return { day, slots: [], error: 'This booking has no calendar in HighLevel.' };
+  let mins = 45;
+  const d = (new Date(ev.endTime).getTime() - new Date(ev.startTime).getTime()) / 60000;
+  if (d >= 5 && d <= 480) mins = Math.round(d);
+  const noon = new Date(day + 'T12:00:00Z').getTime();
+  const start = noon - 36 * 3600000, end = noon + 36 * 3600000;
+  const data = await ghl(env, `/calendars/${enc(ev.calendarId)}/free-slots?startDate=${start}&endDate=${end}&timezone=${enc(tz)}`, '2021-04-15');
+  let all = [];
+  for (const v of Object.values(data || {})) { if (v && Array.isArray(v.slots)) all = all.concat(v.slots); }
+  const ymd = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: tz });
+  const now = Date.now();
+  const seen = new Set(), slots = [];
+  for (const x of all) {
+    const t = new Date(x).getTime();
+    if (isNaN(t) || t < now + 5 * 60000 || ymd(t) !== day) continue;
+    const iso = new Date(t).toISOString();
+    if (seen.has(iso)) continue;
+    seen.add(iso);
+    slots.push(iso);
+  }
+  slots.sort();
+  // Same owner's other calendars (e.g. the Strategy Session calendar) can still clash: one read of that day, then
+  // drop any time that overlaps a live call other than this one.
+  const q = ev.assignedUserId ? `userId=${enc(ev.assignedUserId)}` : `calendarId=${enc(ev.calendarId)}`;
+  const busyRes = await ghl(env, `/calendars/events?${q}&startTime=${start}&endTime=${end}`, '2021-04-15').catch(() => null);
+  const busy = ((busyRes && busyRes.events) || []).filter(e => e && e.id !== apptId && !e.deleted &&
+    !['cancelled', 'invalid'].includes(String(e.appointmentStatus || e.status || '').toLowerCase()))
+    .map(e => [new Date(e.startTime).getTime(), new Date(e.endTime).getTime()]).filter(b => !isNaN(b[0]) && !isNaN(b[1]));
+  const ok = slots.filter(iso => { const a = new Date(iso).getTime(), z = a + mins * 60000; return !busy.some(b => b[0] < z && b[1] > a); });
+  return { day, minutes: mins, calendarId: ev.calendarId, current: ev.startTime || '', slots: ok };
+}
+
+// v5.9.0: only a real Google Meet room address counts. Anything else on the booking gives '' (no guessing).
+function meetLink(addr) {
+  const m = String(addr || '').trim().match(/^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[?#][^\s]*)?$/i);
+  return m ? m[0].split(/[?#]/)[0] : '';
+}
+
 async function listAppointments(env, date) {
   const tz = env.TIME_ZONE || 'America/New_York';
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : todayIn(tz);
@@ -152,6 +212,7 @@ async function listAppointments(env, date) {
         calendarId: ev.calendarId || calendarId,
         startTime: ev.startTime,
         status: ev.appointmentStatus || ev.status || '',
+        meetLink: meetLink(ev.address), // v5.9.0: the booking's Google Meet room, for the pre-call screen
       });
     }
   }

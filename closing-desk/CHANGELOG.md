@@ -1,5 +1,16 @@
 # Closing Desk changelog
 
+## 5.9.1 (Dec 15, 2026)
+- Pre-call screen: "They rescheduled" is now "Reschedule". It opens a day picker (tomorrow to start) with the open times on that booking's own HighLevel calendar, and a box to type any other time. Times that overlap another of your calls, on any calendar, are left out, and a typed time is still checked so it never lands on another call.
+- Pick a time, press "Move to …", then "Yes, move it". The booking moves in HighLevel, and the desk reads it back to make sure HighLevel shows the new time. HighLevel's calendar sync moves the Google Calendar event, and the call record keeps its notes and moves to the new day.
+- When a booking moves, HighLevel sends the lead its own rescheduled text and email with the new time, and the reminders move with it. The confirm step says so before anything moves.
+- "Mark only, already rebooked" is still there for a call that was rebooked somewhere else. Nothing else changed.
+
+## 5.9.0 (Dec 15, 2026)
+- Pre-call screen: a Google Meet card with "Open Meet room" (opens the booking's Meet link in a new tab) and "Text Meet link" (an editable text to the prospect with their first name and the link, "Open in Messages" to fill it in your own messaging app, and Copy). The desk never sends a text itself.
+- The Meet link comes from the HighLevel booking. Only a real meet.google.com room counts; otherwise the card says "No Meet link on this booking".
+- Nothing else changed: listening and the Chrome add-on are as in 5.8.0, and the Team tab huddles are as in 5.8.2.
+
 ## 5.8.2 (Dec 15, 2026)
 - Team tab huddles (Team Inbox 2.6.0). A Huddle button at the top of the Team panel starts a group call on Google Meet: pick who joins, add a topic and the Meet link (and its join-by-phone number). Everyone picked gets the link in their Team inbox and a ring if they are on a desk. While you are on a live sales call a huddle does not ring you; the link waits in your inbox. No other change.
 
