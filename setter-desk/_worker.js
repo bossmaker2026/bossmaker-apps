@@ -12,6 +12,10 @@
 // v1.9.4 adds POST /api/contact/:id/priority: adds or removes the tag setter-priority (the desk's Priority flag).
 // v2.0.0 adds the shared called-log (/api/touches, /api/whoami) that the Closing Desk reads and writes too.
 // v2.12.0 marks follow-up bookings on queue rows (followUp: earlier call + the Closing Desk's notes on it).
+// v2.13.0 adds POST /api/contact/:id/expect (what-to-expect video + booking link) and /api/contact/:id/pause
+//         (tag automations-paused; HighLevel workflow "Setter Desk: pause automations when Andrae takes over"
+//         removes the lead from the follow-up workflows). A manual send from the desk pauses automations too,
+//         and Sean skips paused leads (booking reminders still go).
 //
 // Settings (Pages > Settings > Variables and Secrets):
 //   GHL_TOKEN       (secret)  Private Integration "Setter Desk bridge", sub-account "The Boss Maker"
@@ -143,7 +147,18 @@ export default {
       }
       if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'send') {
         const body = await request.json().catch(() => ({}));
-        return json(await guardedSend(env, parts[2], body, user));
+        const r = await guardedSend(env, parts[2], body, user);
+        // v2.13.0: a person messaging the lead from the desk takes over, so the automations stop for this lead.
+        if (r && r.ok) r.paused = await autoPause(env, parts[2], user, 'sent a ' + (r.channel === 'email' ? 'manual email' : 'manual text'));
+        return json(r);
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'expect' && parts.length === 4) {
+        const body = await request.json().catch(() => ({}));
+        return json(await sendWhatToExpect(env, parts[2], body, user));
+      }
+      if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'pause' && parts.length === 4) {
+        const body = await request.json().catch(() => ({}));
+        return json(await setPaused(env, parts[2], body, user));
       }
       if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'fields') {
         const body = await request.json().catch(() => ({}));
@@ -1047,6 +1062,103 @@ async function setPriority(env, contactId, body, user) {
   return { ok: true, on, tag: PRIORITY_TAG, at: new Date().toISOString(), by: user };
 }
 
+// ---------- v2.13.0: pause automations (a person has taken over) ----------
+// POST /api/contact/:id/pause  body {on: true|false}
+// Adds or removes the tag automations-paused, plus a note. The HighLevel workflow
+// "Setter Desk: pause automations when Andrae takes over" fires on that tag (and when Andrae replies inside
+// HighLevel) and removes the lead from the follow-up workflows (WF1, WF4, WF5, WF14, WF15, Sean new-lead calls,
+// the two nurture workflows). Booking confirmations and reminders keep going. Sean (this worker) skips paused
+// leads too. Resume only lifts the flag: HighLevel does not put the lead back into workflows it already left.
+const PAUSE_TAG = 'automations-paused';
+function isPaused(tags) { return (tags || []).some((t) => String(t).toLowerCase() === PAUSE_TAG); }
+async function setPaused(env, contactId, body, user) {
+  const on = !!(body && body.on);
+  await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', {
+    method: on ? 'POST' : 'DELETE', body: JSON.stringify({ tags: [PAUSE_TAG] }),
+  });
+  await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', {
+    method: 'POST',
+    body: JSON.stringify({ body: on ? `Setter Desk: automations paused by ${user}. A person is handling this lead.` : `Setter Desk: automations resumed by ${user}.` }),
+  }).catch(() => null);
+  return { ok: true, on, tag: PAUSE_TAG, at: new Date().toISOString(), by: user };
+}
+// Called after a manual send from the desk. Never blocks the send; returns true when the lead is paused.
+async function autoPause(env, contactId, user, what) {
+  try {
+    const c = await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28');
+    const contact = c.contact || c;
+    if (isPaused(contact.tags)) return true;
+    await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: [PAUSE_TAG] }) });
+    await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', {
+      method: 'POST', body: JSON.stringify({ body: `Setter Desk: automations paused because ${user} ${what}.` }),
+    }).catch(() => null);
+    return true;
+  } catch (e) { return false; }
+}
+
+// ---------- v2.13.0: send the what-to-expect video and the booking link ----------
+// POST /api/contact/:id/expect  body {channels?: ['text','email']}
+// Email (if the lead has an address and isn't on email DND) and a text (iMessage in an existing Sendblue thread,
+// else HighLevel SMS when switched on and consented). Every text goes through guardedSend, so the usual rules
+// hold (8 AM-9 PM, STOP, DND, no link before they replied, max unanswered). Whatever is held comes back with the reason.
+const EXPECT_VIDEO = 'https://expendable.thebossmaker.com/watch-s';
+const BOOKING_PAGE = 'https://thebossmaker.com/book-schedule';
+// Texts get the short form (a text part is 120 characters at most); email gets the name and UTM tags.
+function expectVideoUrl(first, medium) {
+  if (medium === 'text') return EXPECT_VIDEO + '?src=setter';
+  const q = new URLSearchParams({ src: 'setter' });
+  if (first) q.set('n', first);
+  q.set('utm_source', medium); q.set('utm_medium', 'setter'); q.set('utm_campaign', 'what-to-expect');
+  return EXPECT_VIDEO + '?' + q.toString();
+}
+async function sendWhatToExpect(env, contactId, body, user) {
+  const want = Array.isArray(body && body.channels) && body.channels.length ? body.channels : ['text', 'email'];
+  const ctx = await sendContext(env, contactId);
+  const info = evaluate(env, ctx);
+  const first = String(ctx.contact.firstName || '').trim().split(/\s+/)[0] || '';
+  const out = { ok: false, sent: [], held: [], by: user };
+
+  if (want.includes('email')) {
+    if (!info.email) out.held.push({ channel: 'email', why: ['No email address on this contact.'] });
+    else {
+      const video = expectVideoUrl(first, 'email');
+      const lines = [
+        `${first ? 'Hi ' + first + ',' : 'Hi,'}`,
+        'Here is a short video on what to expect on your call with our team. It takes about 11 minutes.',
+        video,
+        'It covers what we look at on the call, the five pieces of a premium service business, and who this is and isn\'t for. If you watch it first, we skip the basics and spend the time on your situation.',
+        'If you haven\'t picked a time yet, you can book here:',
+        BOOKING_PAGE,
+        'Talk soon,\nThe Boss Maker team',
+      ];
+      const r = await guardedSend(env, contactId, { channel: 'email', subject: 'What to expect on your call', parts: lines }, user);
+      if (r.ok) out.sent.push('email'); else out.held.push({ channel: 'email', why: r.blocked || ['Not sent.'] });
+    }
+  }
+
+  if (want.includes('text')) {
+    const video = expectVideoUrl('', 'text');
+    const parts = [`Here's an 11-min video on what to expect on the call: ${video}`, `Book a time here if you haven't yet: ${BOOKING_PAGE}`];
+    let channel = '';
+    if (info.sendblueThread && info.providerId) channel = 'imessage';
+    else if (info.smsEnabled && info.consent) channel = 'sms';
+    if (!channel) out.held.push({ channel: 'text', why: ['No iMessage thread with this lead and HighLevel SMS can\'t be used for them.'] });
+    else {
+      const r = await guardedSend(env, contactId, { channel, parts }, user);
+      if (r.ok) out.sent.push(channel === 'imessage' ? 'iMessage' : 'SMS'); else out.held.push({ channel: channel === 'imessage' ? 'iMessage' : 'SMS', why: r.blocked || ['Not sent.'] });
+    }
+  }
+
+  out.ok = out.sent.length > 0;
+  if (out.ok) {
+    await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', {
+      method: 'POST', body: JSON.stringify({ body: `Setter Desk: what-to-expect video and booking link sent by ${user} (${out.sent.join(', ')}).` }),
+    }).catch(() => null);
+    out.paused = await autoPause(env, contactId, user, 'sent the what-to-expect video');
+  }
+  return out;
+}
+
 async function finishCallback(env, contactId, body, user) {
   const taskId = String(body.taskId || '');
   if (!/^[A-Za-z0-9]{6,40}$/.test(taskId)) return { ok: true, skipped: 'no task' };
@@ -1583,6 +1695,7 @@ async function voiceDial(request, env, url) {
   if (c.dnd) return json({ called: false, reason: 'Contact is on Do Not Disturb.' });
   if (!c.phone) return json({ called: false, reason: 'Contact has no phone number.' });
   if ((c.tags || []).some((t) => /not.?a.?fit|do.?not.?call|dnc/i.test(t))) return json({ called: false, reason: 'Contact is tagged not to call.' });
+  if (purpose !== 'reminder' && isPaused(c.tags)) return json({ called: false, reason: 'Automations are paused for this lead: a person is handling them.' });
 
   // v2.10.0: first calls paused unless SEAN_FIRST_CALLS=on, except the after-hours A/B arm when it's switched on.
   let abArm = '';
@@ -1689,6 +1802,7 @@ async function voiceReply(request, env, url) {
   if (!seanWantsCall(text)) return json({ called: false, reason: 'The reply does not ask for a call.' });
   const c = await getContact(env, contactId);
   if (c.dnd) return json({ called: false, reason: 'Contact is on Do Not Disturb.' });
+  if (isPaused(c.tags)) return json({ called: false, reason: 'Automations are paused for this lead: a person is handling them.' });
   if (!c.phone) return json({ called: false, reason: 'Contact has no phone number.' });
   if ((c.tags || []).some((t) => /not.?a.?fit|do.?not.?call|dnc/i.test(t))) return json({ called: false, reason: 'Contact is tagged not to call.' });
   if (andreAvailable() === 'yes' && url.searchParams.get('force') !== '1') return json({ called: false, reason: "Andre's hours: he handles this reply." });
@@ -1746,6 +1860,7 @@ async function setBookedTime(env, contactId, text) {
 // guarded SMS (consent, DND, STOP and 8 AM - 9 PM checks apply).
 async function seanMissedFollowup(env, contactId, call) {
   const c = await getContact(env, contactId);
+  if (isPaused(c.tags)) return; // v2.13.0: a person is handling this lead
   const first = (c.name || '').split(' ')[0] || '';
   // v2.8.6: iMessage (Sendblue) first, to prompt a reply. Non-US numbers (WF11 tag) and anything iMessage can't
   // send fall back to HighLevel SMS. Same guards either way: consent window 8 AM-9 PM, STOP, DND, no link, max unanswered.

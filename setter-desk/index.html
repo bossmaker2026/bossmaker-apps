@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.12.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.13.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -518,7 +518,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="lrow"><span class="n">2</span><span class="t">New qualified application<small>Check HighLevel first: if they already booked, they're a confirmation, not a new lead. Otherwise run the 5-minute protocol: two calls, no texts from you. HighLevel (WF4) sends their first texts and emails. If several are waiting, start with anyone who qualified but didn't book.</small></span><span class="sla">5 MIN</span></div>
     <div class="lrow"><span class="n">3</span><span class="t">Someone asks about today's call &mdash; the time, the link, or moving it<small>Answer right after link replies. Moving it &rarr; Reschedule save. Today's reminders are sent by the Booking workflow: no independent three-hour chase.</small></span><span class="sla">NOW</span></div>
     <div class="lrow"><span class="n">4</span><span class="t">First no-show just happened<small><b>Check the outcome first.</b> Open the appointment in HighLevel: <b>Showed</b> = the call happened, Errol handles follow-up, send nothing. <b>Cancelled</b> = treat it as a reschedule. <b>No-show</b> = go on below. <b>Blank or unclear = don't contact them.</b> Ask Errol in Slack and wait. Never guess the outcome (the desk shows these under <b>Call passed — outcome not marked</b>). Then, for a no-show: one rebooking attempt from you: call + the no-show save text. If it doesn't book, stop. A <b>second no-show is Lost</b>: HighLevel (WF5) now marks the deal Lost by itself. Only Errol can override.</small></span><span class="sla">15 MIN</span></div>
-    <div class="lrow"><span class="n">5</span><span class="t">A prospect texted and nobody has answered<small>Reply yourself, oldest first. First put the <b>human-conversation</b> tag on the contact in HighLevel so automation stops texting them while you talk. You have 4 working hours (the clock runs Mon&ndash;Fri 9&ndash;6 ET); overnight messages are due by 11 AM ET, or 8 AM their time if that&rsquo;s later.</small></span><span class="sla">4 WORK HRS</span></div>
+    <div class="lrow"><span class="n">5</span><span class="t">A prospect texted and nobody has answered<small>Reply yourself, oldest first. Automation stops texting them by itself once you message them from the desk or from HighLevel (or press <b>Pause automations</b> in Profile &amp; hand-off). You have 4 working hours (the clock runs Mon&ndash;Fri 9&ndash;6 ET); overnight messages are due by 11 AM ET, or 8 AM their time if that&rsquo;s later.</small></span><span class="sla">4 WORK HRS</span></div>
     <div class="lrow"><span class="n">6</span><span class="t">Tomorrow's booked calls<small>Send each one the day-before confirm (script 6) at 10 AM their time the day before: mention one thing from their application, then ask them to reply YES. Text in their Sendblue thread, or by HighLevel SMS only with SMS consent; otherwise email.</small></span><span class="sla">10 AM THEIR TIME</span></div>
   </div>
 </section>
@@ -926,7 +926,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
       <tr><td>3</td><td class="k">New qualified application</td><td>Sales Pipeline: Application Submitted</td><td>Run the 5-minute protocol below (calls only; WF4 sends the first texts).</td><td class="dl">5 min</td></tr>
       <tr><td>4</td><td class="k">Question about today's call</td><td>Asking about the time, the call link, or to move it</td><td>Answer first. Moving it &rarr; Reschedule save. No independent chase: HighLevel sends the reminders.</td><td class="dl">Now</td></tr>
       <tr><td>5</td><td class="k">First no-show</td><td>Missed start on the calendar</td><td>One attempt: call, then the save text. No automation follows: log it and stop.</td><td class="dl">15 min</td></tr>
-      <tr><td>6</td><td class="k">Open reply waiting</td><td>An unanswered text</td><td>Add the human-conversation tag first, then reply, oldest first.</td><td class="dl">4 working hrs</td></tr>
+      <tr><td>6</td><td class="k">Open reply waiting</td><td>An unanswered text</td><td>Reply, oldest first. Automations pause for that lead when you do.</td><td class="dl">4 working hrs</td></tr>
       <tr><td>7</td><td class="k">Tomorrow's call &mdash; confirm</td><td>Tomorrow's booked calls</td><td>Day-before confirm with one detail from their application (text with consent, else email).</td><td class="dl">10 AM their time</td></tr>
     </tbody>
   </table></div>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.13.0 (Dec 16, 2026): Andrae's ask. Profile &amp; hand-off has a Take over section: Send what to expect sends the 11-minute what-to-expect video and the booking page by email and text in one click (texts follow the usual rules, and anything held says why), and Pause automations / Resume automations. Sending any message from the desk pauses the automations for that lead by itself. Paused adds the tag automations-paused; the HighLevel workflow "Setter Desk: pause automations when Andrae takes over" then takes the lead out of the follow-up workflows (WF1, WF4, WF5, WF14, WF15, Sean new-lead calls, the two nurture workflows) and also runs when Andrae replies from inside HighLevel. Booking confirmations and reminders keep going. Sean skips paused leads. Resume lifts the flag but does not restart workflows the lead already left.
   v2.12.0 (Dec 16, 2026): Follow-up bookings are tagged. A booking is a follow-up when its title says follow-up, when the person already had a call marked Showed, or when the contact has the tag first-call-held. Those rows are red with a FOLLOW-UP badge, the date of the earlier call, and the closer's outcome, objection and agreed next step from the Closing Desk where there is one. They get no 1-hour countdown. Fresh bookings (just booked, tomorrow's confirm, quick calls) are green.
   v2.11.0 (Dec 15, 2026): Team tab huddles (Team Inbox 2.6.0). A Huddle button at the top of the Team panel (and on the Whole team row) starts a group call on Google Meet: pick who joins, add a topic, use the team room or paste a new Meet link, and add the Meet's join-by-phone number. Everyone picked gets the link in their Team inbox; those on a desk get a ring with Join, and anyone busy or on a sales call gets the link without a ring. Your Meet opens in a new tab.
   v2.10.0 (Dec 14, 2026): Sean's instant calls to new leads are off (also retries and reminder calls). Text goes first again and Andre calls in his hours. After hours, when a lead texts back asking to talk, Sean calls right away and says upfront he's our AI assistant. An evening and weekend A/B switch for Sean's first call is built in but off.
@@ -1505,7 +1506,7 @@ var STATUSES={
   neww:{label:"New qualified application",pr:1,sla:"5 MIN",act:"Check HighLevel for a booking first. Then call, call again. No texts from you: WF4 sends the first texts and email.",script:-1},
   linkreq:{label:"Replied — wants the link",pr:-1,sla:"NOW",act:"Send the Link reply right away, then log it in HighLevel.",script:11},
   today:{label:"Question about today's call",pr:2,sla:"NOW",act:"Answer right after link replies. Time or call-link question: just answer it, in their zone. Moving it: the copy buttons below are the Reschedule save. No independent chase: HighLevel sends the reminders.",script:7},
-  reply:{label:"Open reply waiting",pr:4,sla:"4 STAFFED HRS",act:"Tag human-conversation in HighLevel, then reply yourself.",script:-1},
+  reply:{label:"Open reply waiting",pr:4,sla:"4 STAFFED HRS",act:"Reply yourself. Automations pause for this lead when you do.",script:-1},
   confirm:{label:"Tomorrow's call — confirm",pr:5,sla:"10 AM THEIRS",act:"Day-before confirm at 10 AM their time — one detail from their application, ask for YES. Text in their Sendblue thread, or by SMS only with consent, else email. After the YES, ask the 4 prep questions (goal, 1 to 10, hours, who else decides) and put the answers in their notes and the Decision-makers fields.",script:5},
   noshow:{label:"First no-show just happened",pr:3,sla:"15 MIN",act:"First check the HighLevel appointment status. Showed: send nothing. Blank: ask Errol, don't contact. No-show: one attempt, call + the no-show save text. If it doesn't book, stop.",script:6},
   review:{label:"Review — Errol decides",pr:6,sla:"ROUTE",act:"Don't call or text, and never say they qualify. Errol handles Review.",script:-1},
@@ -2328,6 +2329,7 @@ function bmRenderProfile(l,box,d){
   var notes=d.notes||[];
   if(!notes.length){box.appendChild(bmEl("p","bmline","No notes yet."))}
   for(var k=0;k<notes.length&&k<4;k++){var t=notes[k].text||"";box.appendChild(bmEl("p","bmnote",(notes[k].at?bmWhen(notes[k].at)+" — ":"")+(t.length>400?t.slice(0,400)+"…":t)))}
+  try{bmTakeover(l,box,d)}catch(e){if(window.console)console.warn("takeover:",e&&e.message)}
   if(d.send)bmCompose(l,box,d);
   var ta=bmEl("textarea","bmnew");ta.rows=2;ta.placeholder="Add a note about this person (saved on their HighLevel contact; Errol and the closer see it)";
   var nb=bmEl("button","minibtn","Save note to HighLevel");nb.type="button";
@@ -2338,6 +2340,35 @@ function bmRenderProfile(l,box,d){
     },function(e){nb.disabled=false;nb.textContent="Not saved — "+e.message});
   });
   box.appendChild(ta);box.appendChild(nb);
+}
+/* v2.13.0: Take over. One click sends the what-to-expect video + booking link; Pause / Resume automations adds or
+   removes the HighLevel tag automations-paused (a HighLevel workflow then takes the lead out of the follow-ups). */
+function bmTakeover(l,box,d){
+  var paused=(d.tags||[]).some(function(t){return String(t).toLowerCase()==="automations-paused"});
+  box.appendChild(bmEl("div","bmsec","Take over"));
+  var wrap=bmEl("div","bmcomp");box.appendChild(wrap);
+  var state=bmEl("p","bmres "+(paused?"ok":""),paused?"Automations are paused for this lead. You are handling them.":"Automations are running for this lead. They pause by themselves when you send a message from here.");
+  var bar=bmEl("div","bmchans");
+  var ex=bmEl("button","primary","Send what to expect");ex.type="button";ex.title="Sends the 11-minute what-to-expect video and the booking page: email, plus a text where the texting rules allow it.";
+  var pz=bmEl("button","minibtn",paused?"Resume automations":"Pause automations");pz.type="button";
+  var res=bmEl("p","bmres");
+  bar.appendChild(ex);bar.appendChild(pz);
+  wrap.appendChild(state);wrap.appendChild(bar);wrap.appendChild(res);
+  function again(){delete bmHL.cache[l.ghlId];setTimeout(function(){bmFillProfile(l,box)},1500)}
+  ex.addEventListener("click",function(){
+    ex.disabled=true;ex.textContent="Sending…";res.className="bmres";res.textContent="";
+    bmApi("/api/contact/"+encodeURIComponent(l.ghlId)+"/expect",{method:"POST",body:JSON.stringify({})}).then(function(r){
+      var held=(r.held||[]).map(function(h){return h.channel+": "+(h.why||[]).join(" ")}).join(" ");
+      if(!r.ok){res.className="bmres bad";res.textContent="Not sent. "+held;ex.disabled=false;ex.textContent="Send what to expect";return}
+      res.className="bmres ok";res.textContent="Sent by "+r.sent.join(" and ")+"."+(held?" Held: "+held:"")+(r.paused?" Automations are paused for this lead now.":"");
+      ex.textContent="Sent";again();
+    },function(e){res.className="bmres bad";res.textContent="Not sent: "+e.message;ex.disabled=false;ex.textContent="Send what to expect"});
+  });
+  pz.addEventListener("click",function(){
+    pz.disabled=true;pz.textContent=paused?"Resuming…":"Pausing…";
+    bmApi("/api/contact/"+encodeURIComponent(l.ghlId)+"/pause",{method:"POST",body:JSON.stringify({on:!paused})}).then(function(){again()},
+      function(e){pz.disabled=false;pz.textContent=paused?"Resume automations":"Pause automations";res.className="bmres bad";res.textContent="Not saved: "+e.message});
+  });
 }
 /* v1.7.4: send iMessage (Sendblue), HighLevel SMS or email from the desk. The bridge enforces every Sendblue rule;
    these checks mirror it so Andrae sees why before he presses Send. */
@@ -2398,7 +2429,7 @@ function bmCompose(l,box,d){
     bmApi("/api/contact/"+encodeURIComponent(l.ghlId)+"/send",{method:"POST",body:JSON.stringify({channel:ch,parts:p,subject:subj.value})}).then(function(r){
       if(!r.ok){res.className="bmres bad";res.textContent="Not sent: "+(r.blocked||[]).join(" ");draw();return}
       l.bmDraft="";l.bmSubj="";ta.value="";subj.value="";
-      res.className="bmres ok";res.textContent="Sent by "+(ch==="email"?"email":ch==="sms"?"HighLevel SMS":"iMessage")+(r.appendedOptOut?" (opt-out line added)":"")+". Remember to tick logged when the contact record is updated.";
+      res.className="bmres ok";res.textContent="Sent by "+(ch==="email"?"email":ch==="sms"?"HighLevel SMS":"iMessage")+(r.appendedOptOut?" (opt-out line added)":"")+"."+(r.paused?" Automations are paused for this lead now.":"")+" Remember to tick logged when the contact record is updated.";
       delete bmHL.cache[l.ghlId];setTimeout(function(){bmFillProfile(l,box)},1500);
     },function(e){res.className="bmres bad";res.textContent="Not sent: "+e.message;draw()});
   });
