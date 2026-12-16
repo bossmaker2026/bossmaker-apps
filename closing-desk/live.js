@@ -57,6 +57,54 @@
       h('input', { value: val, placeholder: d.placeholder || '', style: 'margin-top:4px', oninput: function (e) { c.w[id] = e.target.value; CD.save(c); L.refresh(); } }),
       hint ? h('div', { class: 'small faint', style: 'margin-top:3px', text: hint }) : null);
   }
+  // ---------- v5.10.0: one exact next line, the steer, the pace, the payment ladder ----------
+  function ladderVars() { var a = P.get('2pay-5.3k'), b = P.get('3pay-3.7k'), d = P.get('4pay-2.85k'); return { P2: CD.money(a.installments[0].amount), P3: CD.money(b.installments[0].amount), P4: CD.money(d.installments[0].amount) }; }
+  function ladderCard(c) {
+    var L2 = BM.ladder; if (!L2) return null;
+    return h('div', { class: 'card', id: 'cd-ladder', style: 'margin-top:14px;background:#101720' }, h('div', { class: 'label', text: L2.title }), h('div', { class: 'small faint', style: 'margin:4px 0 8px', text: L2.note }),
+      L2.rungs.map(function (r) { return h('div', { style: 'margin-top:8px' }, say(c, r.say, r.label, 'sm', ladderVars())); }));
+  }
+  function nextLines(c, id) {
+    var out = [], add = function (t, l, x) { if (t) out.push({ text: t, label: l, extra: x }); };
+    if (BM.it[id]) {
+      var st = BM.it[id];
+      if (id === 'frame') { (st.follow || []).forEach(function (f) { add(f.text); }); add(CD.pick(st.primary, c), 'Frame'); }
+      else { add(CD.pick(st.primary, c)); (st.follow || []).forEach(function (f) { add(f.text); }); }
+    } else if (id === 'recap') { add(BM.La[0].summary); add(BM.hf); }
+    else if (id === 'recommend') { var s = BM.La[0]; add(s.summary); s.beats.forEach(function (b) { add(CD.pick(b.say, c), b.label); }); add(s.mustSay, 'Must say'); add(s.recommendation, 'Recommend'); add(s.tieDown, 'Tie-down'); }
+    else if (id === 'fit') { add(BM.La[1].primary); add(BM.La[1].scale); }
+    else if (id === 'investment') { add(BM.La[2].primary); (BM.La[2].follow || []).forEach(function (f) { add(f.text); }); }
+    else if (id === 'resolve') { add(BM.mf[0]); add(BM.La[3].primary); }
+    if (id === 'investment' || id === 'decision') (BM.ladder ? BM.ladder.rungs : []).forEach(function (r) { add(r.say, 'Ladder ' + r.label, ladderVars()); });
+    return out;
+  }
+  function paceNote(c) {
+    if (c.type !== 'first' || c.status !== 'live') return null;
+    var min = CD.elapsed(c) / 60000, moneyDone = c.visited.indexOf('money') >= 0 && c.stage !== 'money';
+    if (min >= 12 && !moneyDone && c.stage !== 'money') return { key: 'm15', cls: min >= 15 ? 'red' : 'amber', text: 'Minute ' + Math.floor(min) + '. Ask now: "' + BM.it.money.primary + '" Then: "' + BM.it.money.follow[0].text + '"', go: 'money', btn: 'Go to Money' };
+    if (min >= 25 && !c.priceShown && c.stage !== 'investment' && c.stage !== 'decision') return { key: 'm30', cls: min >= 30 ? 'red' : 'amber', text: 'Minute ' + Math.floor(min) + '. The price is due by minute 30. Check fit, then say the number.', go: c.visited.indexOf('fit') >= 0 ? 'investment' : 'fit', btn: c.visited.indexOf('fit') >= 0 ? 'Go to Investment' : 'Go to Check Fit' };
+    return null;
+  }
+  function paintPace(el, c) {
+    var n = paceNote(c), key = n ? n.key + n.cls : ''; if (el._key === key) return; el._key = key; el.innerHTML = '';
+    if (!n) { el.style.display = 'none'; return; } el.style.display = '';
+    el.className = 'banner ' + n.cls; el.appendChild(h('div', { text: n.text })); el.appendChild(h('button', { class: 'btn sm', style: 'margin-top:6px', onclick: function () { L.go(c, n.go); } }, n.btn));
+  }
+  if (!L._paceTimer) L._paceTimer = setInterval(function () { var el = document.getElementById('cd-pace'), c = CD.cur && CD.cur(); if (el && c) paintPace(el, c); }, 15000);
+  function sayNext(c, id, next) {
+    var lines = nextLines(c, id); c.sayIdx = c.sayIdx || {}; var i = Math.min(c.sayIdx[id] || 0, lines.length);
+    var steer = (BM.steer || {})[id], ln = lines[i];
+    var kids = [h('div', { class: 'label', text: 'Say next' + (lines.length ? ' · ' + Math.min(i + 1, lines.length) + ' of ' + lines.length : '') })];
+    if (ln) kids.push(h('div', { id: 'cd-saynext', style: 'margin-top:6px;font-size:1.15em' }, say(c, String(ln.text).replace(/\s*\u2014\s*/g, ', '), ln.label || null, null, ln.extra)));
+    else kids.push(h('div', { id: 'cd-saynext', class: 'muted', style: 'margin-top:6px', text: next ? 'Done with this step.' : 'Last step: log the result below.' }));
+    if (steer) kids.push(h('div', { id: 'cd-steer', class: 'small', style: 'margin-top:8px' }, h('b', { text: 'Steering: ' }), steer));
+    var btns = [];
+    if (i > 0) btns.push(h('button', { class: 'btn sm', onclick: function () { c.sayIdx[id] = i - 1; CD.save(c); R(); } }, 'Back a line'));
+    if (ln) btns.push(h('button', { class: 'btn sm primary', id: 'cd-said', onclick: function () { c.sayIdx[id] = i + 1; CD.save(c); R(); } }, i + 1 < lines.length ? 'Said it. Next line' : 'Said it'));
+    else if (next) btns.push(h('button', { class: 'btn sm primary', onclick: function () { L.go(c, next.id); } }, 'Next: ' + next.title + ' →'));
+    kids.push(h('div', { class: 'row', style: 'margin-top:10px' }, btns));
+    return h('div', { class: 'card', id: 'cd-next', style: 'margin-bottom:14px;border-color:var(--gold)' }, kids);
+  }
   function slideBtn(label, fn) { return h('button', { class: 'btn sm', style: 'border-color:#6b5524;color:var(--gold)', onclick: fn }, label); }
 
   // ---------- discovery steps ----------
@@ -78,7 +126,7 @@
     if (st.ifVague) k.push(aside(c, st.ifVague));
     (st.asides || []).forEach(function (a) { k.push(aside(c, a)); });
     if (st.deeper) k.push(drop(st.deeperLabel, st.deeper.map(function (f) { return follow(c, f); })));
-    if (id === 'money') k.push(drop(BM.q.earlyPrice.title, earlyPrice(c)));
+    if ((c.type === 'first' && !c.priceShown) || id === 'money') k.push(drop(BM.q.earlyPrice.title, earlyPrice(c)));
     k.push(coaching(c, st.more));
     return { goal: st.goal, body: k, fields: (st.notes || []).map(function (n) { return n.id; }) };
   }
@@ -135,6 +183,7 @@
     k.push(h('div', { style: 'margin-top:10px' }, say(c, s.tieDown, 'Tie-down', 'sm')));
     k.push(drop('More tie-downs', ul(s.tieDownMore, c)));
     k.push(drop('If they hesitate', [say(c, s.hesitate, null, 'sm')]));
+    if (!c.priceShown) k.push(drop(BM.q.earlyPrice.title, earlyPrice(c)));
     k.push(coaching(c, s.more));
     return { goal: s.goal, body: k, fields: ['outcome', 'whyNow', 'problem', 'cost', 'tried'] };
   }
@@ -146,13 +195,14 @@
     if (c.temp && c.temp <= 7) k.push(say(c, s.scaleLow, 'They said ' + c.temp, 'sm'), h('div', { style: 'margin-top:8px' }, say(c, s.scaleHigh, 'Or', 'sm')));
     if (c.temp && c.temp >= 8) k.push(h('div', { class: 'banner green', text: 'An ' + c.temp + ': go to the number.' }));
     k.push(h('div', { class: 'small faint', style: 'margin-top:10px', text: 'Slides 4, 5 and 7 only if they ask.' }));
+    if (!c.priceShown) k.push(drop(BM.q.earlyPrice.title, earlyPrice(c)));
     k.push(coaching(c, s.more));
     return { goal: s.goal, body: k, fields: [] };
   }
   function investment(c) {
     var s = BM.La[2], k = [h('div', { class: 'banner amber', style: 'margin-bottom:14px' }, 'Stop sharing your screen before you say the number. ', slideBtn('End share', function () { window.bmEnd(); CD.toast('Slides closed'); })),
       say(c, s.primary, 'Say it once'), h('div', null, s.follow.map(function (f) { return follow(c, f); })),
-      h('div', { class: 'banner', style: 'margin-top:12px', text: s.afterPrice }),
+      h('div', { class: 'banner', style: 'margin-top:12px', text: s.afterPrice }), ladderCard(c),
       drop('Anchor, if you need it', [say(c, s.anchor, null, 'sm')]),
       drop('If they ask about a discount', [h('p', { class: 'muted' }, line(c, P.promo() ? BM.Mo.line : BM.qb)), P.promo() ? h('div', { class: 'dont', text: BM.Mo.splitsLine }) : null]),
       coaching(c, s.more)];
@@ -268,7 +318,8 @@
       var ep = P.withPromo(P.get(c.enrolled.planId), c.enrolled.promo);
       return [h('div', { class: 'banner green' }, h('b', { text: P.outcomeLabel(ep) }), ' · logged by ' + c.enrolled.by + ' · ' + CD.fmtWhen(c.enrolled.at)), h('p', { class: 'small muted' }, line(c, q.reopen.locked)), reopenUI(c), h('p', { class: 'small muted', text: q.enroll.highLevel }), drop('After payment checklist', q.enroll.checklist.map(function (t) { return h('div', { class: 'small', text: '• ' + t }); }))];
     }
-    k.push(say(c, q.enroll.say, null, 'sm'));
+    k.push(ladderCard(c));
+    k.push(h('div', { style: 'margin-top:12px' }, say(c, q.enroll.say, null, 'sm')));
     k.push(drop('Before any payment plan: certainty and money', [
       tick(line(c, c1.say), c.certainty >= 1, function (v) { c.certainty = v ? Math.max(c.certainty, 1) : 0; CD.save(c); R(); }, h('div', { class: 'small faint', text: c1.warn || '' })),
       tick(line(c, (c2 && c2.say) || q.certaintyGate.split[0]), c.certainty >= 2, function (v) { c.certainty = v ? 2 : Math.min(c.certainty, 1); CD.save(c); R(); }),
@@ -279,6 +330,7 @@
       var kids = [h('div', { class: 'row' }, h('b', { text: p0.name }), h('span', { class: 'badge', text: p0.classification }), h('span', { class: 'spacer' }), h('b', { text: CD.money(p.total) })),
         h('div', { class: 'small muted', text: P.schedule(p).join(' · ') }), h('div', { class: 'small faint', text: BM.Wb[p0.group] || '' })];
       if (g.locked) kids.push(h('div', { class: 'small', style: 'color:var(--amber);margin-top:6px' }, 'Not yet: ' + g.reasons.join('; ') + '.'));
+      if (p0.id === 'deposit-1k-open') kids.push(h('div', { style: 'margin-top:8px' }, h('label', { class: 'label', text: 'Date for the rest (set it on the call)' }), h('input', { id: 'cd-balance-date', type: 'date', value: c.gates.balanceDate || '', style: 'width:180px;margin-top:4px', onchange: function (e) { c.gates.balanceDate = e.target.value; CD.log(c, 'Date for the rest set: ' + e.target.value); CD.save(c); R(); } })));
       if (p0.id === 'deposit-1-4.3-5.8') kids.push(drop('Deposit checks (Errol only)', [h('p', { class: 'small muted', text: meta.exception }),
         tick(q.deposit.gate[0], c.depositGate[0] === true, function (v) { c.depositGate[0] = v; CD.save(c); R(); }), tick(q.deposit.gate[1], c.depositGate[1] === true, function (v) { c.depositGate[1] = v; CD.save(c); R(); }),
         h('label', { class: 'label', text: 'Activation event or date' }), h('input', { value: c.gates.activationEvent || '', placeholder: 'e.g. bonus lands Dec 15', onchange: function (e) { c.gates.activationEvent = e.target.value; CD.save(c); R(); } }),
@@ -327,7 +379,7 @@
       linkCard.appendChild(h('button', { class: 'btn primary big', onclick: function () {
         if (!String(c.paymentRef || '').trim()) return CD.toast('Enter the payment reference from the receipt');
         if (!c.amountMatches) return CD.toast('Confirm the receipt shows the amount due today');
-        c.enrolled = { planId: p0.id, promo: !!c.promo, by: c.closer, at: new Date().toISOString(), total: p.total, due: P.firstPay(p), protection: prot, ref: c.paymentRef };
+        c.enrolled = { planId: p0.id, promo: !!c.promo, by: c.closer, at: new Date().toISOString(), total: p.total, due: P.firstPay(p), protection: prot, ref: c.paymentRef, balanceDate: p0.id === 'deposit-1k-open' ? (c.gates.balanceDate || '') : undefined };
         c.outcome = p0.type === 'deposit' ? 'Reserved with deposit' : 'Enrolled'; c.outcomeLabel = P.outcomeLabel(p0); CD.log(c, c.outcomeLabel + ' logged by ' + c.closer); CD.save(c); CD.endCall(c);
       } }, p0.type === 'deposit' ? 'Log the reservation' : 'Log the enrollment'));
     }
@@ -414,11 +466,12 @@
     var seenClose = false;
     var rail = h('nav', { class: 'rail' }, stages.map(function (s, i) {
       var sep = null; if (s.kind === 'close' && !seenClose && c.type === 'first') { seenClose = true; sep = h('div', { class: 'sep', text: 'Recommend + close' }); }
-      return [sep, h('button', { class: (s.id === c.stage ? 'on' : c.visited.indexOf(s.id) >= 0 ? 'done' : ''), onclick: function () { L.go(c, s.id); } }, h('span', { class: 'num', text: String(i + 1) }), s.title)];
+      return [sep, h('button', { class: (s.id === c.stage ? 'on' : c.visited.indexOf(s.id) >= 0 ? 'done' : ''), onclick: function () { L.go(c, s.id); } }, h('span', { class: 'num', text: String(i + 1) }), s.title, c.type === 'first' && (s.id === 'money' || s.id === 'investment') ? h('span', { class: 'badge', style: 'margin-left:6px', text: s.id === 'money' ? 'by min 15' : 'by min 30' }) : null)];
     }));
     var prev = stages[idx - 1], next = stages[idx + 1];
     var needPick = next && c.type === 'first' && cur.id === 'whyNow' && !c.prospect.startingPoint;
-    var main = h('main', null, h('div', { class: 'card' }, h('div', { class: 'label', text: 'Step ' + (idx + 1) + ' of ' + stages.length + ' · ' + cur.title }), h('div', { class: 'objective', text: view.goal }), view.body));
+    var pace = h('div', { id: 'cd-pace', style: 'display:none;margin-bottom:12px' }); paintPace(pace, c);
+    var main = h('main', null, pace, sayNext(c, cur.id, next), h('div', { class: 'card' }, h('div', { class: 'label', text: 'Step ' + (idx + 1) + ' of ' + stages.length + ' · ' + cur.title }), h('div', { class: 'objective', text: view.goal }), view.body));
     var hd = CD.parseHandoff(c.handoff), hints = { whyNow: hd['Why now'], outcome: hd['Goals'], problem: hd['Primary obstacle'], decision: hd['Decision-makers'] };
     var side = h('aside', { class: 'side' },
       c.type === 'first' && CD.pillarsCard ? CD.pillarsCard(c) : null,

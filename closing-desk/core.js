@@ -184,8 +184,8 @@
     BM.sn.forEach(function (p) {
       var r = [];
       if (p.id === '2pay-5.3k') r = base.slice();
-      else if (p.id === '3pay-3.7k') { r = base.slice(); if (g.sixKHard !== true) r.push('The ' + P.sixK() + ' start has not been established as genuinely difficult'); }
-      else if (p.id === '4pay-2.85k') { r = base.slice(); if (g.sixKHard !== true) r.push('The ' + P.sixK() + ' start has not been established as genuinely difficult'); if (g.higherNotWorkable !== true) r.push('Higher-upfront structures not yet shown to be unworkable'); }
+      else if (p.id === '3pay-3.7k' || p.id === '4pay-2.85k') r = base.slice(); // v5.10.0 ladder: 2, 3 and 4 pay are one step
+      else if (p.id === 'deposit-1k-open') { r = base.slice(); if (!String(g.balanceDate || '').trim()) r.push('No date set for the rest'); }
       else if (p.id === 'deposit-1-4.3-5.8') {
         if (!twice) r.push('Certainty not confirmed twice');
         if (d[0] !== true) r.push('Not unequivocally 100% committed');
