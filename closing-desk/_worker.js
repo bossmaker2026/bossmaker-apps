@@ -479,7 +479,7 @@ async function askClaude(env, { fields, known, closer, typeHint, source }) {
     (hint ? `The desk has this call marked as: ${CALL_TYPES[hint]} (may be the default; decide from the transcript).\n\n` : '') +
     `TRANSCRIPT${source.title ? ' — ' + source.title : ''}${source.date ? ' (' + source.date + ')' : ''}:\n${text}`;
 
-  // V5.11.2: the tool call is forced and checked. A reply with no rubric scores (or cut off) is asked for again,
+  // V5.11.2/5.11.3: the tool call is asked for and checked. A reply with no rubric scores (or cut off) is asked for again,
   // up to 3 tries, and never stored as a 0 / 100.
   let lastStop = '';
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -491,8 +491,8 @@ async function askClaude(env, { fields, known, closer, typeHint, source }) {
         max_tokens: 16000,
         system: SCORE_SYSTEM,
         tools: [tool],
-        tool_choice: { type: 'tool', name: 'fill_desk' },
-        messages: [{ role: 'user', content: userMsg + (attempt > 1 ? '\n\nIMPORTANT: your last answer had no rubric scores. Fill score.first_scores (first consultation) or score.followup_scores (follow-up or payment) with a number for every item, plus the note.' : '') }],
+        tool_choice: { type: 'auto' }, // V5.11.3: this model refuses forced tool_choice ("tool"/"any"); the prompt and the retry below make it call fill_desk
+        messages: [{ role: 'user', content: userMsg + '\n\nAnswer only by calling the fill_desk tool once, with every field and the full score.' + (attempt > 1 ? '\n\nIMPORTANT: your last answer had no rubric scores. Fill score.first_scores (first consultation) or score.followup_scores (follow-up or payment) with a number for every item, plus the note.' : '') }],
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -1007,12 +1007,13 @@ async function live(request, env, parts, user) {
     const msg = 'Open pillars:\n' + (open.map(x => `- ${x.id} (${x.label}): ${x.test}`).join('\n') || '(none)') +
       (fields.length ? '\n\nDesk fields still open:\n' + fields.map(f => `- ${f.key}: ${f.label}` + (f.choices ? ` (one of: ${f.choices.join(' | ')})` : '') + (f.now ? ` [current: ${f.now}]` : '')).join('\n') : '') +
       '\n\nTranscript so far (latest at the end):\n' + transcript;
-    const call = async (model) => fetch('https://api.anthropic.com/v1/messages', {
+    const call = async (model, forced) => fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model, max_tokens: fields.length ? 1400 : 600, system, tools: [tool], tool_choice: { type: 'tool', name: 'pillars' }, messages: [{ role: 'user', content: msg }] }),
+      body: JSON.stringify({ model, max_tokens: fields.length ? 1400 : 600, system, tools: [tool], tool_choice: forced ? { type: 'tool', name: 'pillars' } : { type: 'auto' }, messages: [{ role: 'user', content: msg + (forced ? '' : '\n\nAnswer only by calling the pillars tool.') }] }),
     });
-    let r = await call(env.LIVE_MODEL || LIVE_MODEL);
-    if (r.status === 404 || r.status === 400) r = await call(CLAUDE_MODEL); // model name not available: use the desk's main model
+    let r = await call(env.LIVE_MODEL || LIVE_MODEL, true);
+    // model name not available, or it refuses a forced tool call (V5.11.3): use the desk's main model, tool not forced
+    if (r.status === 404 || r.status === 400) r = await call(CLAUDE_MODEL, false);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return json({ error: (d.error && d.error.message) || ('Claude answered ' + r.status) }, 502);
     const use = (d.content || []).find(c => c.type === 'tool_use') || { input: {} };
