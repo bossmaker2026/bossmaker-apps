@@ -73,7 +73,7 @@
     } else if (id === 'recap') { add(BM.La[0].summary); add(BM.hf); }
     else if (id === 'recommend') { var s = BM.La[0]; add(s.summary); s.beats.forEach(function (b) { add(CD.pick(b.say, c), b.label); }); add(s.mustSay, 'Must say'); add(s.recommendation, 'Recommend'); add(s.tieDown, 'Tie-down'); }
     else if (id === 'fit') { add(BM.La[1].primary); add(BM.La[1].scale); }
-    else if (id === 'investment') { add(BM.La[2].primary); (BM.La[2].follow || []).forEach(function (f) { add(f.text); }); }
+    else if (id === 'investment') { add(BM.La[2].primary); (BM.La[2].follow || []).forEach(function (f) { add(f.text, f.label); }); }
     else if (id === 'resolve') { add(BM.mf[0]); add(BM.La[3].primary); }
     if (id === 'investment' || id === 'decision') (BM.ladder ? BM.ladder.rungs : []).forEach(function (r) { add(r.say, 'Ladder ' + r.label, ladderVars()); });
     return out;

@@ -1,5 +1,11 @@
 # Closing Desk changelog
 
+## 5.11.1 (Dec 16, 2026)
+One line for when they hesitate after the price.
+- Investment: after "How does that land with you?", Say next gives "Is it the money, the timing, or whether this will work for you?", marked "If they hesitate. Deal only with the one they name".
+- Resolve now opens with the same line, and its Steering reads "Deal only with the one they name. Handle it, then ask again."
+- Nothing else changed. 5.11.0 is kept on rollback-closing-desk-5.11.0.
+
 ## 5.11.0 (Dec 16, 2026)
 Follow-up calls are scored on their own terms.
 - Before scoring, the recording reader decides what kind of call it was: First consultation, Follow-up, or Payment check-in. It goes by the call itself, not only by the type picked on the desk, since that is often left at the default.

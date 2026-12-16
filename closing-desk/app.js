@@ -107,7 +107,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.11.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.11.1</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -443,7 +443,7 @@
 
   // ---------- results ----------
   function loadScores() { CD.api('/api/store/closerscores').then(function (j) { S.scores = (j.docs || []).map(function (d) { var x = d.data; if (!x.id) x.id = d.id; return x; }); R(); recheckScores(); }, function () { }); }
-  // V5.11.0: scores made before the call-type rubric are read again once. Follow-ups and payment check-ins get the
+  // V5.11.1: scores made before the call-type rubric are read again once. Follow-ups and payment check-ins get the
   // follow-up rubric; first consultations keep their score. The old score is kept on the record ("original").
   S.recheck = S.recheck || { running: false, done: 0, todo: 0, changed: 0, failed: 0, tried: {} };
   function recheckScores(force) {
