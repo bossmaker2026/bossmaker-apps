@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 5.11.3 (2026-12-16)
+- Fix: Fill from recording failed with "Claude 400: tool_choice ... not supported for this model". The scorer is asked to use the fill tool instead of being forced to, and an empty score is still asked for again (up to 3 tries) and never saved as 0.
+
 ## 5.11.2 (2026-12-16)
 - Fill from recording: the scorer must now answer with the score, and an empty score is asked for again (up to 3 tries). An empty answer is never saved as 0 / 100; you get a message to press the button again instead.
 - After Fill from recording, a green line says what happened: how many lines to check, or that the blank fields had nothing new (or none were blank), plus the score.
