@@ -1,0 +1,4 @@
+.gfig{width:100%;height:auto;display:block;margin:auto}.display svg.gfig{max-height:none}
+.gfig .hd{stroke-dasharray:none;stroke-width:2.6}.gfig .dt{fill:var(--ink);stroke:var(--panel2);stroke-width:1.5}
+.gfig text{font-size:19px}.gfig .vt{font-size:17px}.gfig .nm{font-size:17px}.gfig .ln{font-size:18px;font-style:italic;font-weight:700;fill:var(--muted)}
+.gfig .e{stroke-width:2.6}.gfig .tk{stroke-width:3}.gfig .ar{stroke-width:2.4}

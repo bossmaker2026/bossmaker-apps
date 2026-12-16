@@ -14,6 +14,7 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 | blueprint-store/ | Blueprint store | bm-blueprint-store (Worker) | workers.dev |
 | research/ | Research | bm-research (Worker) | workers.dev |
 | command-center/ | Command Center (source in command-center-src/) | bm-command-center (Pages) | command.thebossmaker.com (behind Cloudflare Access) |
+| study-desk/ | Study Desk (source in study-desk-src/) | bm-study-desk (Pages) | chunk.thebossmaker.com (behind Cloudflare Access) |
 | specs/ | Build specs and notes | n/a | n/a |
 
 ## Rules
@@ -35,3 +36,4 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 - After editing either, run `python3 tools/sync-shared.py`. It copies them into setter-desk/ and closing-desk/, and both deploy on push.
 - Everything is stored in the shared D1 database bm-setter-store (tables inbox, team, events).
 - Huddles (2.6.0): optional Cloudflare secrets GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_MEET_REFRESH_TOKEN (scope meetings.space.created, from hello@thebossmaker.com) let the Huddle button make a fresh Meet room by itself. Without them it uses the team room or a pasted Meet link.
+- study-desk: 3.0.0, added Dec 15, 2026. Settings in Cloudflare: ACCESS_TEAM_DOMAIN, ACCESS_AUD, ALLOWED_EMAILS. Without them the page refuses everyone.

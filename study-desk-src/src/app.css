@@ -1,0 +1,4 @@
+.setupTxt{font-size:14px;color:var(--muted);margin:10px 0 6px;font-style:italic}
+table.proof tr.cur td{background:color-mix(in srgb,var(--accent) 14%,transparent)}table.proof tr.cur b{color:var(--accent);font-size:17px}table.proof tr.hid td{color:var(--faint)}
+.chemfig .sh{fill:none;stroke:var(--line);stroke-width:2}.chemfig .el{fill:var(--accent)}.chemfig .nu{fill:var(--s-chem)}.chemfig .bd{stroke:var(--ink);stroke-width:2.6;fill:none;stroke-linecap:round}.chemfig .wd{fill:var(--ink);stroke:none}.chemfig .lp{fill:var(--warn)}.chemfig .at{font-size:22px;font-weight:800;fill:var(--ink);stroke:none}.chemfig .ce{fill:var(--s-chem);stroke:var(--panel2);stroke-width:2}.chemfig .ou{fill:var(--info);stroke:var(--panel2);stroke-width:2}
+.jr{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:var(--panel2)}.jr b{font-family:var(--font-display)}.jr p{margin:4px 0;font-size:14px;color:var(--ink)}
