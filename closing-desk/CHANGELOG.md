@@ -1,5 +1,14 @@
 # Closing Desk changelog
 
+## 5.11.0 (Dec 16, 2026)
+Follow-up calls are scored on their own terms.
+- Before scoring, the recording reader decides what kind of call it was: First consultation, Follow-up, or Payment check-in. It goes by the call itself, not only by the type picked on the desk, since that is often left at the default.
+- A first consultation is scored as before (frame, why now, outcome, gap, money and decision, recommend and close, objections).
+- A follow-up or payment check-in is scored out of 100 on four things: a clear answer (yes, no, or a firm date) 35, any new objection handled 20 (full marks if none came up), the next step locked 25, kept short and on point 20. Skipping discovery or the pitch on these calls costs nothing. A tight five-minute call that gets a decision scores high.
+- Past scores are read again once, the first time My results opens on 5.11.0, with a progress line while it runs. Follow-ups and payment calls get the new score; first consultations keep the score they had. The old score is kept on the record and shows as "was 20" next to the new one. A score made from a pasted transcript can't be read again (no link was saved), so it stays as it was. "Re-check all scores" runs it again on demand.
+- Each score now says which rubric it used, and the call screen picks up a re-checked score from the shared store.
+- Header now shows the right version. Nothing else changed.
+
 ## 5.10.1 (Dec 16, 2026)
 - Text Meet link now names whoever is signed in to the desk: "Hi [first name], this is Savannah from The Boss Maker (not a bot). I'm joining our scheduled meeting now." It used to always say Errol.
 - The name is the closer's saved name, else the one from their sign-in. Savannah's two personal sign-in addresses map to Savannah, and andrae@thebossmaker.com to Andrae. A personal address with no known name no longer becomes a made-up name; the desk asks for the name once and saves it.

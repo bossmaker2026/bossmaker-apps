@@ -37,6 +37,9 @@ export default {
     if (parts[1] === 'recording') {
       try { return await recording(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
     }
+    if (parts[1] === 'rescore') {
+      try { return await rescore(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
     if (parts[1] === 'store') {
       try { return await store(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
@@ -374,6 +377,10 @@ async function ghl(env, path, version, init = {}) {
 // The transcript comes from the Fathom share page (its "copy transcript" JSON, no sign-in needed) or from pasted text.
 // Claude fills only the fields the desk sent (the blank ones) and scores the closer against the rubric below.
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
+// V5.11.0: the call type is decided first, then the call is scored on the rubric for that type.
+// A first consultation is scored on RUBRIC. A follow-up or a payment check-in is scored on FOLLOWUP_RUBRIC,
+// so a short "are you ready to pay?" call that gets a clear answer can score high.
+const RUBRIC_VERSION = 2;
 const RUBRIC = [
   ['frame', 'Frame', 10, 'Set the agenda, time and purpose; took control of the call politely.'],
   ['whynow', 'Why now', 15, 'Found the trigger: what changed and why the prospect is looking now.'],
@@ -383,19 +390,39 @@ const RUBRIC = [
   ['close', 'Recommend and close', 20, 'Clear recommendation tied to their words; asked for the decision once objections were cleared, or booked a dated follow-up to finish clearing them; handled silence.'],
   ['obj', 'Objections', 10, 'Found the real objection behind the stated one; isolated and answered it without arguing.'],
 ];
+const FOLLOWUP_RUBRIC = [
+  ['decision', 'Clear answer', 35, 'Left the call with a clear yes, a clear no, or a firm date for the decision or the payment. Full marks for any clear answer, a no included.'],
+  ['objection', 'New objection handled', 20, 'If a new or leftover objection came up, found the real one and answered it without arguing or pushing. If none came up, give full marks.'],
+  ['nextstep', 'Next step locked', 25, 'Ended with a specific next step: payment taken or the link sent with a time to pay, a dated follow-up on the calendar, or a clean close-out on a no.'],
+  ['tight', 'Short and on point', 20, 'Kept it as short as the purpose needed: no re-running discovery or the full pitch unless the prospect asked for it. A five-minute call that gets the answer earns full marks.'],
+];
+const CALL_TYPES = { first: 'First consultation', followup: 'Follow-up', payment: 'Payment check-in' };
+function rubricFor(type) { return type === 'first' ? RUBRIC : FOLLOWUP_RUBRIC; }
+function scorePropsFor(rubric) {
+  const p = {};
+  for (const r of rubric) p[r[0]] = { type: 'integer', minimum: 0, maximum: r[2], description: `${r[1]} (0-${r[2]}): ${r[3]}` };
+  return p;
+}
+function cleanType(t) { t = String(t || '').toLowerCase(); return CALL_TYPES[t] ? t : ''; }
 
-async function recording(request, env, user) {
-  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
-  if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project (Settings > Variables and Secrets).' }, 500);
-  const body = await request.json().catch(() => ({}));
-  const fields = Array.isArray(body.fields) ? body.fields.filter(f => f && f.key && f.label).slice(0, 80) : [];
-  let source;
-  if (body.url) source = await fathomTranscript(String(body.url));
-  else if (body.transcript && String(body.transcript).trim().length > 200) source = { kind: 'pasted', title: '', date: '', text: String(body.transcript) };
-  else return json({ error: 'Send a Fathom share link or paste the transcript.' }, 400);
+const SCORE_SYSTEM = `You read a transcript of a Boss Maker sales call and fill the closer's desk.
+The Boss Maker helps experienced professionals turn their expertise into a premium online service business. The closer (usually Errol, the founder, or a closer he trained) runs a 45-minute first consultation: frame, why now, desired outcome, current gap, money and decision-maker, recommendation (DFY done-for-you program; DWY done-with-you), close, objections. After that there can be follow-up calls with the same prospect.
+Step 1, the call type. Decide it from the transcript itself:
+- "first": the first sales consultation, with discovery (why now, outcome, gap) and a recommendation.
+- "followup": a later call with someone who already had the consultation, to answer questions, clear an objection or get the decision.
+- "payment": a short check-in about paying, a deposit, a payment link or a payment date.
+The desk may say what type the closer picked, but that is often left at its default ("first"), so go by what the call actually is. A call where the prospect already knows the offer and the price, or the closer refers to an earlier call, is not "first".
+Step 2, the score. Score the CLOSER, not the prospect, on the rubric for that type: first_scores for "first", followup_scores for "followup" and "payment". Fill only that one.
+- First consultation: be strict and specific; a typical decent call lands 60-75. Points come off for skipped steps, leading questions, talking over the prospect, pitching before the gap and money were established, no clear ask.
+- Follow-up or payment check-in: judge it by its own purpose, not by the first-call steps. Do not take points off for skipping discovery, the frame or the pitch. A tight call that gets a clear yes, no or firm date and locks the next step should score 85 or more. Points come off for leaving with no clear answer, no next step, ignoring a new objection, or dragging the call out.
+Red lines for any call: promising a result or income, pushing someone who is clearly not a fit, misquoting the offer. Mention timestamps from the transcript where you can.
+How Boss Maker closers are coached on price: hold the price until every objection and barrier is worked out, then disclose it. Not stating the price on a first call, or booking a follow-up before the price, is the method, not a mistake (it also lifts show rates on follow-ups). Do not take points off for it, and do not count it as "no clear ask". Judge instead whether the closer surfaced and cleared the real objections before the price, and whether a follow-up was booked for a specific day and time. If the prospect asks the price early, answering it once plainly is correct.
+Rules for fields: use only what the transcript says. Quote or closely paraphrase the prospect for their-words fields. Never invent numbers, dates or names. Leave a field "" when the call does not cover it. Keep each text field to one or two short sentences. Money fields: plain figures. For option fields pick exactly one of the given options or "".
+Always answer by calling the fill_desk tool once, with no other text.`;
+
+// Calls Claude on one transcript. fields: desk fields to fill (may be empty). Returns { input, data }.
+async function askClaude(env, { fields, known, closer, typeHint, source }) {
   const text = source.text.slice(0, 180000);
-  const known = body.known && typeof body.known === 'object' ? body.known : {};
-
   const props = {};
   const lines = [];
   for (const f of fields) {
@@ -418,11 +445,9 @@ async function recording(request, env, user) {
       lines.push(`- ${k}: ${f.label}`);
     }
   }
-  const scoreProps = {};
-  for (const r of RUBRIC) scoreProps[r[0]] = { type: 'integer', minimum: 0, maximum: r[2], description: `${r[1]} (0-${r[2]}): ${r[3]}` };
   const tool = {
     name: 'fill_desk',
-    description: 'Fill the blank Closing Desk fields from the call transcript and score the closer.',
+    description: 'Fill the blank Closing Desk fields from the call transcript, decide the call type and score the closer on the rubric for that type.',
     input_schema: {
       type: 'object',
       properties: {
@@ -430,29 +455,28 @@ async function recording(request, env, user) {
         score: {
           type: 'object',
           properties: {
-            scores: { type: 'object', properties: scoreProps, required: RUBRIC.map(r => r[0]), additionalProperties: false },
-            outcome: { type: 'string', description: 'How the call ended, in under 8 words (e.g. "Enrolled DFY", "Follow-up Nov 12", "Not a fit").' },
+            call_type: { type: 'string', enum: Object.keys(CALL_TYPES), description: 'first = first consultation; followup = later call to clear questions or get the decision; payment = short check-in about paying.' },
+            call_type_why: { type: 'string', description: 'One short sentence on why this call type.' },
+            first_scores: { type: 'object', properties: scorePropsFor(RUBRIC), additionalProperties: false, description: 'Only when call_type is "first".' },
+            followup_scores: { type: 'object', properties: scorePropsFor(FOLLOWUP_RUBRIC), additionalProperties: false, description: 'Only when call_type is "followup" or "payment".' },
+            outcome: { type: 'string', description: 'How the call ended, in under 8 words (e.g. "Enrolled DFY", "Paying Friday", "Follow-up Nov 12", "Not a fit").' },
             prospect: { type: 'string', description: 'Prospect first and last name as said on the call.' },
-            note: { type: 'string', description: 'Two sentences for the closer: the single biggest thing to fix next call, with a quote or moment from this call.' },
-            weak: { type: 'array', items: { type: 'string' }, description: 'Up to three specific moments where points were lost (timestamp if known, what happened, what to do instead).' },
+            note: { type: 'string', description: 'Two sentences for the closer: the single biggest thing to fix next call, with a quote or moment from this call. If the call was strong, say what to keep doing.' },
+            weak: { type: 'array', items: { type: 'string' }, description: 'Up to three specific moments where points were lost (timestamp if known, what happened, what to do instead). Empty if none.' },
             red_line: { type: 'string', description: 'A red line if crossed (promised an outcome, pressured a non-fit, misquoted price/terms); else "".' },
           },
-          required: ['scores', 'outcome', 'prospect', 'note', 'weak', 'red_line'],
+          required: ['call_type', 'outcome', 'prospect', 'note', 'weak', 'red_line'],
         },
       },
       required: ['fields', 'score'],
     },
   };
-  const knownLines = Object.keys(known).filter(k => String(known[k]).trim()).map(k => `- ${k}: ${String(known[k]).trim().slice(0, 300)}`);
-  const system = `You read a transcript of a Boss Maker sales consultation call and fill the closer's desk.
-The Boss Maker helps experienced professionals turn their expertise into a premium online service business. The closer (usually Errol, the founder, or a closer he trained) runs a 45-minute call: frame, why now, desired outcome, current gap, money and decision-maker, recommendation (DFY done-for-you program; DWY done-with-you), close, objections.
-Rules for fields: use only what the transcript says. Quote or closely paraphrase the prospect for their-words fields. Never invent numbers, dates or names. Leave a field "" when the call does not cover it. Keep each text field to one or two short sentences. Money fields: plain figures. For option fields pick exactly one of the given options or "".
-Rules for the score: score the CLOSER, not the prospect. Be strict and specific; a typical decent call lands 60-75. Points come off for skipped steps, leading questions, talking over the prospect, pitching before the gap and money were established, no clear ask. Red lines: promising a result or income, pushing someone who is clearly not a fit, misquoting the offer. Mention timestamps from the transcript where you can.
-How Boss Maker closers are coached on price: hold the price until every objection and barrier is worked out, then disclose it. Not stating the price on a call, or booking a follow-up before the price, is the method, not a mistake (it also lifts show rates on follow-ups). Do not take points off for it, and do not count it as "no clear ask". Judge instead whether the closer surfaced and cleared the real objections before the price, and whether a follow-up was booked for a specific day and time. If the prospect asks the price early, answering it once plainly is correct.
-Always answer by calling the fill_desk tool once, with no other text.`;
+  const knownLines = Object.keys(known || {}).filter(k => String(known[k]).trim()).map(k => `- ${k}: ${String(known[k]).trim().slice(0, 300)}`);
+  const hint = cleanType(typeHint);
   const userMsg = `Fields to fill (key: meaning). Fill only these; they are the ones still blank on the desk:\n${lines.join('\n') || '(none; score only)'}\n\n` +
     (knownLines.length ? `Already known from the application and earlier notes (do not repeat these in other fields unless the call adds to them):\n${knownLines.join('\n')}\n\n` : '') +
-    (body.closer ? `Closer on this call: ${body.closer}.\n\n` : '') +
+    (closer ? `Closer on this call: ${closer}.\n\n` : '') +
+    (hint ? `The desk has this call marked as: ${CALL_TYPES[hint]} (may be the default; decide from the transcript).\n\n` : '') +
     `TRANSCRIPT${source.title ? ' — ' + source.title : ''}${source.date ? ' (' + source.date + ')' : ''}:\n${text}`;
 
   const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -461,7 +485,7 @@ Always answer by calling the fill_desk tool once, with no other text.`;
     body: JSON.stringify({
       model: env.CLAUDE_MODEL || CLAUDE_MODEL,
       max_tokens: 8000,
-      system,
+      system: SCORE_SYSTEM,
       tools: [tool],
       tool_choice: { type: 'auto' },
       messages: [{ role: 'user', content: userMsg }],
@@ -480,26 +504,62 @@ Always answer by calling the fill_desk tool once, with no other text.`;
     if (m) { try { use = { input: JSON.parse(m[0]) }; } catch { use = null; } }
     if (!use || !use.input) throw new Error('Claude returned no fields.');
   }
-  const out = {};
-  for (const f of fields) {
-    const k = String(f.key).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60);
-    const v = use.input.fields && use.input.fields[k];
-    if (v !== undefined && v !== null && String(v).trim() !== '') out[f.key] = String(v).trim();
-  }
-  const sc = use.input.score || (use.input.scores ? use.input : {});
-  if (!sc.scores && use.input.scores) sc.scores = use.input.scores;
+  return { input: use.input, data };
+}
+
+// Turns Claude's score block into the stored score object (total out of 100 on the rubric for the call type).
+function buildScore(input, { typeHint }) {
+  const sc = input.score || (input.scores || input.first_scores || input.followup_scores ? input : {});
+  let type = cleanType(sc.call_type);
+  const has = o => o && typeof o === 'object' && Object.keys(o).length > 0;
+  const fu = has(sc.followup_scores) ? sc.followup_scores : null;
+  const fi = has(sc.first_scores) ? sc.first_scores : has(sc.scores) ? sc.scores : null;
+  if (!type) type = fu && !fi ? 'followup' : fi && !fu ? 'first' : (cleanType(typeHint) || 'first');
+  // the model filled the other rubric than its own call type: go by the rubric it filled
+  if (type === 'first' && !fi && fu) type = 'followup';
+  if (type !== 'first' && !fu && fi) type = 'first';
+  const rubric = rubricFor(type), raw = (type === 'first' ? fi : fu) || {};
   const scores = {};
   let total = 0;
-  for (const r of RUBRIC) { const n = Math.max(0, Math.min(r[2], Math.round(Number((sc.scores || {})[r[0]] || 0)))); scores[r[0]] = n; total += n; }
-  const score = {
-    date: (source.date || new Date().toISOString()).slice(0, 10),
-    prospect: String(sc.prospect || known['Name'] || '').slice(0, 80),
-    closer: String(body.closer || user || '').slice(0, 80),
+  for (const r of rubric) { const n = Math.max(0, Math.min(r[2], Math.round(Number(raw[r[0]] || 0)))); scores[r[0]] = n; total += n; }
+  return {
+    callType: type, callTypeLabel: CALL_TYPES[type], callTypeWhy: String(sc.call_type_why || '').slice(0, 200),
+    rubric: type === 'first' ? 'first' : 'followup', rubricV: RUBRIC_VERSION,
     total, scores,
     outcome: String(sc.outcome || '').slice(0, 60),
+    prospectSaid: String(sc.prospect || ''),
     note: String(sc.note || '').slice(0, 600),
     weak: Array.isArray(sc.weak) ? sc.weak.map(String).slice(0, 3) : [],
     redLine: String(sc.red_line || '').slice(0, 200),
+  };
+}
+
+async function recording(request, env, user) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project (Settings > Variables and Secrets).' }, 500);
+  const body = await request.json().catch(() => ({}));
+  const fields = Array.isArray(body.fields) ? body.fields.filter(f => f && f.key && f.label).slice(0, 80) : [];
+  let source;
+  if (body.url) source = await fathomTranscript(String(body.url));
+  else if (body.transcript && String(body.transcript).trim().length > 200) source = { kind: 'pasted', title: '', date: '', text: String(body.transcript) };
+  else return json({ error: 'Send a Fathom share link or paste the transcript.' }, 400);
+  const known = body.known && typeof body.known === 'object' ? body.known : {};
+  const { input, data } = await askClaude(env, { fields, known, closer: body.closer, typeHint: body.callType, source });
+
+  const out = {};
+  for (const f of fields) {
+    const k = String(f.key).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60);
+    const v = input.fields && input.fields[k];
+    if (v !== undefined && v !== null && String(v).trim() !== '') out[f.key] = String(v).trim();
+  }
+  const b = buildScore(input, { typeHint: body.callType });
+  const score = {
+    date: (source.date || new Date().toISOString()).slice(0, 10),
+    prospect: String(b.prospectSaid || known['Name'] || '').slice(0, 80),
+    closer: String(body.closer || user || '').slice(0, 80),
+    callType: b.callType, callTypeLabel: b.callTypeLabel, callTypeWhy: b.callTypeWhy, rubric: b.rubric, rubricV: b.rubricV,
+    total: b.total, scores: b.scores,
+    outcome: b.outcome, note: b.note, weak: b.weak, redLine: b.redLine,
     source: source.kind === 'fathom' ? String(body.url) : 'pasted transcript',
     by: user,
     model: data.model || CLAUDE_MODEL,
@@ -514,8 +574,75 @@ Always answer by calling the fill_desk tool once, with no other text.`;
       score.id = id; stored = true;
     } catch (e) { score.storeError = e.message; }
   }
-  const meta = { stop: data.stop_reason || '', parts: (data.content || []).map(c => c.type), inputKeys: Object.keys(use.input || {}), scoreKeys: Object.keys(use.input.score || {}) };
+  const meta = { stop: data.stop_reason || '', parts: (data.content || []).map(c => c.type), inputKeys: Object.keys(input || {}), scoreKeys: Object.keys(input.score || {}) };
   return json({ fields: out, score, stored, meta, source: { kind: source.kind, title: source.title, date: source.date, chars: source.text.length } });
+}
+
+// ---------- Re-score a stored call on the new rubric (V5.11.0) ----------
+// POST /api/rescore/:id  (id of a closerscores doc). Reads the Fathom transcript again, decides the call type and,
+// for a follow-up or payment check-in, replaces the score with the follow-up rubric score. The score it replaces is
+// kept whole under "original". A first consultation keeps its score as it was (only the call type is noted).
+// The matching call record (closercalls, same recording link) gets the same score so the call screen agrees.
+// Already re-checked docs are returned as they are, unless ?force=1.
+async function rescore(request, env, parts, user) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (!env.DB) return json({ error: 'Shared store not connected (no DB binding on bm-closing-desk).' }, 503);
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project.' }, 500);
+  await ensureStore(env);
+  const id = parts[2] || '';
+  if (!STORE_ID.test(id) || parts.length > 3) return json({ error: 'Bad id' }, 400);
+  const force = new URL(request.url).searchParams.get('force') === '1';
+  const row = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind('closerscores', id).first();
+  if (!row) return json({ error: 'Not found' }, 404);
+  const doc = JSON.parse(row.data);
+  if (!force && Number(doc.rubricV || 0) >= RUBRIC_VERSION) return json({ id, status: 'already', score: doc });
+  const save = async d => {
+    await env.DB.prepare('UPDATE docs SET data = ?, updated_at = ?, updated_by = ? WHERE coll = ? AND id = ?')
+      .bind(JSON.stringify(d), new Date().toISOString(), user, 'closerscores', id).run();
+  };
+  const link = String(doc.source || '');
+  if (!/^https?:\/\/(www\.)?fathom\.video\/share\//.test(link)) {
+    doc.rubricV = RUBRIC_VERSION; doc.rescoreSkipped = 'No recording link saved (scored from a pasted transcript), so it could not be read again.';
+    await save(doc);
+    return json({ id, status: 'skipped', score: doc });
+  }
+  // the call record for this recording, if the desk has one: its call type is a hint, and it gets the new score too
+  let callRow = null;
+  try {
+    const { results } = await env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? AND data LIKE ? LIMIT 5').bind('closercalls', '%' + link.replace(/[%_]/g, '') + '%').all();
+    for (const r of results || []) { const d = JSON.parse(r.data); if (d.recording && d.recording.url === link) { callRow = { id: r.id, data: d }; break; } }
+  } catch (e) { callRow = null; }
+  let source;
+  try { source = await fathomTranscript(link); }
+  catch (e) { return json({ id, status: 'error', error: e.message }, 200); }
+  const typeHint = callRow ? callRow.data.type : '';
+  const { input, data } = await askClaude(env, { fields: [], known: { Name: doc.prospect || '' }, closer: doc.closer, typeHint, source });
+  const b = buildScore(input, { typeHint });
+  const original = doc.original || { total: doc.total, scores: doc.scores, note: doc.note, weak: doc.weak, outcome: doc.outcome, redLine: doc.redLine, rubric: doc.rubric || 'first', model: doc.model, at: doc.rescoredAt || '' };
+  let status;
+  if (b.callType === 'first') {
+    // first consultation: keep the score it had; only note the type
+    Object.assign(doc, { callType: 'first', callTypeLabel: CALL_TYPES.first, callTypeWhy: b.callTypeWhy, rubric: doc.rubric || 'first', rubricV: RUBRIC_VERSION, rescoredAt: new Date().toISOString() });
+    status = 'kept';
+  } else {
+    Object.assign(doc, {
+      original, callType: b.callType, callTypeLabel: b.callTypeLabel, callTypeWhy: b.callTypeWhy, rubric: b.rubric, rubricV: RUBRIC_VERSION,
+      total: b.total, scores: b.scores, note: b.note, weak: b.weak, redLine: b.redLine, outcome: b.outcome || doc.outcome,
+      model: data.model || CLAUDE_MODEL, rescoredAt: new Date().toISOString(), rescoredBy: user,
+    });
+    status = 'rescored';
+  }
+  await save(doc);
+  if (callRow && status === 'rescored') {
+    try {
+      const c = callRow.data; const old = (c.recording && c.recording.score) || null;
+      c.recording.score = Object.assign({}, doc, { id });
+      if (old && !c.recording.score.original) c.recording.score.original = { total: old.total, scores: old.scores, note: old.note };
+      // updatedAt is left as it was so the call keeps its date; the desk takes a re-checked score from the server (see core.js)
+      await env.DB.prepare('UPDATE docs SET data = ? WHERE coll = ? AND id = ?').bind(JSON.stringify(c), 'closercalls', callRow.id).run();
+    } catch (e) { doc.callUpdateError = e.message; }
+  }
+  return json({ id, status, score: doc, call: callRow ? callRow.id : null });
 }
 
 // Fathom share page -> transcript text. The page carries a data-page JSON with copyTranscriptUrl; that URL returns
