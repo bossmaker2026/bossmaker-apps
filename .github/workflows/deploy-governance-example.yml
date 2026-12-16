@@ -37,6 +37,15 @@ jobs:
           curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains" \
             -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
             --data '{"name":"governance.thebossmaker.com"}'
+      - name: Attach www.tdues.com (fails harmlessly once attached)
+        continue-on-error: true
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains" \
+            -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+            --data '{"name":"www.tdues.com"}' | jq '{success, errors}'
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains" -H "Authorization: Bearer $CF_TOKEN" | jq '[.result[] | {name, status}]'
       - name: Point governance.thebossmaker.com at the Pages project (fails harmlessly if the record exists)
         continue-on-error: true
         env:
