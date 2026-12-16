@@ -107,7 +107,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.11.1</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.11.2</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -380,10 +380,12 @@
     if (!c.followUp.date) fields.push({ key: 'followUp.date', label: 'Follow-up call date and time', kind: 'datetime' });
     var body = { fields: fields, known: { Name: c.prospect.name, Background: c.prospect.background }, closer: c.closer, callType: c.type };
     if (transcript) body.transcript = transcript; else body.url = c.recording.url;
-    c.recBusy = true; c.recErr = ''; R();
+    c.recBusy = true; c.recErr = ''; c.recNote = ''; R();
     return CD.api('/api/recording', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
       c.sug = j.fields || {}; c.recording.score = j.score || null; c.recording.filledAt = new Date().toISOString();
-    }, function (e) { c.recErr = e.message; }).then(function () { c.recBusy = false; CD.save(c); R(); });
+      var n = Object.keys(c.sug).length, sc = j.score;
+      c.recNote = (n ? n + ' line' + (n === 1 ? '' : 's') + ' to check below.' : fields.length ? 'The recording had nothing new for the blank fields.' : 'Every field was already filled, so there was nothing to add.') + (sc ? ' Scored ' + sc.total + ' / 100.' : '');
+    }, function (e) { c.recErr = e.message; c.recNote = ''; }).then(function () { c.recBusy = false; CD.save(c); R(); });
   }
   function setPath(c, key, val) { if (key.slice(0, 2) === 'w.') c.w[key.slice(2)] = val; else if (key === 'objection') c.objection = val; else if (key === 'followUp.what') c.followUp.what = val; else if (key === 'followUp.date') c.followUp.date = val; }
   function sugLabel(key) { if (key.slice(0, 2) === 'w.') { var d = BM.ml.find(function (m) { return m.id === key.slice(2); }); return d ? d.label : key; } return { objection: 'Outstanding objection', 'followUp.what': 'Next action', 'followUp.date': 'Follow-up date' }[key] || key; }
@@ -393,7 +395,8 @@
         h('div', { class: 'row', style: 'margin-top:8px' }, h('input', { style: 'flex:1;min-width:220px', value: c.recording.url || '', placeholder: 'https://fathom.video/share/…', oninput: function (e) { c.recording.url = e.target.value.trim(); CD.save(c); } }),
           h('button', { class: 'btn primary', disabled: c.recBusy, onclick: function () { if (!c.recording.url && ta.value.trim().length < 200) { CD.toast('Add the link or paste the transcript'); return; } runRecording(c, c.recording.url ? '' : ta.value); } }, c.recBusy ? 'Reading…' : 'Fill from recording')),
         h('details', null, h('summary', { text: 'Paste a transcript instead' }), h('div', { class: 'in' }, ta)),
-        c.recErr ? h('div', { class: 'banner red', style: 'margin-top:8px', text: c.recErr }) : null);
+        c.recErr ? h('div', { class: 'banner red', style: 'margin-top:8px', text: c.recErr }) : null,
+        !c.recErr && !c.recBusy && c.recNote ? h('div', { class: 'banner green', style: 'margin-top:8px', text: c.recNote }) : null);
       var keys = Object.keys(c.sug || {});
       if (keys.length) rec.appendChild(h('div', { style: 'margin-top:12px' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'From the recording · check before keeping' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm good', onclick: function () { keys.forEach(function (kk) { setPath(c, kk, c.sug[kk]); }); c.sug = {}; CD.save(c); R(); } }, 'Keep all')),
         keys.map(function (kk) { return h('div', { class: 'item sug', style: 'padding-left:10px' }, h('div', { class: 'n' }, h('div', { class: 'label', text: sugLabel(kk) }), h('div', { text: kk === 'followUp.date' ? CD.fmtWhen(c.sug[kk]) : c.sug[kk] })), h('button', { class: 'btn sm good', onclick: function () { setPath(c, kk, c.sug[kk]); delete c.sug[kk]; CD.save(c); R(); } }, 'Keep'), h('button', { class: 'btn sm', onclick: function () { delete c.sug[kk]; CD.save(c); R(); } }, 'Drop')); })));
@@ -482,7 +485,8 @@
     var enrolled = done.filter(function (c) { return c.outcome === 'Enrolled'; }), reserved = done.filter(function (c) { return c.outcome === 'Reserved with deposit'; });
     var local = done.filter(function (c) { return c.recording.score; }).map(function (c) { var s = c.recording.score; return { id: s.id, date: (c.updatedAt || '').slice(0, 10), prospect: c.prospect.name, total: s.total, note: s.note, callTypeLabel: s.callTypeLabel, original: s.original }; });
     var srv = S.who === 'all' ? S.scores : S.scores.filter(function (x) { return S.who === 'me' ? (S.me && x.by === S.me.email) || (x.closer && String(x.closer).toLowerCase() === String(S.closer).toLowerCase()) : x.closer === S.who; });
-    var scores = srv.concat(local.filter(function (l) { return !srv.some(function (s) { return (l.id && s.id === l.id) || (s.prospect === l.prospect && s.date === l.date); }); })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var blank = function (x) { return !x.total && !String(x.note || '').trim() && !(x.weak && x.weak.length); };
+    var scores = srv.filter(function (x) { return !blank(x); }).concat(local.filter(function (l) { return !blank(l); }).filter(function (l) { return !srv.some(function (s) { return (l.id && s.id === l.id) || (s.prospect === l.prospect && s.date === l.date); }); })).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     var avg = scores.length ? Math.round(scores.reduce(function (a, s) { return a + (s.total || 0); }, 0) / scores.length) : null;
     var old = CD.oldSessions().filter(function (e) { return !S.calls['v4_' + String(e.id).replace(/[^A-Za-z0-9._-]/g, '')]; });
     return h('div', { class: 'wrap' }, h('h1', { text: S.who === 'me' ? 'My results' : S.who === 'all' ? 'Everyone\'s results' : S.who + '\'s results' }), who, team,

@@ -457,8 +457,8 @@ async function askClaude(env, { fields, known, closer, typeHint, source }) {
           properties: {
             call_type: { type: 'string', enum: Object.keys(CALL_TYPES), description: 'first = first consultation; followup = later call to clear questions or get the decision; payment = short check-in about paying.' },
             call_type_why: { type: 'string', description: 'One short sentence on why this call type.' },
-            first_scores: { type: 'object', properties: scorePropsFor(RUBRIC), additionalProperties: false, description: 'Only when call_type is "first".' },
-            followup_scores: { type: 'object', properties: scorePropsFor(FOLLOWUP_RUBRIC), additionalProperties: false, description: 'Only when call_type is "followup" or "payment".' },
+            first_scores: { type: 'object', properties: scorePropsFor(RUBRIC), additionalProperties: false, description: 'Required when call_type is "first": a number for every item.' },
+            followup_scores: { type: 'object', properties: scorePropsFor(FOLLOWUP_RUBRIC), additionalProperties: false, description: 'Required when call_type is "followup" or "payment": a number for every item.' },
             outcome: { type: 'string', description: 'How the call ended, in under 8 words (e.g. "Enrolled DFY", "Paying Friday", "Follow-up Nov 12", "Not a fit").' },
             prospect: { type: 'string', description: 'Prospect first and last name as said on the call.' },
             note: { type: 'string', description: 'Two sentences for the closer: the single biggest thing to fix next call, with a quote or moment from this call. If the call was strong, say what to keep doing.' },
@@ -479,32 +479,49 @@ async function askClaude(env, { fields, known, closer, typeHint, source }) {
     (hint ? `The desk has this call marked as: ${CALL_TYPES[hint]} (may be the default; decide from the transcript).\n\n` : '') +
     `TRANSCRIPT${source.title ? ' — ' + source.title : ''}${source.date ? ' (' + source.date + ')' : ''}:\n${text}`;
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: env.CLAUDE_MODEL || CLAUDE_MODEL,
-      max_tokens: 8000,
-      system: SCORE_SYSTEM,
-      tools: [tool],
-      tool_choice: { type: 'auto' },
-      messages: [{ role: 'user', content: userMsg }],
-    }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = (data.error && data.error.message) || res.statusText;
-    const err = new Error(`Claude ${res.status}: ${msg}`); err.status = res.status === 401 ? 500 : 502; throw err;
+  // V5.11.2: the tool call is forced and checked. A reply with no rubric scores (or cut off) is asked for again,
+  // up to 3 tries, and never stored as a 0 / 100.
+  let lastStop = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: env.CLAUDE_MODEL || CLAUDE_MODEL,
+        max_tokens: 16000,
+        system: SCORE_SYSTEM,
+        tools: [tool],
+        tool_choice: { type: 'tool', name: 'fill_desk' },
+        messages: [{ role: 'user', content: userMsg + (attempt > 1 ? '\n\nIMPORTANT: your last answer had no rubric scores. Fill score.first_scores (first consultation) or score.followup_scores (follow-up or payment) with a number for every item, plus the note.' : '') }],
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if ((res.status === 429 || res.status >= 500) && attempt < 3) continue;
+      const msg = (data.error && data.error.message) || res.statusText;
+      const err = new Error(`Claude ${res.status}: ${msg}`); err.status = res.status === 401 ? 500 : 502; throw err;
+    }
+    lastStop = data.stop_reason || '';
+    let use = (data.content || []).find(c => c.type === 'tool_use');
+    if (!use || !use.input) {
+      // some models answer in text instead of calling the tool: take the JSON object out of the text
+      const t = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
+      const m = t.match(/\{[\s\S]*\}/);
+      if (m) { try { use = { input: JSON.parse(m[0]) }; } catch { use = null; } }
+    }
+    if (use && use.input && scoreLooksReal(use.input)) return { input: use.input, data, attempts: attempt };
   }
-  let use = (data.content || []).find(c => c.type === 'tool_use');
-  if (!use || !use.input) {
-    // some models answer in text instead of calling the tool: take the JSON object out of the text
-    const t = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
-    const m = t.match(/\{[\s\S]*\}/);
-    if (m) { try { use = { input: JSON.parse(m[0]) }; } catch { use = null; } }
-    if (!use || !use.input) throw new Error('Claude returned no fields.');
-  }
-  return { input: use.input, data };
+  const err = new Error('The recording was read, but the score came back empty 3 times' + (lastStop ? ' (' + lastStop + ')' : '') + '. Nothing was saved. Press Fill from recording again.');
+  err.status = 502; throw err;
+}
+
+// A real score has rubric numbers that add up to more than 0 and a note for the closer.
+function scoreLooksReal(input) {
+  const sc = input && (input.score || input);
+  if (!sc || typeof sc !== 'object') return false;
+  const sets = [sc.first_scores, sc.followup_scores, sc.scores].filter(o => o && typeof o === 'object');
+  const sum = sets.reduce((t, o) => t + Object.values(o).reduce((a, v) => a + (Number(v) || 0), 0), 0);
+  return sum > 0 && String(sc.note || '').trim().length > 0;
 }
 
 // Turns Claude's score block into the stored score object (total out of 100 on the rubric for the call type).
