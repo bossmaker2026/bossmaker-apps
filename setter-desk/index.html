@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.11.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.12.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.12.0 (Dec 16, 2026): Follow-up bookings are tagged. A booking is a follow-up when its title says follow-up, when the person already had a call marked Showed, or when the contact has the tag first-call-held. Those rows are red with a FOLLOW-UP badge, the date of the earlier call, and the closer's outcome, objection and agreed next step from the Closing Desk where there is one. They get no 1-hour countdown. Fresh bookings (just booked, tomorrow's confirm, quick calls) are green.
   v2.11.0 (Dec 15, 2026): Team tab huddles (Team Inbox 2.6.0). A Huddle button at the top of the Team panel (and on the Whole team row) starts a group call on Google Meet: pick who joins, add a topic, use the team room or paste a new Meet link, and add the Meet's join-by-phone number. Everyone picked gets the link in their Team inbox; those on a desk get a ring with Join, and anyone busy or on a sales call gets the link without a ring. Your Meet opens in a new tab.
   v2.10.0 (Dec 14, 2026): Sean's instant calls to new leads are off (also retries and reminder calls). Text goes first again and Andre calls in his hours. After hours, when a lead texts back asking to talk, Sean calls right away and says upfront he's our AI assistant. An evening and weekend A/B switch for Sean's first call is built in but off.
   v2.9.3 (Dec 14, 2026): When Sean sets a callback for Andre, he says it short ("Andre on the team'll give you a call today at 4") and waits for an answer before saying bye. Those callbacks no longer also land in the "Sean promised you'd reach out" lane, since they are already timed callbacks in the queue.
@@ -2085,10 +2086,12 @@ function bmNewLead(it){
     hl:{email:it.email||"",tz:it.timezone||"",dnd:!!it.dnd,consent:bmConsent(a.smsConsent),message:it.message||"",apptId:it.apptId||"",apptStatus:it.apptStatus||""}};
   if(it.apptId&&(it.lane==="confirm"||it.lane==="justbooked")){l.confirmAppt=bmWhen(it.eventAt)+" (your time) · appt "+it.apptId}
   if(it.bookedAt)l.bookedAt=it.bookedAt;
+  if(it.followUp)l.followUp=it.followUp; /* v2.12.0 */
   /* what came from HighLevel counts as already saved: only the setter's own edits go back as "Setter:" fields */
   l.hlSent=bmSetterFields(l);
   return l;
 }
+function bmFuChanged(a,b){try{return JSON.stringify(a||null)!==JSON.stringify(b||null)}catch(e){return false}}
 /* Adds only what isn't already in the queue. Never changes a row the setter has worked, never re-adds one they removed. */
 function bmMerge(items){
   var added=0,byId={},open={},replied={},i;
@@ -2104,6 +2107,8 @@ function bmMerge(items){
     if((it.lane==="qnb"||it.lane==="partial"||it.lane==="recov"||it.lane==="recovc")&&replied[it.contactId])continue; /* their reply is the row to work */
     /* same appointment already in the queue: a "Just booked" row turns into a normal confirm row after its hour */
     if(it.apptId&&open["appt|"+it.apptId]){var ar=open["appt|"+it.apptId];
+      /* v2.12.0: a booking HighLevel now shows as a follow-up gets the mark (and its context) on the row already here */
+      if(!ar.done&&bmFuChanged(ar.followUp,it.followUp)){if(it.followUp)ar.followUp=it.followUp;else delete ar.followUp;qPush(ar);bmHL.redraw=true}
       /* v1.7.7: the same booking moves forward through its life: just booked -> confirm -> outcome not marked -> no-show */
       var BMPROG={justbooked:0,confirm:1,unmarked:2,noshow:3};
       if(!ar.done&&BMPROG[it.lane]!=null&&BMPROG[ar.status]!=null&&BMPROG[it.lane]>BMPROG[ar.status]){ar.status=it.lane;if(ar.hl)ar.hl.apptStatus=it.apptStatus||"";if(it.lane==="noshow"){ar.logged=false}qPush(ar);bmHL.redraw=true}
@@ -2135,7 +2140,7 @@ var BM_FLASH_MS=5*60000;
 function bmFlashUntil(l){
   var s=STATUSES[l.status]||{};
   /* just booked: flashes until an hour after the booking (the confirm-call window), or until logged */
-  if(l.status==="justbooked"){if(l.logged||l.done)return 0;var b=Date.parse(l.bookedAt||l.addedAt||"");return isNaN(b)?0:b+60*60000}
+  if(l.status==="justbooked"){if(l.logged||l.done||l.followUp)return 0; /* v2.12.0: a follow-up is not a fresh booking: no 1-hour countdown */var b=Date.parse(l.bookedAt||l.addedAt||"");return isNaN(b)?0:b+60*60000}
   if(s.sla!=="5 MIN"||l.logged||l.done)return 0;
   var t=Date.parse(l.addedAt||"");if(isNaN(t))return 0;
   /* backlog pulled in for the first time (submitted long ago) doesn't flash */
@@ -3527,6 +3532,49 @@ function bmSyncHL(d){
   return changed;
 }
 window.bmSyncHL=bmSyncHL;
+/* v2.12.0 (Errol, Dec 16): "It should be tagged follow up so he knows that this is a follow up appointment."
+   "If it's a follow up ... stays red. If it's a fresh one that you should just book, it should be green."
+   Follow-up rows: red, FOLLOW-UP badge, the earlier call's date and the closer's notes, no countdown.
+   Fresh bookings (just booked, tomorrow's confirm, quick call): green. The desk sends nothing. */
+(function(){
+  var APPT={justbooked:1,confirm:1,unmarked:1,noshow:1,quickcall:1},FRESH={justbooked:1,confirm:1,quickcall:1};
+  var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  function day(s){var m=/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(s||""));if(!m)return"";
+    var d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getUTCDay()]+", "+MON[+m[2]-1]+" "+(+m[3])}
+  function ctxLines(f){
+    var a=[];
+    a.push("Follow-up, not a new lead."+(f.prevAt?" They had their call"+(f.prevTitle?" ("+f.prevTitle+")":"")+" on "+day(f.prevAt)+".":" Booked as a follow-up to an earlier call."));
+    if(f.outcome)a.push("Closer's outcome: "+f.outcome+(f.closer?" ("+f.closer+")":""));
+    if(f.objection)a.push("Objection: "+f.objection);
+    if(f.next)a.push("Agreed next step: "+f.next);
+    if(f.notes)a.push("Closer's notes: "+f.notes);
+    return a.join("\n");
+  }
+  var ACT="Follow-up to a call they already had with Errol. Don't re-qualify or pitch. Confirm the day and time in their zone and that they'll join from a computer, and read the context below before you reach out.";
+  var d0=bmDecorate;
+  bmDecorate=function(l,row,det){
+    var r=d0(l,row,det);
+    try{
+      if(!l||!APPT[l.status])return r;
+      var f=l.followUp,who=row.querySelector(".who");
+      if(f){
+        row.classList.add("bm-fu");row.classList.remove("bm-fresh");
+        if(who)who.insertBefore(bmEl("span","bmfu-badge","FOLLOW-UP"),who.firstChild);
+        var lane=row.querySelector(".bmf-lane");
+        if(lane)lane.textContent=l.status==="justbooked"?"Follow-up booked":l.status==="confirm"?"Confirm follow-up call":(lane.textContent+" (follow-up)");
+        var bar=row.querySelector(".bmf-bar");
+        if(bar&&!qOpenDetails[l.id]){var sp=bar.querySelector(".bmf-sp");bar.insertBefore(bmEl("span","bmfu-sum",f.prevAt?"after their "+day(f.prevAt)+" call":"after an earlier call"),sp||null)}
+        var act=row.querySelector(".do");if(act&&(l.status==="justbooked"||l.status==="confirm"))act.textContent=ACT;
+        var sla=row.querySelector(".qsla");if(sla&&l.status==="justbooked")sla.textContent="DAY BEFORE";
+        var c=bmEl("div","bmfu-ctx",ctxLines(f));var db=row.querySelector(".qdbtn");row.insertBefore(c,db||null);
+      }else if(FRESH[l.status]){
+        row.classList.add("bm-fresh");
+        if(who&&!who.querySelector(".bmnewbadge"))who.insertBefore(bmEl("span","bmfu-badge fresh","FIRST CALL"),who.firstChild);
+      }
+    }catch(e){if(window.console)console.warn("follow-up:",e&&e.message)}
+    return r;
+  };
+})();
 
   qRender();
   show(cur,false);
@@ -3689,5 +3737,17 @@ window.bmSyncHL=bmSyncHL;
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
 })();
 </script>
+<style>
+/* v2.12.0: follow-up bookings red, fresh bookings green */
+.qrow.bm-fu{border-left:5px solid var(--crit)!important;background:color-mix(in srgb,var(--crit) 9%,var(--bg))}
+.qrow.bm-fresh{border-left:5px solid var(--ok)!important;background:color-mix(in srgb,var(--ok) 9%,var(--bg))}
+@keyframes bmflashok{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px var(--ok)}}
+.qrow.bmflash.bm-fresh{animation-name:bmflashok}
+.qrow.bm-fresh .bmnewbadge{background:var(--ok)}
+.bmfu-badge{display:inline-block;margin:0 6px 0 0;padding:1px 7px;border-radius:5px;font-size:11px;font-weight:800;letter-spacing:.04em;color:#fff;background:var(--crit);white-space:nowrap}
+.bmfu-badge.fresh{background:var(--ok)}
+.bmfu-ctx{flex:1 1 100%;font-size:13px;color:var(--ink);background:color-mix(in srgb,var(--crit) 10%,var(--bg));border-left:3px solid var(--crit);border-radius:6px;padding:6px 9px;white-space:pre-wrap}
+.bmf-bar .bmfu-sum{font-size:12.5px;color:var(--crit);font-weight:600}
+</style>
 <script src="team-inbox.js?v=2.6.0" data-desk="setter"></script>
 </body></html>

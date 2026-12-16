@@ -11,6 +11,7 @@
 // POST /api/contact/:id/triage (one outcome tag + a note). Qualified rows now use the exact application time.
 // v1.9.4 adds POST /api/contact/:id/priority: adds or removes the tag setter-priority (the desk's Priority flag).
 // v2.0.0 adds the shared called-log (/api/touches, /api/whoami) that the Closing Desk reads and writes too.
+// v2.12.0 marks follow-up bookings on queue rows (followUp: earlier call + the Closing Desk's notes on it).
 //
 // Settings (Pages > Settings > Variables and Secrets):
 //   GHL_TOKEN       (secret)  Private Integration "Setter Desk bridge", sub-account "The Boss Maker"
@@ -342,7 +343,7 @@ async function buildQueue(env) {
   for (const r of apptRows) {
     const c = known.get(r.a.contactId) || { id: r.a.contactId, contactName: r.a.title || '' };
     items.push(row(r.lane, c, fieldsOf(c, defs), new Date(r.start).toISOString(), {
-      apptId: r.a.id, apptStatus: r.st, calendarId: r.a.calendarId || '',
+      apptId: r.a.id, apptStatus: r.st, calendarId: r.a.calendarId || '', apptTitle: String(r.a.title || '').slice(0, 120),
       bookedAt: r.booked ? new Date(r.booked).toISOString() : '',
     }));
   }
@@ -373,7 +374,70 @@ async function buildQueue(env) {
     }
   } catch (e) { /* no D1 or no promises yet */ }
 
+  // v2.12.0 (Errol, Dec 16): mark follow-up bookings so the setter can tell them from fresh ones.
+  try { await markFollowUps(env, items); } catch (e) { /* the queue still works without the follow-up marks */ }
+
   return { at: new Date(now).toISOString(), complete, items };
+}
+
+// v2.12.0 (Errol, Dec 16): "It should be tagged follow up so he knows that this is a follow up appointment."
+// A booking is a follow-up when its title says follow-up (the closer's follow-up booking), when the person already
+// had a call marked Showed before this one, or when the contact carries the tag first-call-held. The row gets
+// followUp: { why, prevAt, prevTitle, outcome, objection, next, notes, closer } for context on the desk.
+const FOLLOWUP_TITLE = /follow[\s-]*up/i;
+const HELD_TAG = 'first-call-held';
+const FU_LANES = { justbooked: 1, confirm: 1, unmarked: 1, noshow: 1, quickcall: 1 };
+async function markFollowUps(env, items) {
+  const rows = items.filter(x => FU_LANES[x.lane] && x.apptId && x.contactId);
+  if (!rows.length) return;
+  // each person's own appointments (all calendars), capped to stay inside the subrequest limit
+  const ids = [...new Set(rows.map(r => r.contactId))].slice(0, 10);
+  const hist = new Map();
+  await Promise.all(ids.map(id => ghl(env, `/contacts/${enc(id)}/appointments`, '2021-07-28')
+    .then(r => { hist.set(id, (r && (r.events || r.appointments)) || []); }).catch(() => null)));
+  const fuIds = new Set();
+  for (const r of rows) {
+    const evs = hist.get(r.contactId) || [];
+    const me = evs.find(e => e.id === r.apptId);
+    const title = String((me && me.title) || r.apptTitle || '');
+    // this endpoint gives local times without a zone ("2026-12-16 09:45:00"), so compare within it as text
+    const myStart = me ? String(me.startTime || '') : '';
+    const prev = evs.filter(e => e.id !== r.apptId && !e.deleted &&
+        String(e.appointmentStatus || e.status || '').toLowerCase() === 'showed' &&
+        (!myStart || String(e.startTime || '') < myStart))
+      .sort((a, b) => String(b.startTime || '').localeCompare(String(a.startTime || '')))[0];
+    const byTitle = FOLLOWUP_TITLE.test(title);
+    const byTag = (r.tags || []).some(t => String(t).toLowerCase() === HELD_TAG);
+    if (!byTitle && !prev && !byTag) continue;
+    r.followUp = {
+      why: byTitle ? 'title' : prev ? 'earlier call' : 'tag',
+      prevAt: prev ? String(prev.startTime || '').slice(0, 16) : '',
+      prevTitle: prev ? String(prev.title || '').slice(0, 100) : '',
+    };
+    fuIds.add(r.contactId);
+  }
+  // the closer's record of the earlier call (Closing Desk, same D1 store): outcome, objection, agreed next step
+  if (!env.DB || !fuIds.size) return;
+  const desk = new Map();
+  await Promise.all([...fuIds].slice(0, 10).map(id =>
+    env.DB.prepare("SELECT data FROM docs WHERE coll = 'closercalls' AND data LIKE ? ORDER BY updated_at DESC LIMIT 3")
+      .bind('%"contactId":"' + id.replace(/[%_"]/g, '') + '"%').all()
+      .then(res => {
+        for (const x of (res.results || [])) {
+          let d = null; try { d = JSON.parse(x.data); } catch { continue; }
+          if (d && d.contactId === id && (d.outcome || d.objection || (d.followUp && d.followUp.what) || d.notes)) { desk.set(id, d); break; }
+        }
+      }).catch(() => null)));
+  for (const r of rows) {
+    const d = r.followUp && desk.get(r.contactId);
+    if (!d) continue;
+    r.followUp.outcome = clip(String(d.outcome || ''), 80);
+    r.followUp.objection = clip(String(d.objection || ''), 200);
+    r.followUp.next = clip(String((d.followUp && d.followUp.what) || ''), 200);
+    r.followUp.notes = clip(String(d.notes || ''), 240);
+    r.followUp.closer = clip(String(d.closer || ''), 40);
+    if (!r.followUp.prevAt && d.apptTime) r.followUp.prevAt = String(d.apptTime).slice(0, 16);
+  }
 }
 
 function row(lane, c, f, eventAt, extra) {
