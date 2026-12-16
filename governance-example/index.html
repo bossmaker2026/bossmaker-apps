@@ -128,7 +128,9 @@ section{padding:110px 0}
 .portrait{aspect-ratio:4/5;border-radius:24px;background:linear-gradient(160deg,var(--navy2),var(--navy));position:relative;overflow:hidden;box-shadow:var(--shadow);display:flex;align-items:flex-end;padding:30px;color:#fff}
 .portrait:before{content:"";position:absolute;inset:0;background:radial-gradient(400px 300px at 70% 20%,rgba(201,164,92,.3),transparent 70%)}
 .portrait .init{position:absolute;top:50%;left:50%;transform:translate(-50%,-62%);font-family:Fraunces,serif;font-size:120px;color:rgba(255,255,255,.12)}
-.portrait .cap{position:relative}
+.portrait .cap{position:relative;z-index:2}
+.portrait .ph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+.portrait:after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,transparent 50%,rgba(6,14,27,.85))}
 .portrait .cap b{font-family:Fraunces,serif;font-size:22px;display:block}
 .portrait .cap span{font-size:14px;color:rgba(255,255,255,.7)}
 .cred blockquote{font-family:Fraunces,serif;font-size:clamp(24px,2.6vw,32px);line-height:1.35;margin:18px 0 28px}
@@ -300,10 +302,11 @@ footer a{color:var(--gold2)}
 
 <section class="cred">
   <div class="wrap">
-    <div class="portrait rv"><div class="init">SR</div><div class="cap"><b>Founder and Lead Instructor</b><span>Sample profile for this example</span></div></div>
+    <div class="portrait rv"><div class="init">AS</div><img class="ph" src="founder.jpg" alt="Abiola Samuel, founder" onerror="this.remove()"><div class="cap"><b>Abiola Samuel</b><span>Founder and Lead Instructor (example profile)</span></div></div>
     <div class="rv d1">
       <span class="eyebrow">Why us</span>
       <blockquote>"Policy only works when people are trained to follow it. I spent 16 years making sure federal training held up. Now I help institutions do the same with AI."</blockquote>
+      <p style="font-weight:600;margin:-12px 0 24px;color:var(--slate)">Abiola Samuel, Founder</p>
       <div class="creds">
         <div><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>16 years in federal employee learning and development</div>
         <div><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>Certified federal law enforcement instructor</div>
