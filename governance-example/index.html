@@ -215,6 +215,15 @@ form .btn{width:100%;justify-content:center;margin-top:6px}
 .kpis span{font-size:14px;color:rgba(255,255,255,.65)}
 .case .note{margin-top:22px;font-size:13px;color:rgba(255,255,255,.45)}
 @media(max-width:900px){.ba{grid-template-columns:1fr}.mid svg{transform:rotate(90deg)}.kpis{grid-template-columns:1fr 1fr}}
+.modal{position:fixed;inset:0;z-index:100;background:rgba(6,14,27,.72);backdrop-filter:blur(6px);display:grid;place-items:center;padding:20px;opacity:0;pointer-events:none;transition:opacity .3s}
+.modal.on{opacity:1;pointer-events:auto}
+.mbox{position:relative;background:#fff;border-radius:24px;padding:36px;max-width:440px;width:100%;transform:translateY(20px);transition:transform .35s cubic-bezier(.2,.8,.2,1);box-shadow:0 40px 80px -20px rgba(0,0,0,.6)}
+.modal.on .mbox{transform:none}
+.mbox h3{font-size:22px;margin:14px 0 6px}
+.mbox .x{position:absolute;top:14px;right:16px;border:0;background:none;font-size:28px;line-height:1;color:var(--slate);cursor:pointer;width:44px;height:44px}
+.ring{width:56px;height:56px;border-radius:50%;background:var(--navy);display:grid;place-items:center;animation:pulse 2s infinite}
+.ring svg{width:24px;height:24px;stroke:var(--gold2);fill:none;stroke-width:1.8}
+.mbox .ok{display:none;padding:30px 0 10px}
 footer{background:#060e1b;color:rgba(255,255,255,.5);padding:44px 0;font-size:13px}
 footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 footer a{color:var(--gold2)}
@@ -237,7 +246,7 @@ footer a{color:var(--gold2)}
       <a href="#process">Process</a>
       <a href="#programs">Programs</a>
       <a href="#faq">FAQ</a>
-      <a href="tel:+12025550147">(202) 555-0147</a>
+      <a href="#" class="callbtn" data-call>Speak to us now</a>
       <a href="#brief" class="btn btn-gold">Book a Briefing</a>
     </div>
   </div>
@@ -402,7 +411,7 @@ footer a{color:var(--gold2)}
     <form class="rv d1" id="f" onsubmit="return go(event)">
       <div id="fields">
         <h3>Request your briefing</h3>
-        <div class="fs">Prefer to talk now? Call (202) 555-0147 or text (202) 555-0183.</div>
+        <div class="fs">Prefer to talk now? <a href="#" data-call style="color:var(--gold);font-weight:600">Speak to us now</a></div>
         <div class="f2"><div><label>Full name</label><input required placeholder="Jordan Lee"></div><div><label>Work email</label><input required type="email" placeholder="name@agency.gov"></div></div>
         <label>Organization</label><input required placeholder="Organization name">
         <label>Organization type</label>
@@ -414,10 +423,27 @@ footer a{color:var(--gold2)}
   </div>
 </section>
 
+<div class="modal" id="callm" role="dialog" aria-modal="true" aria-labelledby="ct">
+  <div class="mbox">
+    <button class="x" type="button" data-close aria-label="Close">&times;</button>
+    <div id="cform">
+      <div class="ring"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3.1 19.5 19.5 0 01-6-6A19.8 19.8 0 012.1 4.2 2 2 0 014.1 2h3a2 2 0 012 1.7c.1.9.4 1.8.7 2.7a2 2 0 01-.5 2.1L8 9.8a16 16 0 006 6l1.3-1.3a2 2 0 012.1-.4c.9.3 1.8.6 2.7.7a2 2 0 011.7 2z"/></svg></div>
+      <h3 id="ct">Unfortunately we're busy right now and can't take your call.</h3>
+      <p class="fs">Please leave your number and we'll get back to you at our earliest convenience.</p>
+      <form onsubmit="return callgo(event)" style="padding:0;box-shadow:none">
+        <label>Name</label><input required placeholder="Your name">
+        <label>Phone number</label><input required type="tel" placeholder="(555) 123-4567">
+        <label>Message (optional)</label><input placeholder="What can we help with?">
+        <button class="btn btn-gold" type="submit">Submit <span class="arrow">&rarr;</span></button>
+      </form>
+    </div>
+    <div class="ok" id="cok" style="display:none"><b>Thank you.</b>We'll call you back shortly.</div>
+  </div>
+</div>
+
 <footer>
   <div class="wrap">
-    <span>Sentinel Readiness Group &middot; Washington, DC &middot; (202) 555-0147 &middot; Not affiliated with any government agency.</span>
-    <span>Concept site by <a href="https://thebossmaker.com">The Boss Maker</a></span>
+    <span>Sentinel Readiness Group is not affiliated with any government agency.</span>
   </div>
 </footer>
 
@@ -428,6 +454,11 @@ function count(el){const t=+el.dataset.count,s=el.dataset.suf||'',d=1400,st=perf
 const co=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){count(e.target);co.unobserve(e.target)}}),{threshold:.5});
 document.querySelectorAll('[data-count]').forEach(el=>co.observe(el));
 setTimeout(()=>document.querySelectorAll('.bar i').forEach(b=>b.style.width=b.dataset.w+'%'),500);
+document.querySelectorAll('[data-call]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();document.getElementById('callm').classList.add('on')}));
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>document.getElementById('callm').classList.remove('on')));
+document.getElementById('callm').addEventListener('click',e=>{if(e.target.id==='callm')e.currentTarget.classList.remove('on')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('callm').classList.remove('on')});
+function callgo(e){e.preventDefault();document.getElementById('cform').style.display='none';document.getElementById('cok').style.display='block';return false}
 function go(e){e.preventDefault();document.getElementById('fields').style.display='none';document.getElementById('ok').style.display='block';return false}
 </script>
 </body>
