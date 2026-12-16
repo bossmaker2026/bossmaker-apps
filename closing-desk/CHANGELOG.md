@@ -1,5 +1,11 @@
 # Closing Desk changelog
 
+## 5.10.1 (Dec 16, 2026)
+- Text Meet link now names whoever is signed in to the desk: "Hi [first name], this is Savannah from The Boss Maker (not a bot). I'm joining our scheduled meeting now." It used to always say Errol.
+- The name is the closer's saved name, else the one from their sign-in. Savannah's two personal sign-in addresses map to Savannah, and andrae@thebossmaker.com to Andrae. A personal address with no known name no longer becomes a made-up name; the desk asks for the name once and saves it.
+- With no name known, the text says "this is The Boss Maker team (not a bot). We're joining our scheduled meeting now."
+- A text nobody has edited follows whoever has the call open; an edited text stays as typed. Reset text rebuilds it with the current name. Nothing else changed.
+
 ## 5.10.0 (Dec 16, 2026)
 Errol's script fixes from the sales call review, and one exact line to say.
 - Say next: a card at the top of every call step shows the one exact line to say now, and a short Steering line for where the prospect is being led. "Said it. Next line" moves to the next line; the full step stays below.
