@@ -58,3 +58,11 @@ jobs:
             --data '{"type":"CNAME","name":"governance","content":"bm-governance-example.pages.dev","proxied":true}' | jq '{success, errors}'
           sleep 20
           curl -sS "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains/governance.thebossmaker.com" -H "Authorization: Bearer $CF_TOKEN" | jq '{status: .result.status, verification: .result.verification_data, validation: .result.validation_data.status}'
+      - name: Ask Cloudflare to re-check both custom domains and show their status
+        continue-on-error: true
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for D in www.tdues.com governance.thebossmaker.com; do
+            curl -sS -X PATCH "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains/$D" -H "Authorization: Bearer $CF_TOKEN" | jq "{d: \"$D\", status: .result.status, validation: .result.validation_data.status, err: .errors}"
+          done
