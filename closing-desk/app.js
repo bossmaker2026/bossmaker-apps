@@ -216,9 +216,17 @@
     var a = (S.appts || []).find(function (x) { return x.id === c.apptId; });
     return (a && a.meetLink) || '';
   }
+  // v5.10.1 (Errol, Dec 16): the text names whoever is signed in to the desk (the closer's saved name, else the
+  // name from their sign-in). With no name known it speaks for the team instead of saying Errol.
+  function closerFirst() {
+    var n = String(S.closer || (S.me && S.me.name) || '').trim().split(/\s+/)[0] || '';
+    return n ? n.charAt(0).toUpperCase() + n.slice(1) : '';
+  }
   function meetText(c, link) {
     var first = String(c.prospect.name || '').trim().split(/\s+/)[0] || 'there';
-    return 'Hi ' + first + ', this is Errol from The Boss Maker (not a bot). I\'m joining our scheduled meeting now. ' + link;
+    var me = closerFirst();
+    if (!me) return 'Hi ' + first + ', this is The Boss Maker team (not a bot). We\'re joining our scheduled meeting now. ' + link;
+    return 'Hi ' + first + ', this is ' + me + ' from The Boss Maker (not a bot). I\'m joining our scheduled meeting now. ' + link;
   }
   function smsHref(phone, text) {
     var num = String(phone || '').replace(/[^\d+]/g, '');
@@ -227,14 +235,15 @@
   function meetCard(c) {
     var link = meetFor(c), p = c.prospect;
     if (!link) return h('div', { class: 'card', id: 'cd-meet' }, h('div', { class: 'label', text: 'Google Meet' }), h('p', { class: 'muted small', style: 'margin:6px 0 0', text: 'No Meet link on this booking.' }));
-    if (c._smsText == null) c._smsText = meetText(c, link);
+    var who = closerFirst(); // a text nobody edited follows whoever is signed in now (a call can be opened on another closer's desk)
+    if (c._smsText == null || (c._smsAuto !== false && c._smsWho !== who)) { c._smsText = meetText(c, link); c._smsAuto = true; c._smsWho = who; }
     var box = c._smsOpen ? h('div', { style: 'margin-top:10px' },
       h('label', { class: 'label', text: p.phone ? 'Text to ' + p.phone : 'Text (no phone on file, copy it instead)' }),
-      h('textarea', { id: 'cd-meet-text', style: 'margin-top:6px;min-height:80px', value: c._smsText, oninput: function (e) { c._smsText = e.target.value; var a = document.getElementById('cd-meet-sms'); if (a) a.href = smsHref(p.phone, c._smsText); } }),
+      h('textarea', { id: 'cd-meet-text', style: 'margin-top:6px;min-height:80px', value: c._smsText, oninput: function (e) { c._smsText = e.target.value; c._smsAuto = false; var a = document.getElementById('cd-meet-sms'); if (a) a.href = smsHref(p.phone, c._smsText); } }),
       h('div', { class: 'row', style: 'margin-top:6px' },
         p.phone ? h('a', { id: 'cd-meet-sms', class: 'btn sm primary', href: smsHref(p.phone, c._smsText) }, 'Open in Messages') : null,
         h('button', { class: 'btn sm', onclick: function () { var t = c._smsText; (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { CD.toast('Copied'); }, function () { var ta = document.getElementById('cd-meet-text'); if (ta) { ta.select(); try { document.execCommand('copy'); CD.toast('Copied'); } catch (e) { CD.toast('Select the text and copy it'); } } }); } }, 'Copy'),
-        h('button', { class: 'btn sm', onclick: function () { c._smsText = meetText(c, link); R(); } }, 'Reset text')),
+        h('button', { class: 'btn sm', onclick: function () { c._smsText = meetText(c, link); c._smsAuto = true; c._smsWho = closerFirst(); R(); } }, 'Reset text')),
       h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Nothing is sent from here. Open in Messages fills the text in your own messaging app, and you press Send.' })) : null;
     return h('div', { class: 'card', id: 'cd-meet' }, h('div', { class: 'label', text: 'Google Meet' }),
       h('div', { class: 'row', style: 'margin-top:8px' },

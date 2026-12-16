@@ -44,7 +44,7 @@ export default {
       try { return await inboxRoute(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
     if (parts[1] === 'whoami') {
-      try { return await whoami(env, user); } catch (e) { return json({ email: user, name: touchGuessName(user) }); }
+      try { return await whoami(env, user); } catch (e) { return json({ email: user, name: KNOWN_NAMES[user] || (user.endsWith('@thebossmaker.com') ? touchGuessName(user) : '') }); }
     }
     if (parts[1] === 'live') {
       try { return await live(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
@@ -794,7 +794,9 @@ async function followups(env) {
 
 
 // ---------- V5.1: who is signed in ----------
-const KNOWN_NAMES = { 'hello@thebossmaker.com': 'Errol', 'errol.henry@gmail.com': 'Errol' };
+// v5.10.1: Savannah (closer from Dec 21) signs in with a personal address for now, so her name is set here
+// rather than guessed from it. Andrae is the setter.
+const KNOWN_NAMES = { 'hello@thebossmaker.com': 'Errol', 'errol.henry@gmail.com': 'Errol', 'andrae@thebossmaker.com': 'Andrae', 'osugradtx@gmail.com': 'Savannah', 'thesavannahrossi@gmail.com': 'Savannah' };
 async function whoami(env, user) {
   if (env.DB) {
     try {
@@ -805,7 +807,10 @@ async function whoami(env, user) {
   }
   const map = {};
   String(env.CLOSER_NAMES || '').split(',').forEach(p => { const [e, n] = p.split('='); if (e && n) map[e.trim().toLowerCase()] = n.trim(); });
-  return json({ email: user, name: map[user] || KNOWN_NAMES[user] || touchGuessName(user) });
+  // A guess from the address is only used for a company address (first@thebossmaker.com). A personal address
+  // like abc123@gmail.com gives no name, so the desk asks the closer to type it once (it is then saved).
+  const guess = user.endsWith('@thebossmaker.com') ? touchGuessName(user) : '';
+  return json({ email: user, name: map[user] || KNOWN_NAMES[user] || guess });
 }
 
 // ---------- V5.1: live pillars ----------
