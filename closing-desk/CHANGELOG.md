@@ -1,5 +1,18 @@
 # Closing Desk changelog
 
+## 5.12.0 (Dec 16, 2026)
+Each closer gets a coaching board, a smart follow-up after every call, and a name prompt on first use. 5.11.0 stays on main for rollback until this is approved.
+- My numbers tab (next to Team): the closer's own calls held, show rate, close rate, cash collected and average call score by call type, with follow-ups pending and no-shows. Each number shows four marks: You, Your goal, Top closer pace and Team average. Top closer pace is a labeled target set a little above the closer's own numbers, not a person. Team average shows only once two or more closers have calls.
+- Your goals: each closer sets their own targets (close rate, calls held per week, show rate, cash per month, call score) and why it matters to them. Saved per closer and editable. Only the closer can change their goals.
+- What to improve: overdue follow-ups first, then the two biggest gaps against goal or pace with a tip for each, then the weakest part of the call from the scores.
+- Today's list: follow-ups due, no-shows to rebook, Qualified didn't book leads not called today (from HighLevel, read only), recordings to add, and one practice drill. Items tick themselves off when the desk sees them done, and the closer can tick them by hand. Kept per day so Errol can see completion.
+- Privacy: a closer sees only their own board and results. The owner (hello@ and errol.henry@, or OWNER_EMAILS) sees every closer, with a table of close rate vs goal, held per week, cash and today's list done. The server refuses a closer reading or changing another closer's goals or list.
+- A thin strip on the home, prepare and results screens shows close rate (30 days) against goal and pace, and the next item on today's list. Never shown on a live call.
+- Inbox button: opens the closer's Boss Maker Gmail in a new browser tab (Gmail can't load inside the desk). Uses the sign-in when it is a company address, otherwise asks once and remembers it on that computer.
+- Your follow-up, written from this call: on Complete appointment, "Write my follow-up" reads the whole call (the Fathom link, a pasted transcript, or what the desk heard live) and writes a text and an email to that one person: what they said, their open objection, the cost of waiting they described and the agreed next step, in the closer's voice. No em dashes, no lists or bold, none of the stock phrases people spot as AI (those are taken out, and anything left is flagged). Links only the exact plain https://thebossmaker.com and https://thebossmaker.com/success-stories; any other link is removed. The closer edits it in place. Open in Gmail and Open in Messages only open a draft; nothing is sent from the desk. The old templates stay under "Standard follow-up templates".
+- Name first: with no name set, a pulsing "First, your name" card is the first thing on every screen but a live call, and the name box in the top bar pulses. The name stays in the browser and follows the sign-in, and tags calls, scores, My numbers, follow-ups, the Text Meet link and today's list.
+- whoami now says whether the person is the owner. Nothing else changed.
+
 ## 5.11.0 (Dec 16, 2026)
 Follow-up calls are scored on their own terms.
 - Before scoring, the recording reader decides what kind of call it was: First consultation, Follow-up, or Payment check-in. It goes by the call itself, not only by the type picked on the desk, since that is often left at the default.

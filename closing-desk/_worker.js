@@ -15,6 +15,8 @@
 //                   falls back to the browser's own speech recognition (the closer's mic only).
 //   CLOSER_NAMES    (optional) email=Name pairs, comma separated, e.g. jane@x.com=Jane. A name a closer types is saved too.
 //   LIVE_MODEL      (optional) Claude model for the live pillar check. Default below.
+//   OWNER_EMAILS    (optional, v5.12.0) comma list of people who see every closer's coaching board.
+//                   Default: hello@thebossmaker.com, errol.henry@gmail.com
 //
 // The whole project must sit behind Cloudflare Access (Zero Trust > Access > Applications).
 // Access adds the Cf-Access-Authenticated-User-Email header; requests without it are refused.
@@ -34,6 +36,9 @@ export default {
       return json({ error: 'Not signed in. Open the desk through its Cloudflare Access login.' }, 401);
     }
     const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+    if (parts[1] === 'followup-draft') { // v5.12.0
+      try { return await followupDraft(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
     if (parts[1] === 'recording') {
       try { return await recording(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
     }
@@ -47,7 +52,7 @@ export default {
       try { return await inboxRoute(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
     if (parts[1] === 'whoami') {
-      try { return await whoami(env, user); } catch (e) { return json({ email: user, name: KNOWN_NAMES[user] || (user.endsWith('@thebossmaker.com') ? touchGuessName(user) : '') }); }
+      try { return await whoami(env, user); } catch (e) { return json({ email: user, name: KNOWN_NAMES[user] || (user.endsWith('@thebossmaker.com') ? touchGuessName(user) : ''), owner: isOwner(env, user) }); }
     }
     if (parts[1] === 'live') {
       try { return await live(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
@@ -534,6 +539,87 @@ function buildScore(input, { typeHint }) {
   };
 }
 
+// ---------- v5.12.0: follow-up text and email drafted from the call itself ----------
+// POST /api/followup-draft  body: { url?: Fathom share link, transcript?: text (pasted or the live transcript),
+//   prospect: {name, background, role}, closer, outcome, objection, nextStep, nextDate, desk: {label: value} }
+// Returns { text, subject, email, warnings[] }. Nothing is sent: the closer edits, copies and sends it themselves.
+const FU_LINKS = ['https://thebossmaker.com/success-stories', 'https://thebossmaker.com'];
+const FU_STOCK = [/i hope (this|you)[^.!?]*(finds|well|doing)[^.!?]*[.!?]?/gi, /just (wanted|reaching|checking|following)[^.!?]*?(to |in |up )/gi, /happy to /gi, /at your earliest convenience/gi,
+  /let me know if you (have any|need anything)[^.!?]*[.!?]?/gi, /don'?t hesitate to[^.!?]*[.!?]?/gi, /feel free to /gi, /circling back/gi, /touching base/gi, /(i )?wanted to take a moment[^.!?]*[.!?]?/gi];
+const FU_SYSTEM = `You write the follow-up a Boss Maker closer sends after a sales call, as the closer, in the closer's own voice.
+Boss Maker helps people start or grow a business. The prospect just spoke with the closer.
+
+Read the whole call first. Work out who this person is: what they want, why now, what is in the way, what they are afraid of, how they talk, what moved them on the call, and the real objection that is still open. Then write to that one person. It must be impossible to send this message to anyone else.
+
+What the message does:
+- Picks up from something specific they said on the call, in close to their own words, so they feel heard.
+- Speaks to their open objection directly and calmly, the way the closer would in person, using what they said (their reason, their numbers, their situation). Never argue, never pressure, never invent urgency.
+- Keeps them moving: reminds them of the result they said they want and the cost of waiting they described, then names the one next step that was agreed (with its day or time if there is one).
+- Sounds like a warm, genuine person who liked talking to them. Plain, natural sentences. Contractions are fine.
+
+Hard rules:
+- First person as the closer. Never mention AI, the desk, a transcript or a recording.
+- No em dashes or en dashes anywhere. Use commas or full stops.
+- No markdown, no bold, no bullet points or numbered lists, no headings, no emoji.
+- None of these phrases or anything like them: "I hope this finds you well", "I hope you're doing well", "just wanted to", "just checking in", "happy to", "at your earliest convenience", "don't hesitate", "feel free", "touching base", "circling back", "let me know if you have any questions".
+- No promises of income or results. Do not invent facts, numbers, dates, prices or names that the call does not contain.
+- Links: only if it truly helps, and then only these exact plain addresses, written in full on their own: https://thebossmaker.com or https://thebossmaker.com/success-stories. No other links. Never a payment link.
+- Text message: 1 to 3 short sentences, no greeting line, no sign-off.
+- Email: start with "Hi" and their first name on its own line, then 2 short paragraphs (about 60 to 140 words in all), then the closer's first name alone on the last line. Subject: short, lower-key, specific to them, no clickbait.
+- If the outcome was a no or not a fit, write a kind, short close-out that leaves the door open, with no push.
+- If they enrolled, write a warm welcome that confirms the next step, with no selling.`;
+
+function cleanFollowup(t) {
+  let s = String(t || '').replace(/\r/g, '');
+  s = s.replace(/\s*[—–]\s*/g, ', ').replace(/ -- /g, ', ');
+  s = s.replace(/\*\*|__/g, '').replace(/^[ \t]*(#+|[-*•]|\d+[.)])[ \t]+/gm, '');
+  // the stock openers people spot as written by a machine: drop the sentence, or the filler word
+  s = s.replace(/[^.!?\n]*\bI hope (this|you|your|all|everything)\b[^.!?\n]*\b(finds|well|good|great|going)\b[^.!?\n]*[.!?]?[ \t]*/gi, '');
+  s = s.replace(/\b(I )?just (wanted|reaching|checking|following)\b/gi, (m, i, w) => (i ? 'I ' : '') + w).replace(/(^|[.!?]\s+|\n)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  // keep only the two allowed links, written plain
+  s = s.replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, '$2');
+  s = s.replace(/https?:\/\/[^\s)>\]]+/g, u => { const v = u.replace(/[.,;:!?]+$/, ''); const tail = u.slice(v.length); const ok = FU_LINKS.find(l => v.replace(/\/+$/, '') === l); return ok ? ok + tail : ''; });
+  s = s.replace(/,\s*,/g, ',').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return s;
+}
+function stockWarnings(t) { const w = []; for (const r of FU_STOCK) { r.lastIndex = 0; const m = String(t).match(r); if (m) w.push(m[0].trim()); } return w; }
+
+async function followupDraft(request, env, user) {
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project.' }, 500);
+  const b = await request.json().catch(() => ({}));
+  let source;
+  if (b.url && /fathom\.video\/share\//.test(String(b.url))) source = await fathomTranscript(String(b.url));
+  else if (b.transcript && String(b.transcript).trim().length > 300) source = { kind: 'text', title: '', date: '', text: String(b.transcript) };
+  else return json({ error: 'Add the Fathom link (or paste the transcript) first, so the follow-up is written from this call.' }, 400);
+  const p = b.prospect || {}, desk = b.desk && typeof b.desk === 'object' ? b.desk : {};
+  const first = String(p.name || '').trim().split(/\s+/)[0] || '';
+  const closer = String(b.closer || '').trim(), closerFirst = closer.split(/\s+/)[0] || '';
+  const deskLines = Object.keys(desk).slice(0, 30).map(k => `- ${k}: ${String(desk[k]).slice(0, 300)}`).filter(l => !/: $/.test(l));
+  const userMsg = `Prospect: ${p.name || 'unknown'}${first ? ' (first name ' + first + ')' : ''}${p.role ? ', ' + p.role : ''}.\n` +
+    (p.background ? `From their application: ${String(p.background).slice(0, 800)}\n` : '') +
+    `Closer (you): ${closer || 'the closer'}${closerFirst ? ' (sign the email ' + closerFirst + ')' : ''}.\n` +
+    `Outcome the closer logged: ${b.outcome || 'not logged yet'}.\n` +
+    (b.objection ? `Open objection the closer logged: ${b.objection}\n` : '') +
+    (b.nextStep ? `Agreed next step: ${b.nextStep}${b.nextDate ? ' (' + b.nextDate + ')' : ''}\n` : '') +
+    (deskLines.length ? `Notes from the desk:\n${deskLines.join('\n')}\n` : '') +
+    `\nTRANSCRIPT${source.date ? ' (' + source.date + ')' : ''}:\n${source.text.slice(-150000)}`;
+  const tool = { name: 'followup', description: 'The follow-up text message and email for this one prospect.', input_schema: { type: 'object', properties: {
+    read: { type: 'string', description: 'Two sentences for the closer only: what drives this person and the open objection you wrote to. Not sent.' },
+    text: { type: 'string', description: 'The text message.' }, subject: { type: 'string' }, email: { type: 'string', description: 'The email body, greeting line to sign-off.' } }, required: ['read', 'text', 'subject', 'email'] } };
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 2000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'tool', name: 'followup' }, messages: [{ role: 'user', content: userMsg }] }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error('Claude ' + res.status + ': ' + ((data.error && data.error.message) || res.statusText)); e.status = 502; throw e; }
+  const use = (data.content || []).find(c => c.type === 'tool_use');
+  if (!use || !use.input) return json({ error: 'No draft came back. Try again.' }, 502);
+  const out = { read: cleanFollowup(use.input.read), text: cleanFollowup(use.input.text), subject: cleanFollowup(use.input.subject).replace(/\n/g, ' '), email: cleanFollowup(use.input.email), source: source.kind === 'fathom' ? 'Fathom recording' : 'call transcript', by: user };
+  out.warnings = stockWarnings(out.text + '\n' + out.email);
+  return json(out);
+}
+
 async function recording(request, env, user) {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project (Settings > Variables and Secrets).' }, 500);
@@ -677,6 +763,17 @@ function decodeEntities(s) {
 
 // ---------- shared store (same table and routes as the Setter Desk; needs the DB binding) ----------
 const STORE_COLLS = new Set(['closerscores', 'closercalls', 'closers']); // closercalls: V5 call records; closers: name per sign-in email (V5.1)
+// v5.12.0 (Errol, Dec 16): coaching board. coachgoals: one doc per closer (id = sign-in email) with the goals they set.
+// coachdone: one doc per closer per day (id = email:YYYY-MM-DD) with the daily actions and which were checked off.
+// A closer reads and writes only their own docs; an owner (OWNER_EMAILS) reads everyone's.
+const COACH_COLLS = new Set(['coachgoals', 'coachdone']);
+COACH_COLLS.forEach(c => STORE_COLLS.add(c));
+const DEFAULT_OWNERS = ['hello@thebossmaker.com', 'errol.henry@gmail.com'];
+function isOwner(env, user) {
+  const list = String(env.OWNER_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+  return (list.length ? list : DEFAULT_OWNERS).includes(String(user || '').toLowerCase());
+}
+function coachOwnId(id, user) { const u = String(user || '').toLowerCase(); return id === u || id.startsWith(u + ':'); }
 const STORE_ID = /^[A-Za-z0-9._:@+-]{1,200}$/;
 let storeReady = false;
 async function ensureStore(env) {
@@ -690,6 +787,14 @@ async function store(request, env, url, parts, user) {
   const coll = parts[2] || '', id = parts[3] || '';
   if (!STORE_COLLS.has(coll) || parts.length > 4) return json({ error: 'Not found' }, 404);
   if (id && !STORE_ID.test(id)) return json({ error: 'Bad id' }, 400);
+  const coach = COACH_COLLS.has(coll), owner = isOwner(env, user);
+  if (coach && id && !owner && !coachOwnId(id, user)) return json({ error: 'You can only see your own coaching board.' }, 403);
+  if (coach && id && request.method !== 'GET' && !coachOwnId(id, user)) return json({ error: 'Only the closer can change their own goals and checklist.' }, 403);
+  if (coach && request.method === 'GET' && !id && !owner) {
+    const u = user.toLowerCase();
+    const { results } = await env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? AND (id = ? OR id LIKE ?) ORDER BY updated_at DESC LIMIT 200').bind(coll, u, u + ':%').all();
+    return json({ docs: (results || []).map(r => ({ id: r.id, data: JSON.parse(r.data) })) });
+  }
   if (request.method === 'GET' && id) {
     const r = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind(coll, id).first();
     return json(r ? { exists: true, data: JSON.parse(r.data) } : { exists: false });
@@ -929,7 +1034,7 @@ async function whoami(env, user) {
     try {
       await ensureStore(env);
       const r = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind('closers', user).first();
-      if (r) { const d = JSON.parse(r.data); if (d && d.name) return json({ email: user, name: String(d.name), saved: true }); }
+      if (r) { const d = JSON.parse(r.data); if (d && d.name) return json({ email: user, name: String(d.name), saved: true, owner: isOwner(env, user) }); }
     } catch (e) { /* fall through */ }
   }
   const map = {};
@@ -937,7 +1042,7 @@ async function whoami(env, user) {
   // A guess from the address is only used for a company address (first@thebossmaker.com). A personal address
   // like abc123@gmail.com gives no name, so the desk asks the closer to type it once (it is then saved).
   const guess = user.endsWith('@thebossmaker.com') ? touchGuessName(user) : '';
-  return json({ email: user, name: map[user] || KNOWN_NAMES[user] || guess });
+  return json({ email: user, name: map[user] || KNOWN_NAMES[user] || guess, owner: isOwner(env, user) });
 }
 
 // ---------- V5.1: live pillars ----------

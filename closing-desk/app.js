@@ -1,4 +1,4 @@
-/* Closing Desk V5 — home, prepare, wrap-up, results, boot. */
+/* Closing Desk V5 — home, prepare, wrap-up, results, boot. v5.12.0: My numbers (coach.js), Inbox button, closers see only their own results. */
 (function () {
   'use strict';
   var CD = window.CD, BM = CD.BM, h = CD.h, S = CD.S, P = CD.plans, L = CD.live;
@@ -107,7 +107,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.11.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.12.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -118,6 +118,9 @@
     if (S.screen !== 'home') kids.push(h('button', { class: 'btn sm', onclick: function () { go('home', null); } }, 'Today'));
     if (S.screen === 'home' || S.screen === 'results') kids.push(viewSwitch());
     kids.push(h('button', { class: 'btn sm' + (S.screen === 'results' ? ' on' : ''), onclick: function () { go('results', null); loadScores(); } }, 'My results'));
+    // v5.12.0: the coaching board (coach.js) and a one-click Boss Maker inbox
+    kids.push(h('button', { id: 'cb-btn', class: 'btn sm' + (S.screen === 'coach' ? ' on' : ''), onclick: function () { go('coach', null); if (CD.coachLoad) CD.coachLoad(); } }, 'My numbers'));
+    kids.push(h('button', { class: 'btn sm', title: 'Opens your Boss Maker Gmail in a new browser tab', onclick: function () { if (CD.openInbox) CD.openInbox(); } }, 'Inbox'));
     kids.push(h('input', { class: 'who' + (S.closer ? '' : ' need'), style: 'width:160px;padding:5px 9px', placeholder: 'Your name', title: (S.me && S.me.email ? 'Signed in as ' + S.me.email + '. ' : '') + BM.q.closer.why, value: S.closer, onchange: function (e) { CD.setCloser(e.target.value); var cc = CD.cur(); if (cc && !cc.enrolled) { cc.closer = S.closer; if (S.me && S.me.email) cc.closerEmail = S.me.email; CD.save(cc); } R(); } }));
     kids.push(h('button', { class: 'btn sm' + (S.private ? ' on' : ''), title: 'Private: calls you start while this is on are not saved anywhere. They are gone when you close or reload the desk.', onclick: function () { CD.setPrivate(!S.private); R(); } }, S.private ? 'Private: on' : 'Private'));
     if (S.private) kids.push(h('span', { class: 'badge red', text: 'Not saving' })); else
@@ -416,8 +419,9 @@
       var sc = c.recording.score;
       if (sc) k.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'One thing for your next call' }), h('span', { class: 'spacer' }), h('b', { text: sc.total + ' / 100' })), h('p', { style: 'margin:8px 0 0', text: sc.note || '' }), sc.redLine ? h('div', { class: 'banner red', style: 'margin-top:8px', text: sc.redLine }) : null,
         h('div', { class: 'small faint', style: 'margin-top:6px', text: CD.scoreBasis(sc) })));
+      if (c.outcome && CD.fuDraftBox) k.push(CD.fuDraftBox(c)); // v5.12.0: follow-up written from this call
       var dk = draftKey(c), txt = CD.fillText(BM.Zb[dk], c), em = BM.Jb[dk];
-      if (c.outcome) k.push(h('details', null, h('summary', { text: 'Follow-up text, email and HighLevel note' }), h('div', { class: 'in' },
+      if (c.outcome) k.push(h('details', null, h('summary', { text: 'Standard follow-up templates and HighLevel note' }), h('div', { class: 'in' },
         h('div', { class: 'row' }, h('div', { class: 'label', text: 'Text' }), h('button', { class: 'btn sm', onclick: function () { CD.copy(txt); } }, 'Copy')), h('pre', { class: 'copy', text: txt }),
         h('div', { class: 'row', style: 'margin-top:12px' }, h('div', { class: 'label', text: 'Email · ' + em.subject }), h('button', { class: 'btn sm', onclick: function () { CD.copy(CD.fillText(em.body, c)); } }, 'Copy')), h('pre', { class: 'copy', text: CD.fillText(em.body, c) }),
         h('div', { class: 'row', style: 'margin-top:12px' }, h('div', { class: 'label', text: 'HighLevel note' }), h('button', { class: 'btn sm', onclick: function () { CD.copy(crmNote(c)); } }, 'Copy')), h('pre', { class: 'copy', text: crmNote(c) }),
@@ -470,11 +474,12 @@
     return { booked: list.length, held: held.length, noShow: list.length - held.length, enrolled: en, reserved: rs, rate: held.length ? Math.round(100 * (en + rs) / held.length) : null };
   }
   function results() {
+    var isOwner = !!(S.me && S.me.owner); if (!isOwner) S.who = 'me'; // v5.12.0: a closer sees only their own results
     var allDone = calls().filter(function (c) { return c.status === 'done' && c.outcome !== 'Cancelled' && c.outcome !== 'Rescheduled'; });
     var names = []; allDone.forEach(function (c) { var n = closerOf(c); if (names.indexOf(n) < 0) names.push(n); });
     var mine = function (c) { return CD.isMine(c); };
     var done = S.who === 'all' ? allDone : S.who === 'me' ? allDone.filter(mine) : allDone.filter(function (c) { return closerOf(c) === S.who; }), held = done.filter(function (c) { return c.outcome !== 'No-show'; });
-    var who = h('div', { class: 'chips', style: 'margin:10px 0 0' }, [['me', 'Me' + (S.closer ? ' (' + S.closer + ')' : '')], ['all', 'Everyone']].concat(names.filter(function (n) { return n.toLowerCase() !== String(S.closer).toLowerCase(); }).map(function (n) { return [n, n]; })).map(function (o) {
+    var who = !isOwner ? null : h('div', { class: 'chips', style: 'margin:10px 0 0' }, [['me', 'Me' + (S.closer ? ' (' + S.closer + ')' : '')], ['all', 'Everyone']].concat(names.filter(function (n) { return n.toLowerCase() !== String(S.closer).toLowerCase(); }).map(function (n) { return [n, n]; })).map(function (o) {
       return h('button', { class: 'chip' + (S.who === o[0] ? ' on' : ''), onclick: function () { S.who = o[0]; R(); } }, o[1]);
     }));
     var team = S.who === 'all' && names.length ? h('div', { class: 'card' }, h('h2', { text: 'By closer' }), h('table', { class: 'tbl' }, h('tr', null, ['Closer', 'Calls', 'Held', 'No-shows', 'Enrolled', 'Reserved', 'Close rate'].map(function (t) { return h('th', { text: t }); })),
@@ -502,6 +507,7 @@
     else if (S.screen === 'prep' && c) body = prep(c);
     else if (S.screen === 'wrap' && c) body = wrap(c);
     else if (S.screen === 'results') body = results();
+    else if (S.screen === 'coach' && CD.coachView) body = CD.coachView();
     else { S.screen = 'home'; body = home(); }
     root.innerHTML = ''; root.appendChild(header());
     (Array.isArray(body) ? body : [body]).forEach(function (b) { if (b) (Array.isArray(b) ? b : [b]).forEach(function (x) { if (x) root.appendChild(x); }); });
