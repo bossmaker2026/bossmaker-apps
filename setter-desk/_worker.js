@@ -13,6 +13,8 @@
 // v2.0.0 adds the shared called-log (/api/touches, /api/whoami) that the Closing Desk reads and writes too.
 // v2.12.0 marks follow-up bookings on queue rows (followUp: earlier call + the Closing Desk's notes on it).
 // v2.13.2 retries HighLevel 429 (busy) answers up to 3 times.
+// v2.14.0 sends every upcoming booking (7 days): lane 'confirmnow' for calls today or tomorrow (Eastern), with
+//         touch 'dayof' / 'daybefore' and callDay, so the desk puts a call-to-confirm row at the top.
 // v2.13.0 adds POST /api/contact/:id/expect (what-to-expect video + booking link) and /api/contact/:id/pause
 //         (tag automations-paused; HighLevel workflow "Setter Desk: pause automations when Andrae takes over"
 //         removes the lead from the follow-up workflows). A manual send from the desk pauses automations too,
@@ -38,7 +40,10 @@ const SUBMITTED_TAG = 'app-v2-submitted';
 const QUALIFIED_DAYS = 14;   // qualified applicants who haven't booked, applied in the last N days
 const PARTIAL_DAYS = 3;
 const REPLY_DAYS = 3;
-const CONFIRM_HOURS = 48;
+const CONFIRM_HOURS = 48;   // (before v2.14.0) the confirm window
+const CONFIRM_DAYS = 7;     // v2.14.0: upcoming bookings shown on the desk
+const etDayOf = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const nextDay = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10); };
 const NOSHOW_DAYS = 3;
 // v1.7.9: recovery call lane. Old leads (applied before Sendblue went live, Oct 29) are tagged recovery-nov.
 const RECOVERY_TAG = 'recovery-nov';
@@ -314,15 +319,24 @@ async function buildQueue(env) {
     items.push(row(booked.has(c.id) ? 'triagebk' : 'triage', c, f, new Date(applied).toISOString(), {}));
   }
 
-  // 3. Calls in the next 48 hours to confirm, and fresh no-shows
+  // 3. Upcoming calls to confirm (v2.14.0: every booking in the next 7 days), and fresh no-shows
+  const todayET = etDayOf(now);
+  const tomorrowET = nextDay(todayET);
   const needContact = new Set();
   const apptRows = [];
   for (const a of appts) {
     const st = String(a.appointmentStatus || a.status || '').toLowerCase();
     const start = Date.parse(a.startTime);
     if (!a.contactId || isNaN(start)) continue;
-    let lane = '';
-    if (start > now && start - now <= CONFIRM_HOURS * 3600 * 1000 && st !== 'cancelled' && st !== 'invalid' && st !== 'noshow') lane = 'confirm';
+    let lane = '', touch = '', callDay = '';
+    // v2.14.0 (Errol, Dec 16): every upcoming booking shows. A call today or tomorrow (Eastern) is 'confirmnow',
+    // top of the queue, for Andrae to call and confirm. Later calls show as 'confirm' and move up the day before.
+    if (start > now && start - now <= CONFIRM_DAYS * DAY && !['cancelled', 'invalid', 'noshow', 'showed'].includes(st)) {
+      callDay = etDayOf(start);
+      if (callDay === todayET) { lane = 'confirmnow'; touch = 'dayof'; }
+      else if (callDay === tomorrowET) { lane = 'confirmnow'; touch = 'daybefore'; }
+      else { lane = 'confirm'; touch = 'ahead'; }
+    }
     if (st === 'noshow' && now - start <= NOSHOW_DAYS * DAY) lane = 'noshow';
     // v1.7.7: the call time has passed (45-min call + 15 min) and nobody marked Showed / No-show / Cancelled
     if (!lane && start + 60 * 60 * 1000 < now && now - start <= NOSHOW_DAYS * DAY &&
@@ -331,7 +345,7 @@ async function buildQueue(env) {
     const booked = Date.parse(a.dateAdded || a.createdAt || '') || 0;
     if (start > now && booked && now - booked <= 60 * 60 * 1000 && st !== 'cancelled' && st !== 'invalid' && st !== 'noshow') lane = 'justbooked';
     if (!lane) continue;
-    apptRows.push({ lane, a, start, st, booked });
+    apptRows.push({ lane, a, start, st, booked, touch: lane === 'justbooked' || lane === 'confirm' || lane === 'confirmnow' ? (touch || 'ahead') : '', callDay: callDay || etDayOf(start) });
     if (!known.has(a.contactId)) needContact.add(a.contactId);
   }
 
@@ -361,6 +375,7 @@ async function buildQueue(env) {
     items.push(row(r.lane, c, fieldsOf(c, defs), new Date(r.start).toISOString(), {
       apptId: r.a.id, apptStatus: r.st, calendarId: r.a.calendarId || '', apptTitle: String(r.a.title || '').slice(0, 120),
       bookedAt: r.booked ? new Date(r.booked).toISOString() : '',
+      touch: r.touch || '', callDay: r.callDay || '',
     }));
   }
   for (const cv of convs) {
@@ -402,7 +417,7 @@ async function buildQueue(env) {
 // followUp: { why, prevAt, prevTitle, outcome, objection, next, notes, closer } for context on the desk.
 const FOLLOWUP_TITLE = /follow[\s-]*up/i;
 const HELD_TAG = 'first-call-held';
-const FU_LANES = { justbooked: 1, confirm: 1, unmarked: 1, noshow: 1, quickcall: 1 };
+const FU_LANES = { justbooked: 1, confirm: 1, confirmnow: 1, unmarked: 1, noshow: 1, quickcall: 1 };
 async function markFollowUps(env, items) {
   const rows = items.filter(x => FU_LANES[x.lane] && x.apptId && x.contactId);
   if (!rows.length) return;

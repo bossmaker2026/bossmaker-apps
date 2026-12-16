@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.13.2— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.14.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.14.0 (Dec 16, 2026): every booked consultation call shows on the desk. Calls today or tomorrow sit at the top as Call to confirm, with the note "Make sure you call this person to confirm", a call script and the no-answer texts filled with their name and time. A booking whose row was already removed comes back the day before, and again on the day unless they confirmed. They confirmed records the YES. Nothing sends by itself.
   v2.13.2 (Dec 16, 2026): When HighLevel says it is busy (429), the desk waits a moment and tries again, up to 3 times, so Pause, Resume, Send what to expect and Send don't fail right after the queue loads.
   v2.13.1 (Dec 16, 2026): Open any HighLevel contact on the desk: add #contact= and the contact id to the desk address and its Profile &amp; hand-off opens in a panel, without adding a row to the queue. Used to test on the QA Test contact.
   v2.13.0 (Dec 16, 2026): Andrae's ask. Profile &amp; hand-off has a Take over section: Send what to expect sends the 11-minute what-to-expect video and the booking page by email and text in one click (texts follow the usual rules, and anything held says why), and Pause automations / Resume automations. Sending any message from the desk pauses the automations for that lead by itself. Paused adds the tag automations-paused; the HighLevel workflow "Setter Desk: pause automations when Andrae takes over" then takes the lead out of the follow-up workflows (WF1, WF4, WF5, WF14, WF15, Sean new-lead calls, the two nurture workflows) and also runs when Andrae replies from inside HighLevel. Booking confirmations and reminders keep going. Sean skips paused leads. Resume lifts the flag but does not restart workflows the lead already left.
@@ -1509,7 +1510,7 @@ var STATUSES={
   linkreq:{label:"Replied — wants the link",pr:-1,sla:"NOW",act:"Send the Link reply right away, then log it in HighLevel.",script:11},
   today:{label:"Question about today's call",pr:2,sla:"NOW",act:"Answer right after link replies. Time or call-link question: just answer it, in their zone. Moving it: the copy buttons below are the Reschedule save. No independent chase: HighLevel sends the reminders.",script:7},
   reply:{label:"Open reply waiting",pr:4,sla:"4 STAFFED HRS",act:"Reply yourself. Automations pause for this lead when you do.",script:-1},
-  confirm:{label:"Tomorrow's call — confirm",pr:5,sla:"10 AM THEIRS",act:"Day-before confirm at 10 AM their time — one detail from their application, ask for YES. Text in their Sendblue thread, or by SMS only with consent, else email. After the YES, ask the 4 prep questions (goal, 1 to 10, hours, who else decides) and put the answers in their notes and the Decision-makers fields.",script:5},
+  confirm:{label:"Upcoming call: confirm the day before",pr:5,sla:"DAY BEFORE",act:"Day-before confirm at 10 AM their time — one detail from their application, ask for YES. Text in their Sendblue thread, or by SMS only with consent, else email. After the YES, ask the 4 prep questions (goal, 1 to 10, hours, who else decides) and put the answers in their notes and the Decision-makers fields.",script:5},
   noshow:{label:"First no-show just happened",pr:3,sla:"15 MIN",act:"First check the HighLevel appointment status. Showed: send nothing. Blank: ask Errol, don't contact. No-show: one attempt, call + the no-show save text. If it doesn't book, stop.",script:6},
   review:{label:"Review — Errol decides",pr:6,sla:"ROUTE",act:"Don't call or text, and never say they qualify. Errol handles Review.",script:-1},
   stop2:{label:"Second no-show — Lost",pr:6,sla:"ROUTE",act:"Do NOT rebook. Mark it Lost in HighLevel. Only Errol can override.",script:-1},
@@ -1519,8 +1520,11 @@ var STATUSES={
 };
 STATUSES.partial={label:"Partial application — didn't finish",pr:1.5,sla:"TODAY",act:"They started the 2-page application and left before submitting. A phone on the row means they reached page 2 (contact details). Call, call again: help them finish the application or book. Don't start a Sendblue thread; with text consent and no answer, tell Errol.",script:-1};
 STATUSES.justbooked={label:"Just booked — confirm now",pr:-0.5,sla:"1 HOUR",act:"Booked in the last hour. Call now: use one detail from their application, confirm the time in their zone, and ask them to reply YES to the booking text. Same-day or next-day calls matter most. Also get what they do, their field, and who else is part of the decision (the form no longer asks). Put it in notes.",script:5};
+/* v2.14.0 (Errol, Dec 16): "Get these people right now, today, now." Every call booked for today or tomorrow is a
+   call-to-confirm row at the top of the queue. The call script and the no-answer texts are on the row (Open). */
+STATUSES.confirmnow={label:"Call to confirm: today or tomorrow",pr:-0.8,sla:"CALL TODAY",act:"Make sure you call this person to confirm. Use the call script below. No answer: send the confirm text (Text in their Sendblue thread, or by SMS only with consent, else email), then press Mark called. They say YES: press They confirmed.",script:-1};
 STATUSES.unmarked={label:"Call passed — outcome not marked",pr:3.5,sla:"ASK ERROL",act:"The call time has passed and HighLevel shows no Showed, No-show or Cancelled. Don't call or text them. Ask Errol in Slack whether it happened; he marks it, and the row moves on by itself.",script:-1};
-var SORDER=["linkreq","justbooked","neww","qnb","partial","today","noshow","unmarked","reply","confirm","recovc","recov","review","stop2","paid"];
+var SORDER=["linkreq","confirmnow","justbooked","neww","qnb","partial","today","noshow","unmarked","reply","confirm","recovc","recov","review","stop2","paid"];
 (function(){var sel=$("q-status");for(var i=0;i<SORDER.length;i++){var o=document.createElement("option");o.value=SORDER[i];o.textContent=STATUSES[SORDER[i]].label;sel.appendChild(o)}})();
 
 var leads=lsGet("leads")||[];
@@ -2087,7 +2091,8 @@ function bmNewLead(it){
     canJoin:"",dmSupport:"",restrictions:"",proofConcern:"",nextAction:"",humanConfirm:"",confirmAppt:"",triage:"",callNotes:"",
     proSituation:a.background||"",obstacle:"",bookingState:"",leadSource:bmSource(it.tags),whatChanged:"",priceAsked:0,
     hl:{email:it.email||"",tz:it.timezone||"",dnd:!!it.dnd,consent:bmConsent(a.smsConsent),message:it.message||"",apptId:it.apptId||"",apptStatus:it.apptStatus||""}};
-  if(it.apptId&&(it.lane==="confirm"||it.lane==="justbooked")){l.confirmAppt=bmWhen(it.eventAt)+" (your time) · appt "+it.apptId}
+  if(it.apptId&&(it.lane==="confirm"||it.lane==="confirmnow"||it.lane==="justbooked")){l.confirmAppt=bmWhen(it.eventAt)+" (your time) · appt "+it.apptId}
+  if(it.touch){l.touch=it.touch;l.callDay=it.callDay||""} /* v2.14.0 */
   if(it.bookedAt)l.bookedAt=it.bookedAt;
   if(it.followUp)l.followUp=it.followUp; /* v2.12.0 */
   /* what came from HighLevel counts as already saved: only the setter's own edits go back as "Setter:" fields */
@@ -2096,6 +2101,40 @@ function bmNewLead(it){
 }
 function bmFuChanged(a,b){try{return JSON.stringify(a||null)!==JSON.stringify(b||null)}catch(e){return false}}
 /* Adds only what isn't already in the queue. Never changes a row the setter has worked, never re-adds one they removed. */
+/* v2.14.0 (Errol, Dec 16): "Make sure you call this person to confirm ... the day before type thing."
+   A booking gets a call-to-confirm the day before its call, and again on the day for anyone not confirmed yet.
+   ar = the row already on the desk for this booking (open or removed), it = what HighLevel sends now.
+   Returns true when the row changed. */
+var BM_TOUCH_STAGE={ahead:0,daybefore:1,dayof:2};
+function bmDayStart(d){var t=Date.parse(String(d||"")+"T00:00:00-05:00");return isNaN(t)?0:t}
+function bmPrevDay(d){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d||""));if(!m)return"";return new Date(Date.UTC(+m[1],+m[2]-1,+m[3]-1)).toISOString().slice(0,10)}
+function bmLastTouch(l){
+  var ts=[],t;
+  if(l.touchAt)ts.push(Date.parse(l.touchAt));
+  if(l.done&&l.logged&&l.doneAt)ts.push(Date.parse(l.doneAt));
+  try{t=window.BM_FOCUS&&window.BM_FOCUS.state.touch[l.ghlId];if(t&&t.last&&t.last.at)ts.push(Date.parse(t.last.at))}catch(e){}
+  var best=0;for(var i=0;i<ts.length;i++){if(!isNaN(ts[i])&&ts[i]>best)best=ts[i]}return best;
+}
+function bmConfirmTouch(ar,it){
+  var ch=false;
+  if(it.eventAt&&ar.eventAt!==it.eventAt){ar.eventAt=it.eventAt;ar.confirmAppt=bmWhen(it.eventAt)+" (your time) · appt "+it.apptId;ch=true} /* moved */
+  if(it.callDay&&ar.callDay!==it.callDay){ar.callDay=it.callDay;ch=true}
+  var manual=!ar.done&&!({justbooked:1,confirm:1,confirmnow:1})[ar.status]; /* the setter moved it to a lane of their own */
+  if((BM_TOUCH_STAGE[ar.touch]||0)>=BM_TOUCH_STAGE[it.touch]&&ar.touch){
+    /* this touch is already on the row: an open "just booked" / "upcoming" row becomes a call-to-confirm row */
+    if(!ar.done&&!manual&&ar.status!=="confirmnow"){ar.status="confirmnow";ch=true}
+    if(ch)qPush(ar);return ch;
+  }
+  ar.touch=it.touch;ch=true;
+  if(manual){qPush(ar);return ch}
+  var since=it.touch==="dayof"?it.callDay:bmPrevDay(it.callDay);
+  var covered=bmLastTouch(ar)>=bmDayStart(since)||(it.touch==="dayof"&&ar.humanConfirm==="replied");
+  if(covered){if(!ar.done&&ar.status!=="confirmnow")ar.status="confirmnow";qPush(ar);return ch}
+  ar.status="confirmnow";ar.logged=false;
+  if(ar.done){ar.done=false;delete ar.doneAt;delete ar.autoOut;delete ar.autoOutAt}
+  if(ar.hl)ar.hl.apptStatus=it.apptStatus||ar.hl.apptStatus||"";
+  qPush(ar);return ch;
+}
 function bmMerge(items){
   var added=0,byId={},open={},replied={},i;
   for(i=0;i<leads.length;i++){
@@ -2112,8 +2151,10 @@ function bmMerge(items){
     if(it.apptId&&open["appt|"+it.apptId]){var ar=open["appt|"+it.apptId];
       /* v2.12.0: a booking HighLevel now shows as a follow-up gets the mark (and its context) on the row already here */
       if(!ar.done&&bmFuChanged(ar.followUp,it.followUp)){if(it.followUp)ar.followUp=it.followUp;else delete ar.followUp;qPush(ar);bmHL.redraw=true}
+      /* v2.14.0: a call today or tomorrow needs Andrae's call, even if the booking's row was worked or removed earlier */
+      if(it.lane==="confirmnow"){if(bmConfirmTouch(ar,it))bmHL.redraw=true;continue}
       /* v1.7.7: the same booking moves forward through its life: just booked -> confirm -> outcome not marked -> no-show */
-      var BMPROG={justbooked:0,confirm:1,unmarked:2,noshow:3};
+      var BMPROG={justbooked:0,confirm:1,confirmnow:1.5,unmarked:2,noshow:3};
       if(!ar.done&&BMPROG[it.lane]!=null&&BMPROG[ar.status]!=null&&BMPROG[it.lane]>BMPROG[ar.status]){ar.status=it.lane;if(ar.hl)ar.hl.apptStatus=it.apptStatus||"";if(it.lane==="noshow"){ar.logged=false}qPush(ar);bmHL.redraw=true}
       continue}
     var l=bmNewLead(it);
@@ -2651,7 +2692,7 @@ if(window.claude&&window.claude.use){
   if(secQ){fold(secQ.querySelector("p.sub"),"How the queue works","bmdet-how");fold(secQ.querySelector(".qform"),"Add a lead by hand","bmdet-add")}
 
   var GROUPS=[["all","All"],["pri","Priority"],["now","Act now"],["reply","Replies"],["confirm","Calls to confirm"],["recovery","Recovery calls"],["other","Other"]];
-  var GMAP={linkreq:"reply",reply:"reply",neww:"now",qnb:"now",partial:"now",today:"now",noshow:"now",justbooked:"confirm",confirm:"confirm",unmarked:"confirm",recov:"recovery",recovc:"recovery",triage:"now",triagebk:"confirm"};
+  var GMAP={linkreq:"reply",reply:"reply",neww:"now",qnb:"now",partial:"now",today:"now",noshow:"now",justbooked:"confirm",confirm:"confirm",confirmnow:"confirm",unmarked:"confirm",recov:"recovery",recovc:"recovery",triage:"now",triagebk:"confirm"};
   var filt="all",chips={},chipbar=null;
   if(rows){
     chipbar=document.createElement("div");chipbar.className="bmlanes";
@@ -3366,7 +3407,7 @@ if(window.claude&&window.claude.use){
   try{BMF.who=localStorage.getItem("bm-who")||""}catch(e){}
   var BMF_OUT={noanswer:"no answer",spoke:"spoke",voicemail:"left a voicemail"};
   var BMF_SINK={qnb:1,neww:1,partial:1,recov:1,recovc:1,triage:1,noshow:1};
-  var BMF_LBL={qnb:"Didn't book",neww:"New application",linkreq:"Wants the link",today:"Question about today's call",reply:"Replied",confirm:"Confirm tomorrow's call",noshow:"No-show",review:"Review: Errol decides",stop2:"Second no-show",paid:"Paid client",recovc:"Recovery: cancelled call",recov:"Recovery",partial:"Partial application",justbooked:"Just booked",unmarked:"Outcome not marked",quickcall:"Quick call",triage:"Triage",triagebk:"Triage, booked anyway"};
+  var BMF_LBL={qnb:"Didn't book",neww:"New application",linkreq:"Wants the link",today:"Question about today's call",reply:"Replied",confirm:"Upcoming call",confirmnow:"Call to confirm",noshow:"No-show",review:"Review: Errol decides",stop2:"Second no-show",paid:"Paid client",recovc:"Recovery: cancelled call",recov:"Recovery",partial:"Partial application",justbooked:"Just booked",unmarked:"Outcome not marked",quickcall:"Quick call",triage:"Triage",triagebk:"Triage, booked anyway"};
   var BMF_CLASH=2*3600000;
   function bmfLast(l){var t=l&&l.ghlId?BMF.touch[l.ghlId]:null;return t&&t.last?t.last:null}
   function bmfIsToday(x){return !!x&&new Date(x.at).toDateString()===new Date().toDateString()}
@@ -3531,7 +3572,7 @@ if(window.claude&&window.claude.use){
    Never touches: rows the setter added by hand, rows the setter moved to a lane of their own
    (new qualified, wants the link, question about today's call, review, second no-show, paid client),
    or rows already removed by the setter. */
-var BM_HL_LANES={qnb:1,partial:1,recov:1,recovc:1,triage:1,triagebk:1,confirm:1,noshow:1,unmarked:1,justbooked:1,quickcall:1,reply:1,seanpromise:1};
+var BM_HL_LANES={qnb:1,partial:1,recov:1,recovc:1,triage:1,triagebk:1,confirm:1,confirmnow:1,noshow:1,unmarked:1,justbooked:1,quickcall:1,reply:1,seanpromise:1};
 var BM_DAY=86400000,BM_PARTIAL_DAYS=3,BM_TRIAGE_DAYS=7,BM_REPLY_DAYS=3;
 function bmAged(l,now){
   var t=Date.parse(l.eventAt||l.addedAt||"");if(isNaN(t))return false;
@@ -3582,7 +3623,7 @@ window.bmSyncHL=bmSyncHL;
    Follow-up rows: red, FOLLOW-UP badge, the earlier call's date and the closer's notes, no countdown.
    Fresh bookings (just booked, tomorrow's confirm, quick call): green. The desk sends nothing. */
 (function(){
-  var APPT={justbooked:1,confirm:1,unmarked:1,noshow:1,quickcall:1},FRESH={justbooked:1,confirm:1,quickcall:1};
+  var APPT={justbooked:1,confirm:1,confirmnow:1,unmarked:1,noshow:1,quickcall:1},FRESH={justbooked:1,confirm:1,confirmnow:1,quickcall:1};
   var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   function day(s){var m=/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(s||""));if(!m)return"";
     var d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getUTCDay()]+", "+MON[+m[2]-1]+" "+(+m[3])}
@@ -3606,10 +3647,10 @@ window.bmSyncHL=bmSyncHL;
         row.classList.add("bm-fu");row.classList.remove("bm-fresh");
         if(who)who.insertBefore(bmEl("span","bmfu-badge","FOLLOW-UP"),who.firstChild);
         var lane=row.querySelector(".bmf-lane");
-        if(lane)lane.textContent=l.status==="justbooked"?"Follow-up booked":l.status==="confirm"?"Confirm follow-up call":(lane.textContent+" (follow-up)");
+        if(lane)lane.textContent=l.status==="justbooked"?"Follow-up booked":(l.status==="confirm"||l.status==="confirmnow")?"Confirm follow-up call":(lane.textContent+" (follow-up)");
         var bar=row.querySelector(".bmf-bar");
         if(bar&&!qOpenDetails[l.id]){var sp=bar.querySelector(".bmf-sp");bar.insertBefore(bmEl("span","bmfu-sum",f.prevAt?"after their "+day(f.prevAt)+" call":"after an earlier call"),sp||null)}
-        var act=row.querySelector(".do");if(act&&(l.status==="justbooked"||l.status==="confirm"))act.textContent=ACT;
+        var act=row.querySelector(".do");if(act&&(l.status==="justbooked"||l.status==="confirm"||l.status==="confirmnow"))act.textContent=ACT;
         var sla=row.querySelector(".qsla");if(sla&&l.status==="justbooked")sla.textContent="DAY BEFORE";
         var c=bmEl("div","bmfu-ctx",ctxLines(f));var db=row.querySelector(".qdbtn");row.insertBefore(c,db||null);
       }else if(FRESH[l.status]){
@@ -3617,6 +3658,62 @@ window.bmSyncHL=bmSyncHL;
         if(who&&!who.querySelector(".bmnewbadge"))who.insertBefore(bmEl("span","bmfu-badge fresh","FIRST CALL"),who.firstChild);
       }
     }catch(e){if(window.console)console.warn("follow-up:",e&&e.message)}
+    return r;
+  };
+})();
+
+/* v2.14.0 (Dec 16, 2026): call-to-confirm. Errol: "Put a note. Make sure you call this person to confirm."
+   Every booked call shows when it is and, the day before and the day of, sits at the top as a call for Andrae,
+   with the call script and the no-answer texts filled in. Nothing sends by itself: Andrae calls and texts. */
+(function(){
+  function etDay(ms){return new Date(ms).toLocaleDateString("en-CA",{timeZone:"America/New_York"})}
+  function addDay(d,n){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(d||"");if(!m)return"";return new Date(Date.UTC(+m[1],+m[2]-1,+m[3]+n)).toISOString().slice(0,10)}
+  function okTz(z){if(!z)return"";try{new Intl.DateTimeFormat("en-US",{timeZone:z});return z}catch(e){return""}}
+  function tm(iso,z){return new Date(iso).toLocaleTimeString("en-US",{timeZone:z,hour:"numeric",minute:"2-digit",timeZoneName:"short"})}
+  function dayWord(iso){
+    var d=etDay(Date.parse(iso)),t=etDay(Date.now());
+    if(d===t)return"today";if(d===addDay(t,1))return"tomorrow";
+    return"on "+new Date(iso).toLocaleDateString("en-US",{timeZone:"America/New_York",weekday:"long",month:"short",day:"numeric"});
+  }
+  function first(l){return String(l.name||"").trim().split(/\s+/)[0]||"there"}
+  function theirTime(l){var z=okTz(l.hl&&l.hl.tz)||"America/New_York";return tm(l.eventAt,z)}
+  function copyBtn(txt){
+    var b=bmEl("button","bmf-btn","Copy");b.type="button";
+    b.addEventListener("click",function(e){e.stopPropagation();try{navigator.clipboard.writeText(txt);b.textContent="Copied"}catch(x){b.textContent="Select and copy"}});
+    return b;
+  }
+  function line(head,txt){var w=bmEl("div","bmcf-line");w.appendChild(bmEl("div","bmcf-h",head));var t=bmEl("div","bmcf-t",txt);w.appendChild(t);w.appendChild(copyBtn(txt));return w}
+  var cd0=bmDecorate;
+  bmDecorate=function(l,row,det){
+    var r=cd0(l,row,det);
+    try{
+      if(!l||l.done||!l.eventAt||!(l.status==="confirmnow"||l.status==="confirm"))return r;
+      var dw=dayWord(l.eventAt),et=tm(l.eventAt,"America/New_York"),now=l.status==="confirmnow";
+      var bar=row.querySelector(".bmf-bar");
+      if(bar){
+        var sp=bar.querySelector(".bmf-sp");
+        var note=bmEl("span","bmcf-note"+(now?" now":""),(now?"Call to confirm · ":"Booked · ")+dw.replace(/^on /,"")+" "+et+(now?"":" · call them the day before"));
+        bar.insertBefore(note,sp||null);
+      }
+      if(!now||!qOpenDetails[l.id])return r;
+      var tt=theirTime(l),nm=first(l);
+      var box=bmEl("div","bmcf-box");
+      box.appendChild(bmEl("div","bmcf-must","Make sure you call this person to confirm."));
+      box.appendChild(line("Call",
+        "Hey "+nm+", how are you doing? This is Andrae from the Boss Maker team. Just following up to make sure you're all set for your call "+dw+" at "+tt+". Does that time still work for you?"));
+      box.appendChild(bmEl("div","bmcf-sub","No answer? Text them (Sendblue thread, or SMS only with consent, else email), then press Mark called. These are the Day-before confirm texts."));
+      box.appendChild(line("Text 1","Hi "+nm+", I was just looking at your application. [One detail from it.]"));
+      box.appendChild(line("Text 2","You're set with our team "+dw+" at "+tt+". Plan on 45 quiet minutes. Reply YES to confirm."));
+      box.appendChild(bmEl("div","bmcf-sub","After the YES, ask the prep questions in the Day-before confirm script."));
+      var ok=bmEl("button","bmf-btn go","They confirmed");ok.type="button";
+      ok.title="They said yes on the call or by text. Records the YES for this appointment and takes the row off the queue.";
+      ok.addEventListener("click",function(e){
+        e.stopPropagation();var at=new Date().toISOString();
+        l.humanConfirm="replied";l.touchAt=at;l.logged=true;l.done=true;l.doneAt=at;qPush(l);qRender();
+      });
+      box.appendChild(ok);
+      var db=row.querySelector(".qdbtn");row.insertBefore(box,db||null);
+    }catch(e){if(window.console)console.warn("confirm:",e&&e.message)}
     return r;
   };
 })();
@@ -3793,6 +3890,15 @@ window.bmSyncHL=bmSyncHL;
 .bmfu-badge.fresh{background:var(--ok)}
 .bmfu-ctx{flex:1 1 100%;font-size:13px;color:var(--ink);background:color-mix(in srgb,var(--crit) 10%,var(--bg));border-left:3px solid var(--crit);border-radius:6px;padding:6px 9px;white-space:pre-wrap}
 .bmf-bar .bmfu-sum{font-size:12.5px;color:var(--crit);font-weight:600}
+/* v2.14.0: call-to-confirm */
+.bmf-bar .bmcf-note{font-size:12.5px;font-weight:700;color:var(--muted)}
+.bmf-bar .bmcf-note.now{color:#fff;background:var(--crit);border-radius:5px;padding:1px 7px}
+.bmcf-box{flex:1 1 100%;font-size:13.5px;color:var(--ink);background:color-mix(in srgb,var(--crit) 8%,var(--bg));border-left:3px solid var(--crit);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.bmcf-must{font-weight:800;color:var(--crit)}
+.bmcf-line{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.bmcf-h{font-weight:700;min-width:48px}
+.bmcf-t{flex:1 1 300px;white-space:pre-wrap}
+.bmcf-sub{font-size:12.5px;color:var(--muted)}
 </style>
 <script src="team-inbox.js?v=2.6.0" data-desk="setter"></script>
 </body></html>
