@@ -12,6 +12,7 @@
 // v1.9.4 adds POST /api/contact/:id/priority: adds or removes the tag setter-priority (the desk's Priority flag).
 // v2.0.0 adds the shared called-log (/api/touches, /api/whoami) that the Closing Desk reads and writes too.
 // v2.12.0 marks follow-up bookings on queue rows (followUp: earlier call + the Closing Desk's notes on it).
+// v2.13.2 retries HighLevel 429 (busy) answers up to 3 times.
 // v2.13.0 adds POST /api/contact/:id/expect (what-to-expect video + booking link) and /api/contact/:id/pause
 //         (tag automations-paused; HighLevel workflow "Setter Desk: pause automations when Andrae takes over"
 //         removes the lead from the follow-up workflows). A manual send from the desk pauses automations too,
@@ -1293,15 +1294,23 @@ function pick(fields, words) {
 }
 
 async function ghl(env, path, version, init = {}) {
-  const res = await fetch(GHL + path, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${env.GHL_TOKEN}`,
-      Version: version,
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-    },
-  });
+  // v2.13.2: HighLevel answers 429 when the desk has just pulled the queue.
+  // A 429 means the request was not processed, so wait and try again (up to 3 tries).
+  let res;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch(GHL + path, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${env.GHL_TOKEN}`,
+        Version: version,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+    });
+    if (res.status !== 429 || attempt === 2) break;
+    const ra = Number(res.headers.get('retry-after'));
+    await new Promise(r => setTimeout(r, Math.min(ra > 0 ? ra * 1000 : 1500 * (attempt + 1), 5000)));
+  }
   const text = await res.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
