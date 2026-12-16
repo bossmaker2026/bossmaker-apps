@@ -37,3 +37,15 @@ jobs:
           curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains" \
             -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
             --data '{"name":"governance.thebossmaker.com"}'
+      - name: Point governance.thebossmaker.com at the Pages project (fails harmlessly if the record exists)
+        continue-on-error: true
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          ZONE=$(curl -sS "https://api.cloudflare.com/client/v4/zones?name=thebossmaker.com" -H "Authorization: Bearer $CF_TOKEN" | jq -r '.result[0].id')
+          echo "zone found: $([ -n "$ZONE" ] && [ "$ZONE" != null ] && echo yes || echo no)"
+          curl -sS "https://api.cloudflare.com/client/v4/zones/$ZONE/dns_records?name=governance.thebossmaker.com" -H "Authorization: Bearer $CF_TOKEN" | jq '{count: (.result|length), success, errors}'
+          curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$ZONE/dns_records" -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+            --data '{"type":"CNAME","name":"governance","content":"bm-governance-example.pages.dev","proxied":true}' | jq '{success, errors}'
+          sleep 20
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains/governance.thebossmaker.com" -H "Authorization: Bearer $CF_TOKEN" | jq '{status: .result.status, verification: .result.verification_data, validation: .result.validation_data.status}'
