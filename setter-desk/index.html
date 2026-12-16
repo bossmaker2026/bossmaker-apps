@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.13.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.13.1— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.13.1 (Dec 16, 2026): Open any HighLevel contact on the desk: add #contact= and the contact id to the desk address and its Profile &amp; hand-off opens in a panel, without adding a row to the queue. Used to test on the QA Test contact.
   v2.13.0 (Dec 16, 2026): Andrae's ask. Profile &amp; hand-off has a Take over section: Send what to expect sends the 11-minute what-to-expect video and the booking page by email and text in one click (texts follow the usual rules, and anything held says why), and Pause automations / Resume automations. Sending any message from the desk pauses the automations for that lead by itself. Paused adds the tag automations-paused; the HighLevel workflow "Setter Desk: pause automations when Andrae takes over" then takes the lead out of the follow-up workflows (WF1, WF4, WF5, WF14, WF15, Sean new-lead calls, the two nurture workflows) and also runs when Andrae replies from inside HighLevel. Booking confirmations and reminders keep going. Sean skips paused leads. Resume lifts the flag but does not restart workflows the lead already left.
   v2.12.0 (Dec 16, 2026): Follow-up bookings are tagged. A booking is a follow-up when its title says follow-up, when the person already had a call marked Showed, or when the contact has the tag first-call-held. Those rows are red with a FOLLOW-UP badge, the date of the earlier call, and the closer's outcome, objection and agreed next step from the Closing Desk where there is one. They get no 1-hour countdown. Fresh bookings (just booked, tomorrow's confirm, quick calls) are green.
   v2.11.0 (Dec 15, 2026): Team tab huddles (Team Inbox 2.6.0). A Huddle button at the top of the Team panel (and on the Whole team row) starts a group call on Google Meet: pick who joins, add a topic, use the team room or paste a new Meet link, and add the Meet's join-by-phone number. Everyone picked gets the link in their Team inbox; those on a desk get a ring with Join, and anyone busy or on a sales call gets the link without a ring. Your Meet opens in a new tab.
@@ -2341,6 +2342,18 @@ function bmRenderProfile(l,box,d){
   });
   box.appendChild(ta);box.appendChild(nb);
 }
+/* v2.13.1: setter.thebossmaker.com/#contact=ID opens that HighLevel contact's profile in a panel (no queue row). */
+function bmOpenHash(){
+  var m=/^#contact=([A-Za-z0-9]{10,40})$/.exec(location.hash||"");if(!m)return;
+  var old=document.getElementById("bmhashprof");if(old)old.remove();
+  var wrap=bmEl("div","bmprof");wrap.id="bmhashprof";
+  wrap.style.cssText="position:fixed;z-index:9999;top:5vh;left:50%;transform:translateX(-50%);width:min(720px,94vw);max-height:88vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.35)";
+  var x=bmEl("button","minibtn","Close");x.type="button";x.addEventListener("click",function(){wrap.remove();history.replaceState(null,"",location.pathname+location.search)});
+  var box=bmEl("div","");wrap.appendChild(x);wrap.appendChild(box);document.body.appendChild(wrap);
+  bmFillProfile({ghlId:m[1],name:""},box);
+}
+window.addEventListener("hashchange",bmOpenHash);
+setTimeout(bmOpenHash,1500);
 /* v2.13.0: Take over. One click sends the what-to-expect video + booking link; Pause / Resume automations adds or
    removes the HighLevel tag automations-paused (a HighLevel workflow then takes the lead out of the follow-ups). */
 function bmTakeover(l,box,d){
