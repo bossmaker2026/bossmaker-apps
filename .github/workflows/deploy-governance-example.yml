@@ -1,0 +1,39 @@
+name: Deploy governance-example
+
+# Publishes governance-example/ (Sentinel Readiness example funnel 1.0.0) to the Cloudflare Pages project bm-governance-example
+# and attaches governance.thebossmaker.com. Domains and secrets stay in Cloudflare; nothing secret lives in this repo.
+on:
+  push:
+    branches: [main]
+    paths: ["governance-example/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-governance-example
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the Pages project the first time (fails harmlessly once it exists)
+        uses: cloudflare/wrangler-action@v3
+        continue-on-error: true
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 63f10cdf4593a44f98be6448c3f0a2d2
+          command: pages project create bm-governance-example --production-branch=main
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 63f10cdf4593a44f98be6448c3f0a2d2
+          command: pages deploy governance-example --project-name=bm-governance-example --branch=main --commit-dirty=true
+      - name: Attach governance.thebossmaker.com (fails harmlessly once attached)
+        continue-on-error: true
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/63f10cdf4593a44f98be6448c3f0a2d2/pages/projects/bm-governance-example/domains" \
+            -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
+            --data '{"name":"governance.thebossmaker.com"}'
