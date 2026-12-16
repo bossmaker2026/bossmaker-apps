@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.14.1— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.14.2— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1132,6 +1132,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.0 (Nov 6, 2026): menu layout. A menu across the top (Queue, On a call, Text scripts, Rules, My shift) shows one part at a time. The queue scrolls in its own box and has lane filters. Cards fold. Objections open one at a time. Nothing removed. Act now leads pulse until handled; Close shift pulses from 5:45 PM ET; alerts pulse even with Windows animations off.
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
+  v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
   v2.14.1 (Dec 16, 2026): new call-to-confirm script built for show rate: confirm the time and that it is a 45-minute Google Meet video call with Errol, get a clear yes, ask them to watch the 11-minute video and bring questions, ask what they most want from the call, book a new time on the spot if they need to move it, plus a voicemail and one backup text in the same words.
   v2.14.0 (Dec 16, 2026): every booked consultation call shows on the desk. Calls today or tomorrow sit at the top as Call to confirm, with the note "Make sure you call this person to confirm", a call script and the no-answer texts filled with their name and time. A booking whose row was already removed comes back the day before, and again on the day unless they confirmed. They confirmed records the YES. Nothing sends by itself.
   v2.13.2 (Dec 16, 2026): When HighLevel says it is busy (429), the desk waits a moment and tries again, up to 3 times, so Pause, Resume, Send what to expect and Send don't fail right after the queue loads.
@@ -3702,11 +3703,11 @@ window.bmSyncHL=bmSyncHL;
       box.appendChild(bmEl("div","bmcf-must","Make sure you call this person to confirm."));
       var when=dw+" at "+tt;
       box.appendChild(line("Call","Hey "+nm+", it's Andrae from the Boss Maker team. How's your day going?\n\nI'm calling about your call with Errol "+when+". It's a 45-minute Google Meet video call, and the link is in your calendar invite. Does that time still work for you?"));
-      box.appendChild(line("They say yes","Perfect. Two quick things so you get the most out of it. Before the call, watch the 11-minute video on your confirmation page and write down any questions, and Errol will go through them with you. And what's the one thing you most want to get out of the call?\n\n[Note their answer.] Great, we'll see you "+when+". Join from a computer somewhere quiet if you can."));
+      box.appendChild(line("They say yes","Perfect. Two quick things so you get the most out of it. First, there's an 11-minute video on your confirmation page. Make sure you watch it before the meeting, and write down any questions so Errol can go through them with you. Can you watch it before the call "+dw+"?\n\n[Wait for a clear yes. If they're unsure: \"When do you think you'll get to it?\"] And what's the one thing you most want to get out of the call?\n\n[Note their answer.] Great, we'll see you "+when+". Join from a computer somewhere quiet if you can."));
       box.appendChild(line("Need to move it","No problem at all. What works better for you this week? [Book the new time in HighLevel while you're on the phone, then read it back.] You're set for [new day and time]. The calendar invite updates on its own."));
-      box.appendChild(line("Voicemail","Hi "+nm+", it's Andrae from the Boss Maker team, calling about your call with Errol "+when+". Just making sure you're still good for it. I'll send you a quick text too. Talk soon."));
+      box.appendChild(line("Voicemail","Hi "+nm+", it's Andrae from the Boss Maker team, calling about your call with Errol "+when+". Just making sure you're still good for it, and make sure you watch the 11-minute video on your confirmation page before the meeting. I'll send you a quick text too. Talk soon."));
       box.appendChild(bmEl("div","bmcf-sub","No answer: leave the voicemail, send this text (Sendblue thread, or SMS only with consent, else email), then press Mark called."));
-      box.appendChild(line("Text","Hi "+nm+", it's Andrae from the Boss Maker team. You're set with Errol "+when+", a 45-minute Google Meet video call (link in your calendar invite). Reply YES to confirm, or send me a better time and I'll move it. Before the call, watch the 11-minute video on your confirmation page and jot down your questions."));
+      box.appendChild(line("Text","Hi "+nm+", it's Andrae from the Boss Maker team. You're set with Errol "+when+", a 45-minute Google Meet video call (link in your calendar invite). Make sure you watch the 11-minute video on your confirmation page before the meeting and jot down your questions. Reply YES if you're set and can watch it before then, or send me a better time and I'll move it."));
       var ok=bmEl("button","bmf-btn go","They confirmed");ok.type="button";
       ok.title="They said yes on the call or by text. Records the YES for this appointment and takes the row off the queue.";
       ok.addEventListener("click",function(e){
