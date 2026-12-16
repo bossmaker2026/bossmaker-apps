@@ -1,5 +1,10 @@
 # Closing Desk changelog
 
+## 5.11.2 (2026-12-16)
+- Fill from recording: the scorer must now answer with the score, and an empty score is asked for again (up to 3 tries). An empty answer is never saved as 0 / 100; you get a message to press the button again instead.
+- After Fill from recording, a green line says what happened: how many lines to check, or that the blank fields had nothing new (or none were blank), plus the score.
+- Results: empty 0 / 100 scores from failed reads (three on Melody Miller, Dec 16) are left out of the list and the average.
+
 ## 5.11.1 (Dec 16, 2026)
 One line for when they hesitate after the price.
 - Investment: after "How does that land with you?", Say next gives "Is it the money, the timing, or whether this will work for you?", marked "If they hesitate. Deal only with the one they name".
