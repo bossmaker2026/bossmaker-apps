@@ -1,5 +1,14 @@
 # Closing Desk changelog
 
+## 5.10.0 (Dec 16, 2026)
+Errol's script fixes from the sales call review, and one exact line to say.
+- Say next: a card at the top of every call step shows the one exact line to say now, and a short Steering line for where the prospect is being led. "Said it. Next line" moves to the next line; the full step stays below.
+- Money + Decision moves up to step 3, right after Why Now, marked "by min 15". The lines are "How do you typically fund an investment like this?" then "And when you make a call like this, is anyone else part of it?"
+- Pace nudges on first calls: from minute 12, if Money + Decision is not done, a banner gives both lines and a Go to Money button. From minute 25, if the price is not given, a banner says the price is due by minute 30. Both turn red at 15 and 30.
+- Price: Investment is marked "by min 30". "They asked the price? Give it now" is on every step before the number.
+- Payment ladder, every call: 1. pay in full, 2. the 2, 3 or 4 payment plan as one step, 3. a $1,000 deposit with the date for the rest set on the call. Shown on Investment, as the Say next lines after the number, and at the top of Decide. The 3 and 4 pay no longer need the extra "genuinely difficult" ticks. The $1,000 deposit needs the date for the rest before its link shows, and the date is saved with the reservation. No surprise discounts.
+- Everything in 5.9.1 is kept (Reschedule, Text Meet link, huddles, live listening).
+
 ## 5.9.1 (Dec 15, 2026)
 - Pre-call screen: "They rescheduled" is now "Reschedule". It opens a day picker (tomorrow to start) with the open times on that booking's own HighLevel calendar, and a box to type any other time. Times that overlap another of your calls, on any calendar, are left out, and a typed time is still checked so it never lands on another call.
 - Pick a time, press "Move to …", then "Yes, move it". The booking moves in HighLevel, and the desk reads it back to make sure HighLevel shows the new time. HighLevel's calendar sync moves the Google Calendar event, and the call record keeps its notes and moves to the new day.
