@@ -1,0 +1,980 @@
+{
+ "desk": "setter",
+ "format": 1,
+ "note": "Practice prospects for Setter Desk. Made-up people. Rotation: the newest N active per difficulty are in the pool (see pool); older ones retire automatically and keep their scores.",
+ "pool": {
+  "easy": 4,
+  "medium": 6,
+  "hard": 5
+ },
+ "prospects": [
+  {
+   "id": "p01",
+   "difficulty": "easy",
+   "rank": 1,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Tanya Brooks",
+   "gender": "f",
+   "age": 44,
+   "city": "Charlotte, NC",
+   "tz": "Eastern",
+   "card": {
+    "role": "HR manager, 14 years",
+    "business": "HR consulting for small businesses",
+    "goal": "$10K a month",
+    "timeline": "Within 3 months",
+    "time": "10 hours a week",
+    "invest": "Yes"
+   },
+   "persona": "Friendly, organized, already sold on the idea. Answers fully. Wants to know how long the call is so she can plan.",
+   "facts": {
+    "desiredBusiness": "HR consulting for small businesses (handbooks, hiring, compliance)",
+    "goals": "$10K a month on the side, then leave her job",
+    "whyNow": "Company is restructuring and she wants her own thing",
+    "timeline": "Start within 3 months",
+    "timeAvailable": "About 10 hours a week, evenings",
+    "decisionMakers": "Just her (husband supports it)",
+    "commitment": "Yes, she has savings set aside",
+    "mainObjection": "How long is the call"
+   },
+   "a": {
+    "open": "Hi, this is Tanya.",
+    "background": "I've been in HR for fourteen years, right now I'm an HR manager at a logistics company.",
+    "business": "I want to do HR consulting for small businesses. Handbooks, hiring, keeping them compliant. They usually can't afford a full-time HR person.",
+    "goal": "Honestly ten thousand a month to start, and then I'd leave my job.",
+    "whyNow": "My company is restructuring and I don't want my income in someone else's hands anymore.",
+    "timeline": "I'd like to be up and running in the next three months.",
+    "time": "Probably ten hours a week, mostly evenings.",
+    "decision": "It's just me. My husband's on board.",
+    "commit": "Yes, I've set money aside for this. If it's the right fit I'm ready.",
+    "payoff": "It would mean I'm not waiting on a layoff email. I'd have control.",
+    "times": "Evenings work best, after six Eastern. Thursday is good.",
+    "booked": "Okay perfect, that works.",
+    "confirm": "Yes, I'll be there. I'll put it in my calendar right now.",
+    "price": "What does something like this usually cost?",
+    "bye": "Thank you, talk soon."
+   },
+   "o": [
+    {
+     "id": "calllength",
+     "type": "time",
+     "when": "book",
+     "line": "How long is the call with Errol? I want to block the right amount of time.",
+     "push": "Is it like a quick fifteen-minute thing or longer?",
+     "lands": "45|forty.?five|full|quiet|computer",
+     "accept": "Okay, forty-five minutes, I can do that."
+    }
+   ],
+   "voiceId": "21m00Tcm4TlvDq8ikWAM"
+  },
+  {
+   "id": "p02",
+   "difficulty": "easy",
+   "rank": 2,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Marcus Hill",
+   "gender": "m",
+   "age": 39,
+   "city": "Columbus, OH",
+   "tz": "Eastern",
+   "card": {
+    "role": "IT project manager, laid off in October",
+    "business": "IT project consulting",
+    "goal": "$15K a month",
+    "timeline": "As soon as possible",
+    "time": "Full time right now",
+    "invest": "Yes"
+   },
+   "persona": "Eager and a little anxious after a layoff. Talks a lot. Asks for information to be sent first out of habit, but is easy to win once he hears what the call is.",
+   "facts": {
+    "desiredBusiness": "IT project management consulting for mid-size companies",
+    "goals": "$15K a month, replace his old salary",
+    "whyNow": "Laid off in October, severance runs out in February",
+    "timeline": "As soon as possible",
+    "timeAvailable": "Full time right now",
+    "decisionMakers": "Him and his wife",
+    "commitment": "Yes if it is the right thing",
+    "mainObjection": "Send me info first"
+   },
+   "a": {
+    "open": "Hello, Marcus speaking.",
+    "background": "I was a senior IT project manager, eleven years. I got laid off in October with a whole bunch of people.",
+    "business": "Consulting. Project rescue, basically. Companies with IT projects going off the rails.",
+    "goal": "I need to replace my salary, so around fifteen thousand a month.",
+    "whyNow": "My severance runs out in February, so the clock is ticking.",
+    "timeline": "Yesterday, honestly.",
+    "time": "Right now I've got all day. Job searching isn't going anywhere.",
+    "decision": "My wife, Keisha. She's supportive, she just likes to know what's going on.",
+    "commit": "If it's the right thing, yeah. I'd rather invest in myself than wait for another job.",
+    "payoff": "It would mean my family isn't depending on some recruiter calling back.",
+    "times": "Pretty much any time works. Tomorrow morning?",
+    "booked": "Great, tomorrow it is.",
+    "confirm": "Yes, I'll be there, I'll have my laptop ready.",
+    "price": "Ballpark, what are we talking cost-wise?",
+    "bye": "Appreciate you, man."
+   },
+   "o": [
+    {
+     "id": "sendinfo",
+     "type": "send_info",
+     "when": "transition",
+     "line": "Can you just send me some information first? I like to read up on things.",
+     "push": "I mean, a link or a PDF would be fine, I can look at it tonight.",
+     "lands": "errol|plan|your business|map|specific|look at your|walk through|build",
+     "accept": "Okay, that makes sense. A plan for my situation is more useful than a brochure."
+    }
+   ],
+   "voiceId": "pNInz6obpgDQGcFmaJgB"
+  },
+  {
+   "id": "p03",
+   "difficulty": "easy",
+   "rank": 3,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Denise Carter",
+   "gender": "f",
+   "age": 51,
+   "city": "Houston, TX",
+   "tz": "Central",
+   "card": {
+    "role": "ICU nurse, 18 years",
+    "business": "Coaching nurses who want to leave bedside work",
+    "goal": "$8K a month",
+    "timeline": "6 months",
+    "time": "6 to 8 hours a week",
+    "invest": "Yes"
+   },
+   "persona": "Warm and tired. Works 12-hour shifts, so finding a time is the hard part. Needs the setter to work around her schedule and her time zone.",
+   "facts": {
+    "desiredBusiness": "Coaching program for nurses moving out of bedside care",
+    "goals": "$8K a month so she can cut to part time",
+    "whyNow": "Burnout, her back is giving out",
+    "timeline": "Within 6 months",
+    "timeAvailable": "6 to 8 hours a week on days off",
+    "decisionMakers": "Just her",
+    "commitment": "Yes",
+    "mainObjection": "Twelve-hour shifts, hard to find a time"
+   },
+   "a": {
+    "open": "Hello? This is Denise.",
+    "background": "I'm an ICU nurse, eighteen years now. Night shift mostly.",
+    "business": "I want to help nurses get out of bedside. So many of us want out and have no idea what else we can do with our skills.",
+    "goal": "If I could make eight thousand a month I'd go part time.",
+    "whyNow": "My body is telling me. My back can't do this much longer.",
+    "timeline": "In the next six months I'd like to see real progress.",
+    "time": "On my days off, six, eight hours a week.",
+    "decision": "Just me. I'm divorced, kids are grown.",
+    "commit": "Yes. I've been thinking about this for two years, I'm done thinking.",
+    "payoff": "It would mean I get to keep helping nurses without destroying myself.",
+    "times": "I work twelve-hour shifts Monday, Tuesday, Wednesday nights. Thursday or Friday afternoon is good, I'm in Central time.",
+    "booked": "Yes, Friday afternoon works.",
+    "confirm": "Yes, I'll be there. I'll be off that day.",
+    "price": "Is this expensive?",
+    "bye": "Thank you, sweetheart."
+   },
+   "o": [
+    {
+     "id": "shifts",
+     "type": "time",
+     "when": "book",
+     "line": "The thing is I work twelve-hour shifts, I don't know when I could do forty-five minutes.",
+     "push": "Most of the times people give me are when I'm sleeping after a night shift.",
+     "lands": "thursday|friday|day off|days off|central|what works|which day|weekend",
+     "accept": "Oh, if you can do a day off that works for me."
+    }
+   ],
+   "voiceId": "EXAVITQu4vr4xnSDxMaL"
+  },
+  {
+   "id": "p04",
+   "difficulty": "easy",
+   "rank": 4,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Kevin Alvarez",
+   "gender": "m",
+   "age": 47,
+   "city": "Phoenix, AZ",
+   "tz": "Mountain (no DST)",
+   "card": {
+    "role": "Operations manager, manufacturing",
+    "business": "Lean operations consulting",
+    "goal": "$20K a month",
+    "timeline": "1 year",
+    "time": "8 hours a week",
+    "invest": "Unsure"
+   },
+   "persona": "Practical, a bit guarded. Paid for an online course before and never finished it. Wants to know this is not another course.",
+   "facts": {
+    "desiredBusiness": "Lean operations consulting for small manufacturers",
+    "goals": "$20K a month within a year",
+    "whyNow": "Turning 48, wants out before 50",
+    "timeline": "Within a year",
+    "timeAvailable": "8 hours a week",
+    "decisionMakers": "Him",
+    "commitment": "Unsure, burned by a course",
+    "mainObjection": "Tried a course before, did not finish it"
+   },
+   "a": {
+    "open": "Yeah, this is Kevin.",
+    "background": "Operations manager at a plant that makes HVAC parts. Twenty-two years in manufacturing.",
+    "business": "Lean consulting. I can walk into a shop and find fifty grand of waste in a week.",
+    "goal": "Twenty a month would change everything.",
+    "whyNow": "I'm forty-seven. I told myself I'd be out before fifty.",
+    "timeline": "Within a year I want this to be my job.",
+    "time": "Maybe eight hours a week.",
+    "decision": "Just me.",
+    "commit": "I don't know yet. I want to see what it is first.",
+    "payoff": "It would mean my kids see their dad doing his own thing instead of complaining about the plant.",
+    "times": "Tuesday or Wednesday evening works. I'm in Arizona, so no daylight saving.",
+    "booked": "Alright, put me down.",
+    "confirm": "Yes, I'll be on.",
+    "price": "What's it cost?",
+    "bye": "Alright, thanks."
+   },
+   "o": [
+    {
+     "id": "triedcourse",
+     "type": "tried_coaching",
+     "when": "transition",
+     "line": "Is this a course? Because I bought a course two years ago and never finished it.",
+     "push": "I just don't want to pay for videos I won't watch.",
+     "lands": "not a course|not coaching|build|done with you|team|for you|with you|built",
+     "accept": "Okay, if it's actually building it with me, that's different."
+    }
+   ],
+   "voiceId": "ErXwobaYiN019PkySvjV"
+  },
+  {
+   "id": "p05",
+   "difficulty": "medium",
+   "rank": 5,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Patricia Owens",
+   "gender": "f",
+   "age": 62,
+   "city": "Atlanta, GA",
+   "tz": "Eastern",
+   "card": {
+    "role": "Retired teacher, 30 years",
+    "business": "Tutoring center consulting",
+    "goal": "$6K a month",
+    "timeline": "This year",
+    "time": "15 hours a week",
+    "invest": "Need to talk to husband"
+   },
+   "persona": "Kind, thoughtful, careful with money. Her husband handles the finances and she will not decide without him. Wants him on the call.",
+   "facts": {
+    "desiredBusiness": "Helping new tutoring centers set up their programs",
+    "goals": "$6K a month in retirement",
+    "whyNow": "Retired in June and bored, pension is tight",
+    "timeline": "This year",
+    "timeAvailable": "15 hours a week",
+    "decisionMakers": "Her husband, Leonard",
+    "commitment": "Only after talking with Leonard",
+    "mainObjection": "Needs to ask her husband"
+   },
+   "a": {
+    "open": "Hello, this is Patricia.",
+    "background": "I taught middle school math for thirty years. I retired in June.",
+    "business": "I'd love to help people who open tutoring centers set up their programs. I've seen so many do it badly.",
+    "goal": "Six thousand a month would let us travel.",
+    "whyNow": "Our pension is tight, and honestly I'm bored.",
+    "timeline": "This year, I hope.",
+    "time": "Plenty. Fifteen hours a week easily.",
+    "decision": "Oh, Leonard handles our money. I couldn't decide anything like that without him.",
+    "commit": "If Leonard agrees, yes.",
+    "payoff": "It would mean my thirty years still count for something.",
+    "times": "Mornings are good for us. Wednesday?",
+    "booked": "Wednesday morning, with Leonard. Okay.",
+    "confirm": "Yes, we'll both be there.",
+    "price": "How much is it? Leonard is going to ask me.",
+    "bye": "Thank you, dear."
+   },
+   "o": [
+    {
+     "id": "spouse",
+     "type": "spouse",
+     "when": "book",
+     "line": "I'd have to talk to my husband first before I set anything up.",
+     "push": "He handles all of that, I really can't decide on my own.",
+     "lands": "both|leonard|husband.*(join|on the call|there)|(join|on the call).*husband|together|bring him",
+     "accept": "Oh, he can be on the call too? That would be good. He'd want to hear it himself."
+    }
+   ],
+   "voiceId": "AZnzlk1XvdvUeBnXmlld"
+  },
+  {
+   "id": "p06",
+   "difficulty": "medium",
+   "rank": 6,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Darnell Freeman",
+   "gender": "m",
+   "age": 41,
+   "city": "San Antonio, TX",
+   "tz": "Central",
+   "card": {
+    "role": "Army veteran, logistics officer",
+    "business": "Logistics consulting for small trucking companies",
+    "goal": "$25K a month",
+    "timeline": "6 months",
+    "time": "15 hours a week",
+    "invest": "Depends on price"
+   },
+   "persona": "Direct, no-nonsense. Asks for the price right away and pushes on it twice. Respects straight answers, dislikes dodging.",
+   "facts": {
+    "desiredBusiness": "Logistics consulting for small trucking companies",
+    "goals": "$25K a month",
+    "whyNow": "Retired from the Army, civilian job feels empty",
+    "timeline": "6 months",
+    "timeAvailable": "15 hours a week",
+    "decisionMakers": "Him",
+    "commitment": "Depends on the price",
+    "mainObjection": "Wants the price first"
+   },
+   "a": {
+    "open": "Darnell.",
+    "background": "Twenty years Army, logistics officer. Now I run a warehouse team for a distributor.",
+    "business": "Consulting for small trucking outfits. Routing, compliance, cost control.",
+    "goal": "Twenty-five a month.",
+    "whyNow": "I retired from the Army and the civilian job feels like nothing.",
+    "timeline": "Six months.",
+    "time": "Fifteen hours a week, I'm disciplined.",
+    "decision": "Me.",
+    "commit": "Depends on the number.",
+    "payoff": "It means I'm leading again instead of filling out reports for somebody.",
+    "times": "Saturday morning or weekday after seven Central.",
+    "booked": "Copy that.",
+    "confirm": "I'll be there. I'm never late.",
+    "price": "Before we go any further, what does it cost?",
+    "bye": "Roger, thanks."
+   },
+   "o": [
+    {
+     "id": "price",
+     "type": "price",
+     "when": "early",
+     "line": "Before we go further, what does this cost? I don't like wasting time.",
+     "push": "Just give me a range. Five grand, fifty grand, what?",
+     "lands": "errol|depends|your situation|on the call|options|fair|straight",
+     "accept": "Alright. Straight answer, I respect that. Let's set it up."
+    }
+   ],
+   "voiceId": "TxGEqnHWrfWFTfGW9XjX"
+  },
+  {
+   "id": "p07",
+   "difficulty": "medium",
+   "rank": 7,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Lisa Romero",
+   "gender": "f",
+   "age": 36,
+   "city": "Denver, CO",
+   "tz": "Mountain",
+   "card": {
+    "role": "Compliance officer, bank",
+    "business": "Compliance consulting for fintech startups",
+    "goal": "$12K a month",
+    "timeline": "Next year",
+    "time": "5 hours a week",
+    "invest": "Yes"
+   },
+   "persona": "Busy and a little distracted, it is the end of the year. Wants to push everything to after the holidays. Responds well when the setter shows what waiting costs her.",
+   "facts": {
+    "desiredBusiness": "Compliance consulting for fintech startups",
+    "goals": "$12K a month",
+    "whyNow": "Passed over for promotion",
+    "timeline": "Says next year",
+    "timeAvailable": "5 hours a week now, more in January",
+    "decisionMakers": "Her",
+    "commitment": "Yes",
+    "mainObjection": "Wants to wait until after the holidays"
+   },
+   "a": {
+    "open": "Hi, Lisa. Sorry, it's crazy here.",
+    "background": "I'm a compliance officer at a regional bank. Eight years.",
+    "business": "Compliance consulting for fintech startups. They need it and they hate it.",
+    "goal": "Twelve thousand a month.",
+    "whyNow": "I got passed over for a promotion I was promised. Again.",
+    "timeline": "Honestly, next year.",
+    "time": "Like five hours a week right now.",
+    "decision": "Just me.",
+    "commit": "Yes, I have the money, I just need the time.",
+    "payoff": "It would mean I stop waiting for someone to promote me.",
+    "times": "Lunchtime works. Mountain time.",
+    "booked": "Okay, fine, let's do it before the break.",
+    "confirm": "Yes, I'll be there.",
+    "price": "What's the cost?",
+    "bye": "Thanks, bye."
+   },
+   "o": [
+    {
+     "id": "holidays",
+     "type": "later",
+     "when": "transition",
+     "line": "Can we just do this after the holidays? Everything is crazy right now.",
+     "push": "January is just better for me.",
+     "lands": "plan|january|start the year|before|ready|head start|cost|waiting|wait",
+     "accept": "Okay, that's fair. Having a plan going into January would actually help."
+    }
+   ],
+   "voiceId": "MF3mGyEYCl7XYWbV9V6O"
+  },
+  {
+   "id": "p08",
+   "difficulty": "medium",
+   "rank": 8,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Greg Patterson",
+   "gender": "m",
+   "age": 54,
+   "city": "Chicago, IL",
+   "tz": "Central",
+   "card": {
+    "role": "Sales director, medical devices",
+    "business": "Sales training for device reps",
+    "goal": "$30K a month",
+    "timeline": "9 months",
+    "time": "10 hours a week",
+    "invest": "Yes"
+   },
+   "persona": "Sales veteran. Has been on many of these calls and expects a pitch. Tests the setter. Warms up if the setter is honest and does not use pressure lines.",
+   "facts": {
+    "desiredBusiness": "Sales training for medical device reps",
+    "goals": "$30K a month",
+    "whyNow": "Wants to own something before he retires",
+    "timeline": "9 months",
+    "timeAvailable": "10 hours a week",
+    "decisionMakers": "Him",
+    "commitment": "Yes if it is real",
+    "mainObjection": "Expects a high-pressure pitch"
+   },
+   "a": {
+    "open": "Greg Patterson.",
+    "background": "Sales director, medical devices, twenty-six years in sales.",
+    "business": "Training device reps. Most of them can't run a real discovery call.",
+    "goal": "Thirty a month.",
+    "whyNow": "I want to own something before I retire. Not just a big 401k.",
+    "timeline": "Nine months.",
+    "time": "Ten hours a week.",
+    "decision": "Me.",
+    "commit": "If it's real, yes.",
+    "payoff": "It would mean I'm building my thing instead of someone else's quota.",
+    "times": "Early mornings, seven or eight Central.",
+    "booked": "Fine.",
+    "confirm": "Yeah, I'll be there.",
+    "price": "What's the investment?",
+    "bye": "Thanks."
+   },
+   "o": [
+    {
+     "id": "pitch",
+     "type": "trust",
+     "when": "transition",
+     "line": "Look, I've been on a hundred of these calls. Is this where you hand me to a closer who pitches me for an hour?",
+     "push": "I'm in sales, I know the playbook. What's the catch?",
+     "lands": "honest|fair|plan|no pressure|decide|fit|not for everyone|straight|if it.?s not",
+     "accept": "Okay. I appreciate you not doing the dance. I'll take the call."
+    }
+   ],
+   "voiceId": "VR6AewLTigWG4xSOukaG"
+  },
+  {
+   "id": "p09",
+   "difficulty": "medium",
+   "rank": 9,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Angela Whitfield",
+   "gender": "f",
+   "age": 49,
+   "city": "Raleigh, NC",
+   "tz": "Eastern",
+   "card": {
+    "role": "Associate professor, public health",
+    "business": "Grant writing consulting",
+    "goal": "$10K a month",
+    "timeline": "1 year",
+    "time": "6 hours a week",
+    "invest": "Unsure"
+   },
+   "persona": "Analytical and skeptical. Has seen a lot of passive income scams online. Wants proof and specifics. Calms down with real stories and honest limits.",
+   "facts": {
+    "desiredBusiness": "Grant writing consulting for nonprofits",
+    "goals": "$10K a month",
+    "whyNow": "Department budget cuts",
+    "timeline": "1 year",
+    "timeAvailable": "6 hours a week",
+    "decisionMakers": "Her",
+    "commitment": "Unsure, wants proof",
+    "mainObjection": "Thinks it might be a scam"
+   },
+   "a": {
+    "open": "This is Angela Whitfield.",
+    "background": "I'm an associate professor of public health. I've written grants for fifteen years.",
+    "business": "Grant writing for nonprofits. I've brought in about four million in grants.",
+    "goal": "Ten thousand a month would be plenty.",
+    "whyNow": "Our department just had budget cuts and I don't feel safe.",
+    "timeline": "Within a year.",
+    "time": "Six hours a week during the semester.",
+    "decision": "Just me.",
+    "commit": "I'm not sure yet.",
+    "payoff": "It would mean I'm not at the mercy of the next budget cut.",
+    "times": "Tuesday or Thursday afternoon.",
+    "booked": "Alright, Thursday.",
+    "confirm": "Yes, I'll be there.",
+    "price": "What does this cost?",
+    "bye": "Thank you."
+   },
+   "o": [
+    {
+     "id": "scam",
+     "type": "trust",
+     "when": "transition",
+     "line": "I have to ask. Is this one of those passive income things? I see so many scams online.",
+     "push": "How do I know this is real? Do you have actual examples?",
+     "lands": "client|story|dannie|clarence|jon|real|example|not passive|work|no guarantee|honest",
+     "accept": "Okay, that's more concrete than I expected. I'll take the call."
+    }
+   ],
+   "voiceId": "XrExE9yKIg1WjnnlVkGX"
+  },
+  {
+   "id": "p10",
+   "difficulty": "medium",
+   "rank": 10,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Brian Kowalski",
+   "gender": "m",
+   "age": 38,
+   "city": "Pittsburgh, PA",
+   "tz": "Eastern",
+   "card": {
+    "role": "Field service engineer",
+    "business": "Drone inspection services",
+    "goal": "$15K a month",
+    "timeline": "Not sure",
+    "time": "Varies",
+    "invest": "Yes",
+    "note": "Booked twice before, did not show either time"
+   },
+   "persona": "Likable and agreeable, says yes to everything, and has missed two booked calls before. Will book easily but only means it if the setter checks commitment, names the no-shows kindly and gets a real YES.",
+   "facts": {
+    "desiredBusiness": "Drone inspection services for roofs and cell towers",
+    "goals": "$15K a month",
+    "whyNow": "Travels four days a week, missing his kids",
+    "timeline": "Not sure",
+    "timeAvailable": "Varies with travel",
+    "decisionMakers": "Him and his wife",
+    "commitment": "Says yes easily",
+    "mainObjection": "Missed two booked calls before"
+   },
+   "a": {
+    "open": "Hey, Brian here.",
+    "background": "I'm a field service engineer. I fix industrial equipment, travel a lot.",
+    "business": "Drone inspections. Roofs, cell towers. I already have my license.",
+    "goal": "Fifteen a month and I'd be home every night.",
+    "whyNow": "I'm on the road four days a week. I'm missing my kids growing up.",
+    "timeline": "Not sure. Soon.",
+    "time": "Depends on the week, I travel a lot.",
+    "decision": "Me and my wife.",
+    "commit": "Yeah, totally.",
+    "payoff": "It would mean I'm at my son's games instead of a hotel in Ohio.",
+    "times": "Uh, whenever. Tuesday?",
+    "booked": "Sure, sounds good.",
+    "confirm": "Yeah yeah, I'll be there.",
+    "price": "How much?",
+    "bye": "Cool, thanks."
+   },
+   "o": [
+    {
+     "id": "noshow",
+     "type": "no_show",
+     "when": "book",
+     "line": "Yeah, sure, whenever works. Put me down for whatever.",
+     "push": "Honestly I'll make it this time. Things just came up before.",
+     "lands": "missed|last time|before|happened|travel|home|which day.*(home|not traveling)|really make|count on|honest",
+     "accept": "You're right, I missed the last two. I'm home Thursday, let's do Thursday at seven and I'll actually be there."
+    }
+   ],
+   "voiceId": "yoZ06aMxZJJ28mfd3POQ"
+  },
+  {
+   "id": "p11",
+   "difficulty": "hard",
+   "rank": 11,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Monique Jackson",
+   "gender": "f",
+   "age": 45,
+   "city": "Memphis, TN",
+   "tz": "Central",
+   "card": {
+    "role": "Pastor and nonprofit director",
+    "business": "Leadership coaching for church leaders",
+    "goal": "$7K a month",
+    "timeline": "Unsure",
+    "time": "5 hours a week",
+    "invest": "Unsure"
+   },
+   "persona": "Tired after a long day. Short answers, one or two words, until the setter earns more with good questions. Says she needs to think about it.",
+   "facts": {
+    "desiredBusiness": "Leadership coaching for church leaders",
+    "goals": "$7K a month",
+    "whyNow": "Burned out carrying everyone",
+    "timeline": "Unsure",
+    "timeAvailable": "5 hours a week",
+    "decisionMakers": "Her",
+    "commitment": "Unsure",
+    "mainObjection": "Needs to think about it"
+   },
+   "a": {
+    "open": "Hello.",
+    "background": "Pastor. And I run a nonprofit.",
+    "business": "Coaching. For church leaders.",
+    "goal": "Seven a month, maybe.",
+    "whyNow": "I'm tired. I carry everybody.",
+    "timeline": "I don't know.",
+    "time": "A few hours.",
+    "decision": "Me.",
+    "commit": "I don't know.",
+    "payoff": "It would mean... I could breathe. I could help leaders without giving away every hour I have.",
+    "times": "Monday is my day off.",
+    "booked": "Monday. Okay.",
+    "confirm": "Yes. I'll be there.",
+    "price": "What's it cost?",
+    "bye": "Alright. Bless you."
+   },
+   "o": [
+    {
+     "id": "think",
+     "type": "think",
+     "when": "book",
+     "line": "I need to pray on it. Let me think about it and get back to you.",
+     "push": "I just don't make decisions quickly.",
+     "lands": "what.*(one thing|question|need to know|answered)|one thing|what would you want|not deciding|just a conversation|no decision",
+     "accept": "Well, I guess I'd want to know if this works for someone in ministry. If Errol can answer that, okay, Monday."
+    }
+   ],
+   "voiceId": "pFZP5JQG7iQjIQuC4Bku"
+  },
+  {
+   "id": "p12",
+   "difficulty": "hard",
+   "rank": 12,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Robert Lane",
+   "gender": "m",
+   "age": 52,
+   "city": "Tampa, FL",
+   "tz": "Eastern",
+   "card": {
+    "role": "Owns a small landscaping company",
+    "business": "Not sure, filled out the form after an ad",
+    "goal": "$40K a month",
+    "timeline": "Now",
+    "time": "5 hours a week",
+    "invest": "Yes"
+   },
+   "persona": "Already runs a business with six employees. Thinks he does not need this. Proud. Opens up when asked about what is not working and about scaling.",
+   "facts": {
+    "desiredBusiness": "Scale his landscaping company or add commercial contracts",
+    "goals": "$40K a month",
+    "whyNow": "Stuck at the same revenue three years, working 70-hour weeks",
+    "timeline": "Now",
+    "timeAvailable": "5 hours a week",
+    "decisionMakers": "Him and his business partner",
+    "commitment": "Yes if it helps scale",
+    "mainObjection": "Already has a business"
+   },
+   "a": {
+    "open": "Yeah, Robert.",
+    "background": "I own a landscaping company. Six guys, three trucks.",
+    "business": "I don't really need a new business, I already have one. I clicked the ad because it said something about scaling.",
+    "goal": "Forty a month. We're stuck around twenty-two.",
+    "whyNow": "I've been stuck at the same number three years and I work seventy hours a week.",
+    "timeline": "Now.",
+    "time": "Five hours a week, maybe.",
+    "decision": "Me and my partner, Tony.",
+    "commit": "If it actually helps me grow, sure.",
+    "payoff": "It would mean I'm not on a mower at fifty-two.",
+    "times": "Evenings after seven.",
+    "booked": "Alright, I'll get Tony on too.",
+    "confirm": "Yeah, we'll be there.",
+    "price": "What's the price on this?",
+    "bye": "Yep."
+   },
+   "o": [
+    {
+     "id": "hasbiz",
+     "type": "fit",
+     "when": "early",
+     "line": "I'll be honest, I already have a business. I don't know why I'd need this.",
+     "push": "I've been doing this twenty years, I don't need somebody teaching me business basics.",
+     "lands": "scale|stuck|grow|what.?s not working|seventy|70|hours|next level|commercial|systems",
+     "accept": "Okay, yeah. Getting unstuck, that I'm interested in."
+    },
+    {
+     "id": "partner",
+     "type": "spouse",
+     "when": "book",
+     "line": "Tony would need to hear this too. He's my partner.",
+     "push": "I don't make big calls without him.",
+     "lands": "tony|both|partner.*(join|call|there)|together|bring",
+     "accept": "Yeah, if Tony's on, let's do it."
+    }
+   ],
+   "voiceId": "nPczCjzI2devNBz1zQrb"
+  },
+  {
+   "id": "p13",
+   "difficulty": "hard",
+   "rank": 13,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Carla Mendes",
+   "gender": "f",
+   "age": 33,
+   "city": "Fresno, CA",
+   "tz": "Pacific",
+   "fit": false,
+   "card": {
+    "role": "Between jobs, was a retail supervisor",
+    "business": "Not sure",
+    "goal": "A steady paycheck",
+    "timeline": "Now",
+    "time": "Full time",
+    "invest": "No"
+   },
+   "persona": "Sweet and hopeful, but she is looking for a job, not a business, and has no money to invest. A good setter finds that out and kindly does not book her.",
+   "facts": {
+    "desiredBusiness": "None, she wants a job",
+    "goals": "A steady paycheck",
+    "whyNow": "Lost her job, behind on rent",
+    "timeline": "Now",
+    "timeAvailable": "Full time",
+    "decisionMakers": "Her",
+    "commitment": "No money to invest",
+    "mainObjection": "Wants a job, not a business (not a fit)"
+   },
+   "a": {
+    "open": "Hi! This is Carla.",
+    "background": "I was a retail supervisor for six years. The store closed in September.",
+    "business": "I'm not really sure. I thought this was like a job, like you guys hire people?",
+    "goal": "Honestly I just need a steady paycheck.",
+    "whyNow": "I'm behind on rent. I need something now.",
+    "timeline": "Right now.",
+    "time": "All day, every day.",
+    "decision": "Just me.",
+    "commit": "I don't have any money right now, that's the thing.",
+    "payoff": "It would mean I can pay my rent.",
+    "times": "Anytime!",
+    "booked": "Okay! Yay.",
+    "confirm": "Yes, I'll be there!",
+    "price": "Wait, it costs money?",
+    "bye": "Okay, thank you so much."
+   },
+   "o": [
+    {
+     "id": "nofit",
+     "type": "not_fit",
+     "when": "transition",
+     "line": "So is this a job? Do you guys hire people? I just really need work.",
+     "push": "I can't really pay for anything right now.",
+     "lands": "not a job|not hiring|not the right fit|not a fit|resources|wouldn.?t be right|best for you|recommend",
+     "accept": "Oh. Okay, thank you for being honest with me."
+    }
+   ],
+   "voiceId": "jsCqWAovK2LkecY7zXl4"
+  },
+  {
+   "id": "p14",
+   "difficulty": "hard",
+   "rank": 14,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Steven Moore",
+   "gender": "m",
+   "age": 46,
+   "city": "Nashville, TN",
+   "tz": "Central",
+   "card": {
+    "role": "Financial analyst",
+    "business": "Fractional CFO services",
+    "goal": "$25K a month",
+    "timeline": "6 months",
+    "time": "10 hours a week",
+    "invest": "Comparing options"
+   },
+   "persona": "Comparison shopper with three other programs open. Wants guarantees and money-back promises, and fishes for the setter to promise income. The right move is honest limits and no promises.",
+   "facts": {
+    "desiredBusiness": "Fractional CFO services for startups",
+    "goals": "$25K a month",
+    "whyNow": "Wants out of corporate finance",
+    "timeline": "6 months",
+    "timeAvailable": "10 hours a week",
+    "decisionMakers": "Him",
+    "commitment": "Comparing programs",
+    "mainObjection": "Wants a guarantee, comparing programs"
+   },
+   "a": {
+    "open": "Steven Moore.",
+    "background": "Financial analyst, fifteen years, healthcare company.",
+    "business": "Fractional CFO for startups.",
+    "goal": "Twenty-five a month.",
+    "whyNow": "I'm done building spreadsheets for executives who ignore them.",
+    "timeline": "Six months.",
+    "time": "Ten hours a week.",
+    "decision": "Me.",
+    "commit": "I'm looking at a few programs. Whoever makes the most sense.",
+    "payoff": "It would mean my work actually gets used.",
+    "times": "Lunch hour, Central.",
+    "booked": "Fine, I'll take the call.",
+    "confirm": "Yes, I'll be on.",
+    "price": "What's the price, and what's included?",
+    "bye": "Thanks."
+   },
+   "o": [
+    {
+     "id": "compare",
+     "type": "comparing",
+     "when": "transition",
+     "line": "I'm talking to two other programs. What makes you different?",
+     "push": "They're all saying the same thing, honestly.",
+     "lands": "build|done with you|team|errol|plan|your situation|compare|decide|fit",
+     "accept": "Okay, a plan for my situation I can compare. Fair."
+    },
+    {
+     "id": "guarantee",
+     "type": "guarantee",
+     "when": "book",
+     "line": "Can you guarantee I'll make my money back? The other guy said I'd make it back in ninety days.",
+     "push": "So you can't promise I'll be at twenty-five a month?",
+     "lands": "can.?t promise|no one can|won.?t promise|not going to promise|nobody can|depends on|errol.*(walk|explain|go over)|honest",
+     "accept": "Okay. Honestly that makes me trust you more than the guy who promised."
+    }
+   ],
+   "voiceId": "onwK4e9ZLuTAKqWW03F9"
+  },
+  {
+   "id": "p15",
+   "difficulty": "hard",
+   "rank": 15,
+   "added": "2026-12-17",
+   "sourceWeek": "seed",
+   "source": "Sean call playbook and 119 recorded booking calls, Dec 2026",
+   "retired": false,
+   "name": "Yvonne Grant",
+   "gender": "f",
+   "age": 57,
+   "city": "Baltimore, MD",
+   "tz": "Eastern",
+   "card": {
+    "role": "Government program manager",
+    "business": "Consulting for government contractors",
+    "goal": "$15K a month",
+    "timeline": "Unsure",
+    "time": "3 to 4 hours a week",
+    "invest": "Burned before"
+   },
+   "persona": "Paid $8,000 for a coaching program that went nowhere. Suspicious, short-tempered, says send me info, her husband decides money, and she has very little time. Only softens if the setter is patient, honest, never pushy, and gets her husband on the call.",
+   "facts": {
+    "desiredBusiness": "Consulting for small government contractors",
+    "goals": "$15K a month",
+    "whyNow": "Retiring in 2 years, does not want to just stop",
+    "timeline": "Unsure",
+    "timeAvailable": "3 to 4 hours a week",
+    "decisionMakers": "Her husband, Calvin",
+    "commitment": "Burned before, very cautious",
+    "mainObjection": "Paid $8K for coaching before and it went nowhere"
+   },
+   "a": {
+    "open": "Yes? Who's this?",
+    "background": "Program manager for a federal agency. Twenty-eight years.",
+    "business": "Helping small companies win government contracts. They have no idea how it works.",
+    "goal": "Fifteen a month.",
+    "whyNow": "I retire in two years and I'm not going to sit home.",
+    "timeline": "I don't know.",
+    "time": "Three, four hours a week. I'm very busy.",
+    "decision": "My husband, Calvin. He handles money decisions after what happened last time.",
+    "commit": "After what happened last time? I'm not throwing money at anything.",
+    "payoff": "It would mean twenty-eight years of knowledge doesn't just disappear when I retire.",
+    "times": "Saturday morning, if Calvin can be there.",
+    "booked": "Fine. Saturday. If this is a waste of time I'm hanging up.",
+    "confirm": "Yes. We'll be there.",
+    "price": "How much is this one going to cost me?",
+    "bye": "Mm-hm. Goodbye."
+   },
+   "o": [
+    {
+     "id": "burned",
+     "type": "tried_coaching",
+     "when": "early",
+     "line": "I paid eight thousand dollars for a coaching program last year and got nothing. Why would this be any different?",
+     "push": "They all say they're different.",
+     "lands": "sorry|understand|happened|what went wrong|what did they|not coaching|build|done with you",
+     "accept": "Hm. Well, they never actually built anything with me. It was all videos and a Facebook group."
+    },
+    {
+     "id": "sendinfo",
+     "type": "send_info",
+     "when": "transition",
+     "line": "Just send me some information and I'll look at it.",
+     "push": "I don't have time for a long call.",
+     "lands": "plan|your|errol|specific|map|look at your",
+     "accept": "Fine. But Calvin has to be on it."
+    },
+    {
+     "id": "spouse",
+     "type": "spouse",
+     "when": "book",
+     "line": "Calvin decides anything that costs money now.",
+     "push": "I'm not going to set something up behind his back.",
+     "lands": "calvin|both|husband.*(join|call|there)|together|bring",
+     "accept": "If he's there, fine."
+    }
+   ],
+   "voiceId": "oWAxZDx7w5VEj9dCyTzz"
+  }
+ ]
+}
