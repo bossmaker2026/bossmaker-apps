@@ -153,7 +153,7 @@ export default {
       }
       if (request.method === 'POST' && parts[1] === 'contact' && parts[2] && parts[3] === 'send') {
         const body = await request.json().catch(() => ({}));
-        const r = await guardedSend(env, parts[2], body, user);
+        const r = await guardedSend(env, parts[2], body, user, { manual: true });
         // v2.13.0: a person messaging the lead from the desk takes over, so the automations stop for this lead.
         if (r && r.ok) r.paused = await autoPause(env, parts[2], user, 'sent a ' + (r.channel === 'email' ? 'manual email' : 'manual text'));
         return json(r);
@@ -942,14 +942,46 @@ function rules(channel, info, parts, subject, opts = {}) {
     else if (!info.hasReplied) why.push('They haven\'t replied yet. WF4 is still working this lead; wait for a reply before texting.');
   }
   if (channel === 'sms') {
-    if (!info.smsEnabled) why.push('HighLevel SMS sending is switched off until it has been tested.');
+    // v2.15.0: HighLevel SMS from (347) 801-0920 was tested Dec 17 (delivered, logged), so a person sending from the desk
+    // may use it. Sean's automatic texts still need ENABLE_HL_SMS=yes.
+    if (!info.smsEnabled && !opts.manual) why.push('HighLevel SMS sending is switched off until it has been tested.');
     if (!info.consent) why.push('No SMS consent (SMS Optin empty). Use iMessage or email.');
   }
   return why;
 }
 
+// v2.15.0 (Errol, Dec 17): the Text button. channel 'text' = iMessage first (Sendblue, when the Sendblue rules allow it
+// for this lead), and HighLevel SMS from (347) 801-0920 when iMessage can't go or Sendblue refuses it. Every rule above
+// still applies to whichever way it goes. The desk reads the iMessage back after ~6 s to catch a refusal.
+const SMS_FROM_DEFAULT = '+13478010920';
+async function readStatus(env, id) {
+  if (!id) return '';
+  try { const r = await ghl(env, `/conversations/messages/${enc(id)}`, '2021-04-15'); return String((r.message || r).status || '').toLowerCase(); } catch { return ''; }
+}
+async function textSend(env, contactId, body, user, opts = {}) {
+  const parts = (Array.isArray(body.parts) ? body.parts : [body.message]).map(p => String(p || '').trim()).filter(Boolean);
+  const ctx = await sendContext(env, contactId);
+  const info = evaluate(env, ctx);
+  const imWhy = rules('imessage', info, parts, '', opts);
+  let note = '';
+  if (!imWhy.length) {
+    const r = await guardedSend(env, contactId, { channel: 'imessage', parts }, user, opts).catch(e => ({ ok: false, blocked: [e.message || String(e)] }));
+    if (r.ok) {
+      await new Promise(res => setTimeout(res, 6000));
+      const st = await readStatus(env, r.sent[r.sent.length - 1]);
+      if (!/fail|undeliver|error/.test(st)) return { ...r, status: st || 'sent', fellBack: false };
+      note = 'Sendblue did not deliver the iMessage.';
+      if (r.sent.length > 1) return { ok: false, blocked: [note + ' Part 1 may have gone. Check HighLevel before sending again.'], info };
+    } else note = 'iMessage could not go: ' + (r.blocked || []).join(' ');
+  } else note = 'Not by iMessage: ' + imWhy.join(' ');
+  const r2 = await guardedSend(env, contactId, { channel: 'sms', parts }, user, opts);
+  if (!r2.ok) return { ok: false, blocked: [note].concat(r2.blocked || []), info: r2.info || info };
+  return { ...r2, fellBack: true, note };
+}
+
 async function guardedSend(env, contactId, body, user, opts = {}) {
   const channel = String(body.channel || '');
+  if (channel === 'text') return textSend(env, contactId, body, user, opts);
   if (!['imessage', 'sms', 'email'].includes(channel)) return { ok: false, blocked: ['Unknown channel.'] };
   const parts = (Array.isArray(body.parts) ? body.parts : [body.message]).map(p => String(p || '').trim()).filter(Boolean);
   const subject = String(body.subject || '').trim();
@@ -981,7 +1013,7 @@ async function guardedSend(env, contactId, body, user, opts = {}) {
       if (i > 0) await new Promise(res => setTimeout(res, SPLIT_GAP_MS));
       const msg = { type: 'SMS', contactId, message: parts[i] };
       if (channel === 'imessage') msg.conversationProviderId = info.providerId;
-      if (channel === 'sms' && env.SMS_FROM_NUMBER) msg.fromNumber = env.SMS_FROM_NUMBER;
+      if (channel === 'sms') msg.fromNumber = env.SMS_FROM_NUMBER || SMS_FROM_DEFAULT; // v2.15.0: always from (347) 801-0920 unless set
       const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify(msg) });
       sent.push(r.messageId || r.id || '');
     }
