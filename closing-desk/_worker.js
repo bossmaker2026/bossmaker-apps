@@ -636,7 +636,7 @@ function cleanFollowup(t, opts) {
   else s = s.replace(/^[ \t]*([-*\u2022]|\d+[.)])[ \t]+/gm, '');
   // the stock openers people spot as written by a machine: drop the sentence, or the filler word
   s = s.replace(/[^.!?\n]*\bI hope (this|you|your|all|everything)\b[^.!?\n]*\b(finds|well|good|great|going)\b[^.!?\n]*[.!?]?[ \t]*/gi, '');
-  s = s.replace(/\b(I )?just (wanted|reaching|checking|following)\b/gi, (m, i, w) => (i ? 'I ' : '') + w).replace(/(^|[.!?]\s+|\n)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  s = s.replace(/\b(I )?just (wanted|reaching|checking|following)\b/gi, (m, i, w) => (i ? 'I ' : '') + w).replace(/(^|[.!?]\s+|\n)([a-z])(?!ttps?:\/\/|ww\.)/g, (m, a, b) => a + b.toUpperCase()); // v6.1.1: never capitalize a link
   s = cleanLinks(s, o.payUrl, o.removed);
   s = s.replace(/,\s*,/g, ',').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   return s;
