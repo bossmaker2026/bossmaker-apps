@@ -1140,7 +1140,7 @@ async function sendWhatToExpect(env, contactId, body, user) {
       const video = expectVideoUrl(first, 'email');
       const lines = [
         `${first ? 'Hi ' + first + ',' : 'Hi,'}`,
-        'Here is a short video on what to expect on your call with our team. It takes about 11 minutes.',
+        'Here is a short video on what to expect on your call with our team. It takes about 6 minutes.',
         video,
         'It covers what we look at on the call, the five pieces of a premium service business, and who this is and isn\'t for. If you watch it first, we skip the basics and spend the time on your situation.',
         'If you haven\'t picked a time yet, you can book here:',
@@ -1154,7 +1154,7 @@ async function sendWhatToExpect(env, contactId, body, user) {
 
   if (want.includes('text')) {
     const video = expectVideoUrl('', 'text');
-    const parts = [`Here's an 11-min video on what to expect on the call: ${video}`, `Book a time here if you haven't yet: ${BOOKING_PAGE}`];
+    const parts = [`Here's a 6-min video on what to expect on the call: ${video}`, `Book a time here if you haven't yet: ${BOOKING_PAGE}`];
     let channel = '';
     if (info.sendblueThread && info.providerId) channel = 'imessage';
     else if (info.smsEnabled && info.consent) channel = 'sms';
