@@ -1,4 +1,4 @@
-/* Boss Maker desk analytics v1.0.0 (Dec 17, 2026)
+/* Boss Maker desk analytics v1.0.1 (Dec 17, 2026)
    Shared by the Closing Desk, the Setter Desk and the Command Center.
    Source of truth: shared/desk-analytics.js. tools/sync-shared.py copies it into each app. Edit it only in shared/.
 
@@ -20,7 +20,7 @@
 (function () {
   'use strict';
   if (window.BMA) return;
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var KEY = 'phc_nuvjEX4VzyBHqE3CsEt6XY6fYSXvkUMj3PKM4mbYc8vS', HOST = 'https://us.i.posthog.com';
   var tag = document.currentScript, attr = function (n) { try { return (tag && tag.getAttribute(n)) || ''; } catch (e) { return ''; } };
   var APP = attr('data-app') || 'unknown', APPVER = attr('data-version') || '', PAGE = attr('data-page') || '';
@@ -335,8 +335,10 @@
     setInterval(function () {
       try {
         var tab = document.querySelector('.bmtabs .bmtab.on'), scr = window.BM_SCREEN ? String(window.BM_SCREEN) : '';
-        var prac = /^Practice: /.test(scr);
-        if (PAGE === 'practice') BMA.screen(prac ? 'Practice call' : (scr || 'Practice'));
+        // v1.0.1: a practice call is on from Start the call until it ends (before, opening the prospect counted as the start)
+        var box = PAGE === 'practice' ? document.getElementById('st-call') : null;
+        var prac = !!(box && box.classList && !box.classList.contains('hidden'));
+        if (PAGE === 'practice') BMA.screen(prac ? 'Practice call' : (/^Practice: /.test(scr) ? 'Practice prospect' : (scr || 'Practice')));
         else BMA.screen(tab ? (tab.getAttribute('data-t') || 'queue') : 'queue');
         var open = !!document.querySelector('.bmprof');
         if (open !== profOpen) { profOpen = open; if (open) BMA.track('lead_opened', {}); }
