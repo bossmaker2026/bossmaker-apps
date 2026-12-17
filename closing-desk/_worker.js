@@ -75,6 +75,11 @@ export default {
       if (request.method === 'GET' && parts[1] === 'contact' && parts[2]) {
         return json(await getContact(env, parts[2]));
       }
+      // v6.1.0: Text button (iMessage first, SMS fallback). See textSend below.
+      if (parts[1] === 'text' && parts[2] && /^[A-Za-z0-9]{6,40}$/.test(parts[2])) {
+        if (request.method === 'GET') return json(await textPlan(env, parts[2]));
+        if (request.method === 'POST') { const body = await request.json().catch(() => ({})); return json(await textSend(env, parts[2], body, user)); }
+      }
       if (request.method === 'POST' && parts[1] === 'appointments' && parts[2] && parts[3] === 'status') {
         const body = await request.json().catch(() => ({}));
         const status = String(body.status || '').toLowerCase();
@@ -1501,3 +1506,144 @@ async function inboxRoute(request, env, url, parts, rawUser) {
   return inboxJson({ error: 'Not found' }, 404);
 }
 // ==== END TEAM INBOX server ====
+
+// ---------- v6.1.0: Text button. iMessage (Sendblue) first, SMS from (347) 801-0920 when iMessage can't go. ----------
+// Errol (Dec 16-17): reps do the whole job from the laptop. "We want to use iMessage as much as possible" and
+// "we use Sendblue. To go high level." Every text goes through HighLevel, so it logs in the contact's conversation.
+//   GET  /api/text/:contactId                -> { name, phone, checks, blocked, thread, plan }
+//   POST /api/text/:contactId  {message}      -> { ok, channel: 'imessage'|'sms', status, fellBack, note } or { ok:false, blocked }
+// Gates, all server side: no phone, DND (all or SMS), the person texted STOP, outside 8 AM to 9 PM their time
+// (Eastern when HighLevel has no time zone), empty or over 480 characters.
+// Order: iMessage through the Sendblue provider (the thread's own provider when there is one). The desk waits ~6 s
+// and reads the message back; if Sendblue refused it (failed / undelivered, e.g. the 10-new-contacts-a-day cap or a
+// number that isn't on iMessage), the same words go by SMS from SMS_FROM_NUMBER (default +13478010920).
+// HighLevel adds its own "Reply STOP to unsubscribe" line to the first SMS (seen on the Dec 17 test), so the desk adds none.
+const TXT_MAX = 480;
+const TXT_STOP = /^\s*(stop|stopall|stop all|unsubscribe|cancel|end|quit|opt ?out)\s*[.!]*\s*$/i;
+const TXT_SENDBLUE = ['67071eecc603f989028993e2', '66b11448be5932758ae751c6']; // "Sendblue iMessage" and "iMessage" providers (Dec 17)
+const TXT_SMS_FROM = '+13478010920';
+const TXT_WAIT_MS = 6000;
+
+function txtKind(m) {
+  const t = String(m.messageType || m.type || '').toUpperCase();
+  return t.indexOf('SMS') !== -1 || t === '1' || t === '2' || t === '20' || t === '22';
+}
+function txtProviders(env) {
+  const own = String(env.IMESSAGE_PROVIDER_ID || '').trim();
+  return own ? [own].concat(TXT_SENDBLUE.filter(x => x !== own)) : TXT_SENDBLUE.slice();
+}
+
+async function textContext(env, contactId) {
+  const [c, convs] = await Promise.all([
+    ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28'),
+    ghl(env, `/conversations/search?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, contactId, limit: '5' })}`, '2021-04-15'),
+  ]);
+  const contact = c.contact || c;
+  const conv = (convs.conversations || [])[0];
+  let raw = [];
+  if (conv && conv.id) {
+    const m = await ghl(env, `/conversations/${enc(conv.id)}/messages?limit=60`, '2021-04-15');
+    const list = (m && m.messages && (m.messages.messages || m.messages)) || [];
+    raw = Array.isArray(list) ? list : [];
+  }
+  return { contact, raw };
+}
+
+function textInfo(env, ctx) {
+  const { contact, raw } = ctx;
+  const texts = raw.filter(txtKind).sort((a, b) => String(a.dateAdded).localeCompare(String(b.dateAdded)));
+  const dirOf = m => String(m.direction || '').toLowerCase();
+  const optedOut = texts.some(m => dirOf(m) === 'inbound' && TXT_STOP.test(stripHtml(String(m.body || ''))));
+  const provs = txtProviders(env);
+  const ok = s => !/fail|undeliver|error/i.test(String(s || ''));
+  // A working Sendblue thread: they texted us on it, or one of our texts on it went through.
+  const sb = texts.filter(m => provs.includes(m.conversationProviderId) && (dirOf(m) === 'inbound' || ok(m.status)));
+  const last = sb[sb.length - 1];
+  const ds = contact.dndSettings || {};
+  const dndSms = !!contact.dnd || !!(ds.SMS && ds.SMS.status === 'active');
+  const tz = contact.timezone || '';
+  let localHour = null;
+  try { localHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: tz || 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date())); } catch { localHour = null; }
+  if (localHour === 24) localHour = 0;
+  const thread = texts.slice(-8).map(m => ({
+    dir: dirOf(m) === 'inbound' ? 'in' : 'out',
+    at: m.dateAdded || '',
+    text: stripHtml(String(m.body || '')).slice(0, 400),
+    via: provs.includes(m.conversationProviderId) ? 'iMessage' : 'SMS',
+    failed: !ok(m.status),
+  })).filter(x => x.text);
+  return {
+    name: [contact.firstName, contact.lastName].filter(Boolean).join(' ') || contact.contactName || '',
+    phone: contact.phone || '',
+    dndSms, optedOut,
+    timezone: tz, tzAssumed: !tz, localHour,
+    inWindow: localHour !== null && localHour >= 8 && localHour < 21,
+    sendblueThread: !!last,
+    providerId: last ? last.conversationProviderId : provs[0],
+    thread,
+  };
+}
+
+function hourLabel(h) { return h === null ? '?' : ((h % 12) || 12) + (h < 12 ? ' AM' : ' PM'); }
+
+function textBlocked(info, message) {
+  const why = [];
+  if (!info.phone) why.push('No phone number on this contact in HighLevel.');
+  if (info.dndSms) why.push('This contact is on Do Not Disturb for texts in HighLevel.');
+  if (info.optedOut) why.push('They texted STOP. No more texts to this person.');
+  if (!info.inWindow) why.push(`It's ${hourLabel(info.localHour)} where they are${info.tzAssumed ? ' (no time zone in HighLevel, so Eastern)' : ''}. Texts go out 8 AM to 9 PM their time.`);
+  if (message !== undefined) {
+    if (!message) why.push('The message is empty.');
+    if (message.length > TXT_MAX) why.push(`The message is ${message.length} characters. Keep it under ${TXT_MAX}.`);
+  }
+  return why;
+}
+
+async function textReadBack(env, id) {
+  if (!id) return '';
+  try {
+    const r = await ghl(env, `/conversations/messages/${enc(id)}`, '2021-04-15');
+    const m = r.message || r;
+    return String(m.status || '').toLowerCase();
+  } catch { return ''; }
+}
+
+async function textPlan(env, contactId) {
+  const info = textInfo(env, await textContext(env, contactId));
+  const blocked = textBlocked(info);
+  return {
+    name: info.name, phone: info.phone, blocked, thread: info.thread,
+    plan: info.sendblueThread ? 'imessage' : 'imessage-new',
+    checks: { dnd: info.dndSms, optedOut: info.optedOut, inWindow: info.inWindow, localHour: info.localHour, tzAssumed: info.tzAssumed },
+  };
+}
+
+async function textSend(env, contactId, body, user) {
+  const message = String((body && body.message) || '').replace(/\r\n/g, '\n').trim();
+  const info = textInfo(env, await textContext(env, contactId));
+  const blocked = textBlocked(info, message);
+  if (blocked.length) return { ok: false, blocked };
+  const post = async msg => {
+    const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify(msg) });
+    return r.messageId || r.id || '';
+  };
+  let note = '';
+  // 1) iMessage through Sendblue
+  try {
+    const id = await post({ type: 'SMS', contactId, message, conversationProviderId: info.providerId });
+    await new Promise(res => setTimeout(res, TXT_WAIT_MS));
+    const status = await textReadBack(env, id);
+    if (!/fail|undeliver|error/.test(status)) {
+      return { ok: true, channel: 'imessage', status: status || 'sent', fellBack: false, messageId: id, by: user };
+    }
+    note = info.sendblueThread ? 'iMessage did not go through.' : 'Sendblue would not start a new iMessage thread (daily new-contact limit, or the number is not on iMessage).';
+  } catch (e) {
+    note = 'iMessage was not available (' + String(e.message || e).slice(0, 120) + ').';
+  }
+  // 2) SMS from the Boss Maker number
+  const id = await post({ type: 'SMS', contactId, message, fromNumber: env.SMS_FROM_NUMBER || TXT_SMS_FROM });
+  await new Promise(res => setTimeout(res, 3000));
+  const status = await textReadBack(env, id);
+  if (/fail|undeliver|error/.test(status)) return { ok: false, blocked: [note, 'The SMS did not go through either. Check the conversation in HighLevel.'] };
+  return { ok: true, channel: 'sms', status: status || 'sent', fellBack: true, note, messageId: id, by: user };
+}

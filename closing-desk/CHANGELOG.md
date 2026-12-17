@@ -1,5 +1,14 @@
 # Closing Desk changelog
 
+## 6.1.0 (Dec 17, 2026)
+Text the prospect from the desk (Errol, Dec 16-17: reps do the whole job from the laptop; iMessage as much as possible through Sendblue in HighLevel). 6.0.2 stays on branch rollback-closing-desk-6.0.2.
+- Send text buttons: next to the prospect's name on Prepare ("Text Pat"), on the Google Meet card (sends the Meet link text), under Write my follow-up (sends the written text), and Text on each Qualified, didn't book row (hidden for people marked Call only, no texts).
+- The Text panel checks HighLevel first and shows it: not opted out (no STOP), not on Do Not Disturb for texts, and 8 AM to 9 PM in their time zone (Eastern when HighLevel has none). Red means it won't send. It also shows the last five texts with them, marked iMessage or Text.
+- Send goes through HighLevel: iMessage through the Sendblue provider first (their existing iMessage thread when there is one). The desk reads the message back after about 6 seconds; if Sendblue refused it (for example the 10-new-contacts-a-day limit, or a number that isn't on iMessage), the same words go as a text message from (347) 801-0920. A green check says which way it went. Every text is in the contact's HighLevel conversation.
+- The server enforces the same checks (POST /api/text/:contactId); the HighLevel token stays on the server. Optional settings: IMESSAGE_PROVIDER_ID, SMS_FROM_NUMBER.
+- Instructions: "How a call works" has a step 5 (Text them) and an animated picture of a text going out; closers who hid the guide see a one-time "New: text from the desk" card. More, then How texting works brings it back.
+- Test before deploy (Dec 17, to Errol's own phone): iMessage was refused by Sendblue for a new contact (error 403), and the fallback text from (347) 801-0920 was delivered and logged in HighLevel.
+
 ## 6.0.2 (Dec 17, preview)
 - Live call: the Say next line names the pillar it covers ("Pillar: Pain") with an I heard it button that ticks the pillar and moves to the next line.
 - Finishing every line of a step (Said it on the last one) ticks that step's pillars and puts a check on the step in the rail.

@@ -494,11 +494,12 @@
         h('button', { class: 'btn sm', onclick: function () { CD.copy(su.value + '\n\n' + em.value); } }, 'Copy')),
         h('div', { class: 'small muted', style: 'margin:6px 0 4px', text: 'Subject' }), su, h('div', { style: 'margin-top:6px' }, em)));
       k.push(h('div', { style: 'margin-top:10px' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'Text' }), h('span', { class: 'spacer' }),
+        c.contactId ? CD.textBtn(function () { return { contactId: c.contactId, name: c.prospect.name, phone: c.prospect.phone, text: ta.value }; }, 'Send text', 'sm primary') : null,
         ph ? h('a', { class: 'btn sm', href: 'sms:' + ph + '?&body=' + encodeURIComponent(d.text) }, 'Open in Messages') : null,
         h('button', { class: 'btn sm', onclick: function () { CD.copy(ta.value); } }, 'Copy')), ta));
       if (d.payLink) k.push(h('div', { class: 'small muted', style: 'margin-top:6px', text: 'The payment link in the email is the plan you picked on the call. Check it before sending.' }));
       if (d.warnings && d.warnings.length) k.push(h('div', { class: 'banner amber', style: 'margin-top:8px', text: 'Fix before sending: ' + d.warnings.join(' · ') }));
-      k.push(h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Written from the ' + (d.source || 'call') + '. Nothing is sent from here: Open in Gmail and Open in Messages only open a draft for you to check and send.' }));
+      k.push(h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Written from the ' + (d.source || 'call') + '. Open in Gmail and Open in Messages only open a draft for you to check and send. Send text sends the text through HighLevel (iMessage first, else from (347) 801-0920) after you press it.' }));
     }
     return h('div', { class: 'card cb-fu' }, k);
   };

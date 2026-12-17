@@ -135,12 +135,13 @@
         item('Inbox', 'Your Boss Maker Gmail in a new tab', function () { if (CD.openInbox) CD.openInbox(); R(); }),
         item(S.private ? 'Private: on (turn off)' : 'Private call', 'Calls started while on are not saved anywhere', function () { CD.setPrivate(!S.private); R(); }, S.private),
         item('How a call works', 'The 4-step guide for a first call', function () { try { localStorage.removeItem('bmcd6.guide'); } catch (e) { } go('home', null); }),
+        item('How texting works', 'Send text: iMessage first, else a text from (347) 801-0920', function () { S.helpText = true; go('home', null); }),
         item('Hearing the call', 'Set up the listener add-on', function () { S.helpListen = true; go('home', null); }),
         item('Simple view (old desk)', 'The previous desk, one section at a time', function () { setView('simple'); }),
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.0.2</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.1.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -213,8 +214,24 @@
         step(1, 'Prepare', 'Open the call from Do this now. Read the brief and the setter notes, check the name, then send the Meet link if they need it.'),
         step(2, 'Start and listen', hasAddon ? 'Join the Meet. On the Meet tab, click the Closing Desk Listener button. The desk opens the right call and starts hearing both sides.' : 'Press Start the call. To have the desk hear the call, set up the listener once: More, then Hearing the call.'),
         step(3, 'Follow the line', 'Read the Say next line out loud, press Said it for the next one. The pillars tick and the fields fill as they talk. Objections and Pricing are in the bar at the bottom.'),
-        step(4, 'Wrap up', 'Press End call, pick what happened, check the lines the recording filled, then Complete. The follow-up email and text are written for you to send.')),
+        step(4, 'Wrap up', 'Press End call, pick what happened, check the lines the recording filled, then Complete. The follow-up email and text are written for you to send.'),
+        step(5, 'Text them', 'Press Send text (next to their name, on the Meet card, on the written follow-up, or Text on a follow-up row). It goes by iMessage first, else as a text from (347) 801-0920, and shows in HighLevel.')),
+      CD.textDemo ? CD.textDemo() : null,
       h('div', { class: 'small faint', style: 'margin-top:8px', text: 'You can bring this back any time: More, then How a call works.' }));
+  }
+  // v6.1.0: one-time card for closers who already hid the guide. Comes back from More, then How texting works.
+  function textNewCard() {
+    var seen = false; try { seen = localStorage.getItem('bmcd61.textnew') === 'done'; } catch (e) { }
+    if (seen && !S.helpText) return null;
+    var hide = function () { try { localStorage.setItem('bmcd61.textnew', 'done'); } catch (e) { } S.helpText = false; R(); };
+    var step = function (n, t, d) { return h('div', { class: 'g-step' }, h('span', { class: 'g-n', text: String(n) }), h('div', null, h('b', { text: t }), h('div', { class: 'small muted', text: d }))); };
+    return h('div', { class: 'card guide' }, h('div', { class: 'row' }, h('h2', { text: 'New: text from the desk' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: hide }, 'Got it, hide this')),
+      CD.textDemo ? CD.textDemo() : null,
+      h('div', { class: 'g-steps' },
+        step(1, 'Press Send text', 'Next to their name on Prepare, on the Meet card, under your written follow-up, or Text on a follow-up row.'),
+        step(2, 'Read the checks', 'The desk checks HighLevel first: not opted out, not on Do Not Disturb, and 8 AM to 9 PM their time. Red means it won\'t send.'),
+        step(3, 'Write and send', 'Keep it short and end with a question. Press Send text. It goes by iMessage first; if iMessage can\'t reach them, the same words go as a text from (347) 801-0920.'),
+        step(4, 'Watch for the reply', 'A green check says which way it went. The text and their reply are in the contact\'s HighLevel conversation. Calls back to that number ring Andrae in HighLevel.')));
   }
   function listenHelp() {
     if (!S.helpListen) return null;
@@ -271,7 +288,7 @@
       h('div', { class: 'small muted', style: 'margin-top:4px', text: 'Your calls, closes and results are saved under this name' + (S.me && S.me.email ? ' and your sign-in (' + S.me.email + ')' : '') + ', so they follow you to any computer.' }),
       h('div', { class: 'row', style: 'margin-top:10px' }, nameIn, h('button', { class: 'btn primary', onclick: function () { if (nameIn.value.trim().length < 2) { CD.toast('Type your name'); return; } CD.setCloser(nameIn.value); R(); } }, 'Save')));
     var startNow = function () { var c = CD.newCall({ typeSet: true, loaded: true }); CD.save(c); go('prep', c.id); };
-    var k = [who, guideCard(), listenHelp(), doNow(unfinished, next, overdue, isToday), h('div', { class: 'row' }, h('h1', { text: 'Today' }), h('button', { class: 'btn sm', title: 'A call that is not on the calendar', onclick: startNow }, '+ Start a call now'), h('span', { class: 'spacer' }), searchBox(), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
+    var k = [who, guideCard(), textNewCard(), listenHelp(), doNow(unfinished, next, overdue, isToday), h('div', { class: 'row' }, h('h1', { text: 'Today' }), h('button', { class: 'btn sm', title: 'A call that is not on the calendar', onclick: startNow }, '+ Start a call now'), h('span', { class: 'spacer' }), searchBox(), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
       h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'label', text: isToday ? 'Calls today' : 'Calls ' + CD.fmtDay(S.day + 'T12:00') }), h('b', { text: S.appts ? String(appts.length) : '…' })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Follow-ups open' }), h('b', { text: String(q.length) })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Action needed' }), h('b', { text: String(unfinished.length + overdue.length) }))), searchResults()];
@@ -349,10 +366,11 @@
       h('label', { class: 'label', text: p.phone ? 'Text to ' + p.phone : 'Text (no phone on file, copy it instead)' }),
       h('textarea', { id: 'cd-meet-text', style: 'margin-top:6px;min-height:80px', value: c._smsText, oninput: function (e) { c._smsText = e.target.value; c._smsAuto = false; var a = document.getElementById('cd-meet-sms'); if (a) a.href = smsHref(p.phone, c._smsText); } }),
       h('div', { class: 'row', style: 'margin-top:6px' },
-        p.phone ? h('a', { id: 'cd-meet-sms', class: 'btn sm primary', href: smsHref(p.phone, c._smsText) }, 'Open in Messages') : null,
+        c.contactId ? CD.textBtn(function () { return { contactId: c.contactId, name: p.name, phone: p.phone, text: c._smsText }; }, 'Send text', 'sm primary') : null,
+        p.phone ? h('a', { id: 'cd-meet-sms', class: 'btn sm', href: smsHref(p.phone, c._smsText) }, 'Open in Messages') : null,
         h('button', { class: 'btn sm', onclick: function () { var t = c._smsText; (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { CD.toast('Copied'); }, function () { var ta = document.getElementById('cd-meet-text'); if (ta) { ta.select(); try { document.execCommand('copy'); CD.toast('Copied'); } catch (e) { CD.toast('Select the text and copy it'); } } }); } }, 'Copy'),
         h('button', { class: 'btn sm', onclick: function () { c._smsText = meetText(c, link); c._smsAuto = true; c._smsWho = closerFirst(); R(); } }, 'Reset text')),
-      h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Nothing is sent from here. Open in Messages fills the text in your own messaging app, and you press Send.' })) : null;
+      h('div', { class: 'small faint', style: 'margin-top:6px', text: c.contactId ? 'Send text sends it through HighLevel: iMessage first, else a text message from (347) 801-0920, and logs it on their contact. Open in Messages uses your own phone instead.' : 'This call is not linked to HighLevel, so Open in Messages fills the text in your own messaging app and you press Send.' })) : null;
     return h('div', { class: 'card', id: 'cd-meet' }, h('div', { class: 'label', text: 'Google Meet' }),
       h('div', { class: 'row', style: 'margin-top:8px' },
         h('a', { id: 'cd-meet-join', class: 'btn primary', href: link, target: '_blank', rel: 'noopener' }, 'Open Meet room'),
@@ -362,7 +380,8 @@
   }
   function prep(c) {
     var p = c.prospect, prev = c.prevId ? S.calls[c.prevId] : null;
-    var k = [h('div', { class: 'row' }, h('h1', { text: p.name || 'New call' }), c.apptTime ? h('span', { class: 'badge', text: CD.fmtWhen(c.apptTime) }) : null)];
+    var k = [h('div', { class: 'row' }, h('h1', { text: p.name || 'New call' }), c.apptTime ? h('span', { class: 'badge', text: CD.fmtWhen(c.apptTime) }) : null,
+      c.contactId ? h('span', { class: 'spacer' }) : null, c.contactId ? CD.textBtn(function () { return { contactId: c.contactId, name: p.name, phone: p.phone, text: '' }; }, 'Text ' + (String(p.name || '').trim().split(/\s+/)[0] || 'them')) : null)];
     if (c.loading) k.push(h('p', { class: 'muted', text: 'Loading the application and setter notes…' }));
     if (c.loadErr) k.push(h('div', { class: 'banner red', text: 'Could not load this contact from HighLevel: ' + c.loadErr + ' You can still fill it in by hand below.' }));
     if (c.apptId) k.push(meetCard(c));

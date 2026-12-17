@@ -112,6 +112,7 @@
       h('button', { class: 'btn sm ghost', onclick: function () { F.menu = ''; paint(); } }, 'Cancel')];
     else btns = [
       h('button', { class: 'btn sm' + (isToday(l) ? '' : ' primary'), onclick: function () { F.menu = it.contactId; paint(); } }, isToday(l) ? 'Called again' : 'Mark called'),
+      it.noText || !CD.textBtn ? null : CD.textBtn({ contactId: it.contactId, name: it.name, phone: it.phone, text: '' }, 'Text'),
       h('a', { class: 'btn sm', target: '_blank', rel: 'noopener', href: 'https://app.gohighlevel.com/v2/location/' + LOC + '/contacts/detail/' + encodeURIComponent(it.contactId) }, 'HighLevel')];
     return h('div', { class: 'item', 'data-fu': it.contactId },
       h('div', { class: 'n' },
