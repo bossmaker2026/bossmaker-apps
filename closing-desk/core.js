@@ -59,7 +59,7 @@
     S.closer = lsGet(LS_CLOSER, '') || '';
     // V5.1: who is signed in (Cloudflare Access email). The name follows the email to any computer.
     var me = CD.api('/api/whoami').then(function (j) {
-      S.me = { email: String(j.email || ''), name: String(j.name || '') };
+      S.me = { email: String(j.email || ''), name: String(j.name || ''), owner: !!j.owner };
       if (S.me.name && (!S.closer || j.saved)) { S.closer = S.me.name; lsSet(LS_CLOSER, S.closer); }
     }, function () { S.me = null; });
     return me.then(function () { return CD.api('/api/store/closercalls'); }).then(function (j) {
