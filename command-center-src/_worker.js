@@ -16,7 +16,7 @@
 //   TZ_NAME             optional, default America/New_York
 // Binding: KV namespace bound as PAYROLL (stores the payroll list).
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 // ---------- Cloudflare Access sign-in (v1.2.0) ----------
 // Behind Cloudflare Access, every request carries a signed token (Cf-Access-Jwt-Assertion). It is checked against the

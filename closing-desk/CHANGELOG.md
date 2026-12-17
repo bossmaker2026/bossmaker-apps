@@ -1,5 +1,15 @@
 # Closing Desk changelog
 
+## 6.3.0 (Dec 17, 2026)
+Errol, Dec 17 (call): "Maybe we should put post hog on closing desk so we could use real data to enhance it." and "those recordings should happen on post hog when we hit record... Or when we hit start." 6.2.0 stays on branch rollback-closing-desk-6.2.0.
+- PostHog tracking through the shared file desk-analytics.js (source in shared/, version 1.0.0). It uses the PostHog project the ad funnel already uses, and every event carries app = closing-desk and the desk version.
+- What is sent: which screen is open and which step of the live call (desk_screen), call_started, call_ended (with the call length and outcome), call_outcome_logged, and ordinary clicks. The signed-in closer is identified by their work email.
+- Session recordings start when the closer presses Start the call (or starts a practice call), run through the wrap-up, and stop two minutes after the closer leaves it. Nothing is recorded before Start.
+- Private calls are never recorded or tracked.
+- Masking happens in the browser before anything is sent: typed fields are always masked; phone numbers and emails are starred out; the names, notes and answers of prospects the desk has loaded are starred out in recordings and in click text.
+- The old views under /v4/ and /v5/ are not tracked.
+- Turn tracking off on one browser by opening the desk once with ?bma=off (back on with ?bma=on).
+
 ## 6.2.0 (Dec 17, 2026), on branch closing-desk-6.2.0, not live until Errol says yes
 Errol, Dec 17: practice belongs inside Closing Desk, runs like a live call, spoken prospects with a woman's voice for a woman and a man's for a man, more than six prospects with more easy ones, a score and how to improve, plus a feedback loop. 6.1.2 stays on branch rollback-closing-desk-6.1.2.
 - Practice button in the header opens the Practice screen: 15 made-up prospects built from patterns in Errol's calls (3 Easy, 8 Medium, 4 Hard; 8 women, 7 men), each with the objection it trains, plus the rep's score history, average, trend and weakest steps. Owners also see every rep's practice.

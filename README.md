@@ -30,11 +30,12 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 - Repo created Dec 12, 2026. App folders are added as each app's latest source is supplied.
 - closing-desk: Closing Desk 5.1.0, live (deployed from GitHub Dec 12, 2026). See closing-desk/CHANGELOG.md.
 - setter-desk: v2.0.5, live (deployed from GitHub Dec 12, 2026).
-- command-center: 1.2.0, deployed from GitHub Dec 14, 2026. Build: edit command-center-src/, run `python3 build.py` there, copy dist/index.html and dist/_worker.js into command-center/. Settings in Cloudflare: KV binding PAYROLL; variables ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAILS, SALES_EMAILS, GHL_LOCATION_ID, WHOP_ACCOUNT_ID; secrets GHL_TOKEN, WHOP_API_KEY, FATHOM_API_KEY, META_ACCESS_TOKEN, INSTANTLY_API_KEY (each optional; a missing one shows as "not connected").
+- command-center: 1.3.0 (Dec 17, 2026: PostHog tracking), first deployed from GitHub Dec 14, 2026. Build: edit command-center-src/, run `python3 build.py` there, copy dist/index.html and dist/_worker.js into command-center/. Settings in Cloudflare: KV binding PAYROLL; variables ACCESS_TEAM_DOMAIN, ACCESS_AUD, OWNER_EMAILS, SALES_EMAILS, GHL_LOCATION_ID, WHOP_ACCOUNT_ID; secrets GHL_TOKEN, WHOP_API_KEY, FATHOM_API_KEY, META_ACCESS_TOKEN, INSTANTLY_API_KEY (each optional; a missing one shows as "not connected").
 
 ## Shared code
 - shared/team-inbox.js (Team tab, Team Inbox 2.6.0: messages, voice notes, 1-to-1 in-app calls, group huddles on Google Meet, agenda, activity log) and shared/inbox-server.js (its /api/inbox and /api/events routes).
 - After editing either, run `python3 tools/sync-shared.py`. It copies them into setter-desk/ and closing-desk/, and both deploy on push.
+- shared/desk-analytics.js (1.0.0, Dec 17, 2026): PostHog tracking for the Closing Desk (6.3.0), Setter Desk (3.4.0) and Command Center (1.3.0). The same sync script copies it into all three folders. It holds PostHog's public browser key only (it can only send events). Recordings start when a call starts on the desks; the Command Center sends screens and clicks only. Prospect names, phones, emails and messages are starred out in the browser.
 - Everything is stored in the shared D1 database bm-setter-store (tables inbox, team, events).
 - Huddles (2.6.0): optional Cloudflare secrets GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_MEET_REFRESH_TOKEN (scope meetings.space.created, from hello@thebossmaker.com) let the Huddle button make a fresh Meet room by itself. Without them it uses the team room or a pasted Meet link.
 - study-desk: 3.1.0 (Dec 15, 2026). Settings in Cloudflare: ACCESS_TEAM_DOMAIN, ACCESS_AUD, ALLOWED_EMAILS, KV binding STUDY. Without them the page refuses everyone.

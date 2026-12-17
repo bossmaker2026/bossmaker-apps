@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Copy the shared Team Inbox into each desk. Run after editing anything in shared/.
+"""Copy the shared code into each app. Run after editing anything in shared/.
    - shared/team-inbox.js        -> <desk>/team-inbox.js
-   - shared/inbox-server.js      -> the TEAM INBOX block at the end of <desk>/_worker.js (replaced, or added once)"""
+   - shared/inbox-server.js      -> the TEAM INBOX block at the end of <desk>/_worker.js (replaced, or added once)
+   - shared/desk-analytics.js    -> setter-desk/, closing-desk/ and command-center/ (PostHog tracking)"""
 import pathlib, re
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DESKS = ['setter-desk', 'closing-desk']
@@ -18,3 +19,7 @@ for d in DESKS:
         s = s.rstrip() + '\n\n' + server.strip() + '\n'
     w.write_text(s)
     print('synced', d)
+analytics = (ROOT / 'shared/desk-analytics.js').read_text()
+for d in DESKS + ['command-center']:
+    (ROOT / d / 'desk-analytics.js').write_text(analytics)
+    print('analytics ->', d)

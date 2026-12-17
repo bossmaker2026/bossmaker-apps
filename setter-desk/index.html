@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.3.1 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
+    <div class="ver">SETTER DESK v3.4.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1117,6 +1117,8 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
 </dialog>
 <button type="button" class="backpill" id="ht-back" hidden>&larr; Back to How to use</button>
 
+<!-- v3.4.0: PostHog tracking (shared/desk-analytics.js). Loads before the desk so lead names are masked before anything is drawn. -->
+<script src="desk-analytics.js?v=1.0.0" data-app="setter-desk" data-version="3.4.0"></script>
 <script>
 (function(){
 "use strict";
@@ -1135,6 +1137,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
+  v3.4.0 (Dec 17, 2026): Errol on a call: "put post hog on closing desk so we could use real data to enhance it... Setter too." PostHog tracking through the shared file desk-analytics.js (same PostHog project as the ad funnel; every event carries app = setter-desk). Sends which tab is open, lead_opened, lead_work_started, practice call_started / call_ended and ordinary clicks. The Setter Desk has no Start button, so a session recording starts with the first action on a lead (or a practice call) and stops after 15 minutes with no work on a lead. Typed fields are always masked; phone numbers, emails and the names, notes and messages of leads the desk has loaded are starred out before anything is sent. /api/whoami now also returns the signed-in email so PostHog can tell team members apart. Off on one browser with ?bma=off. v3.3.1 stays on branch rollback-setter-desk-3.3.1.
   v3.3.1 (Dec 17, 2026): pressing Cancel on the Send what to expect pop-up no longer stops the Pause pop-up from showing when Andrae starts writing a message to that lead.
   v3.3.0 (Dec 17, 2026): Errol on a call: "a flashing thing that comes up or a pop up. Hit pause so they don't get additional whatever." While automations are still running for a lead, Send a message shows a flashing line with a Pause automations button, and the first click or keystroke there opens a pop-up asking Andrae to hit Pause (Pause automations or Not now). Send what to expect asks first too (Pause and send, or Cancel). Nothing shows once the lead is paused. Sending from the desk still pauses the lead by itself. Rollback branch: rollback-setter-desk-3.2.0.
   v3.2.0 (Dec 17, 2026): Errol on a call: "iMessage first, every time. SMS only kicks in when the iMessage doesn't go through." (1) Automatic iMessages that Sendblue blocks (workflow texts) now go out once by SMS from (347) 801-0920, sent by the server sweep /voice/text-fallback (every 5 minutes from GitHub Actions, and at most once a minute while a desk is open). It skips DND/STOP, 8 AM-9 PM their time, texts already followed by another text, and texts naming a date that has passed. Off switch: TEXT_FALLBACK=off. (2) The Text button can iMessage a booked lead before they reply; if Sendblue refuses, SMS takes over as before. Rollback branch: rollback-setter-desk-3.1.1.

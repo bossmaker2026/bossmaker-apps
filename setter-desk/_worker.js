@@ -2381,7 +2381,7 @@ function touchView(d) {
   return { name: d.name || '', count: log.length, last: log[0] || null, log: log.slice(0, 5) };
 }
 async function touches(request, env, parts, user) {
-  if (parts[1] === 'whoami') return json({ name: touchGuessName(user) });
+  if (parts[1] === 'whoami') return json({ name: touchGuessName(user), email: String(user || '').toLowerCase() }); // v3.4.0: email, so PostHog can tell team members apart
   if (!env.DB) return json({ error: 'Shared store not connected (no DB binding).' }, 503);
   if (!touchReady) {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
