@@ -47,7 +47,7 @@
     var t = c.transcript || '';
     if (!force && (t.length - P.lastLen < 160 || Date.now() - P.lastAt < 15000)) return;
     P.busy = true; P.lastLen = t.length; P.lastAt = Date.now();
-    var body = { stage: c.stage || '', heard: heardIds(c), skip: Object.keys(c.beliefNo || {}), transcript: t.slice(-9000),
+    var body = { micOnly: P.mode === 'mic', stage: c.stage || '', heard: heardIds(c), skip: Object.keys(c.beliefNo || {}), transcript: t.slice(-9000),
       beliefs: BM.Qt.map(function (b) { return { id: b.id, label: b.label, test: b.test }; }), fields: openFields(c) };
     CD.api('/api/live/assist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
       c.beliefAuto = c.beliefAuto || {}; c.beliefNo = c.beliefNo || {};

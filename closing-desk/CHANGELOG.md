@@ -1,5 +1,11 @@
 # Closing Desk changelog
 
+## 6.0.2 (Dec 17, preview)
+- Live call: the Say next line names the pillar it covers ("Pillar: Pain") with an I heard it button that ticks the pillar and moves to the next line.
+- Finishing every line of a step (Said it on the last one) ticks that step's pillars and puts a check on the step in the rail.
+- Listening: on Listen to my mic only the closer is heard, so the pillar check now counts the closer repeating back an answer. Why the pillars did not tick on the Reginald Walton call (Dec 16): the transcript held only the closer's voice.
+- Pillar check reads the answer when the model writes it as text, and a field no longer fills with "[object Object]".
+
 ## 6.0.1 (Dec 17)
 - Hearing the call help now has a download link for the Listener add-on 1.1.0 (served from the desk at /closing-desk-listener-1.1.0.zip) and the Developer mode install steps.
 

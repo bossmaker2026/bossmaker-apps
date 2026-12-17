@@ -64,12 +64,25 @@
     return h('div', { class: 'card', id: 'cd-ladder', style: 'margin-top:14px;background:#101720' }, h('div', { class: 'label', text: L2.title }), h('div', { class: 'small faint', style: 'margin:4px 0 8px', text: L2.note }),
       L2.rungs.map(function (r) { return h('div', { style: 'margin-top:8px' }, say(c, r.say, r.label, 'sm', ladderVars())); }));
   }
+  // v6.0.2 (Errol, Dec 17): the Say next line names the pillar it covers, with an "I heard it" button,
+  // and finishing every line of a step ticks that step's pillars and marks the step done on the rail.
+  function pillarFor(t) { var q = (BM.Qt || []).find(function (b) { return b.ask === t; }); return q ? q.id : null; }
+  function stepPillars(id) { return ((BM.it[id] && BM.it[id].beliefs) || []).filter(function (b) { return (BM.Qt || []).some(function (q) { return q.id === b; }); }); }
+  function tickPillar(c, bid) {
+    c.beliefs = c.beliefs || {}; c.beliefNo = c.beliefNo || {};
+    if (c.beliefs[bid]) return false; c.beliefs[bid] = true; delete c.beliefNo[bid]; if (c.nextPillar === bid) c.nextPillar = ''; return true;
+  }
+  function finishSet(c, id) {
+    c.setDone = c.setDone || {}; c.setDone[id] = true;
+    var got = stepPillars(id).filter(function (bid) { return tickPillar(c, bid); });
+    if (got.length) CD.toast('Ticked ' + got.map(function (bid) { return BM.Qt.find(function (q) { return q.id === bid; }).label; }).join(', '));
+  }
   function nextLines(c, id) {
-    var out = [], add = function (t, l, x) { if (t) out.push({ text: t, label: l, extra: x }); };
+    var out = [], add = function (t, l, x, b) { if (t) out.push({ text: t, label: l, extra: x, belief: b || pillarFor(t) }); };
     if (BM.it[id]) {
       var st = BM.it[id];
-      if (id === 'frame') { (st.follow || []).forEach(function (f) { add(f.text); }); add(CD.pick(st.primary, c), 'Frame'); }
-      else { add(CD.pick(st.primary, c)); (st.follow || []).forEach(function (f) { add(f.text); }); }
+      if (id === 'frame') { (st.follow || []).forEach(function (f) { add(f.text, null, null, f.belief); }); add(CD.pick(st.primary, c), 'Frame'); }
+      else { add(CD.pick(st.primary, c)); (st.follow || []).forEach(function (f) { add(f.text, null, null, f.belief); }); }
     } else if (id === 'recap') { add(BM.La[0].summary); add(BM.hf); }
     else if (id === 'recommend') { var s = BM.La[0]; add(s.summary); s.beats.forEach(function (b) { add(CD.pick(b.say, c), b.label); }); add(s.mustSay, 'Must say'); add(s.recommendation, 'Recommend'); add(s.tieDown, 'Tie-down'); }
     else if (id === 'fit') { add(BM.La[1].primary); add(BM.La[1].scale); }
@@ -97,10 +110,14 @@
     var kids = [h('div', { class: 'label', text: 'Say next' + (lines.length ? ' · ' + Math.min(i + 1, lines.length) + ' of ' + lines.length : '') })];
     if (ln) kids.push(h('div', { id: 'cd-saynext', style: 'margin-top:6px;font-size:1.15em' }, say(c, String(ln.text).replace(/\s*\u2014\s*/g, ', '), ln.label || null, null, ln.extra)));
     else kids.push(h('div', { id: 'cd-saynext', class: 'muted', style: 'margin-top:6px', text: next ? 'Done with this step.' : 'Last step: log the result below.' }));
+    var pil = (ln && ln.belief && c.type === 'first') ? BM.Qt.find(function (q) { return q.id === ln.belief; }) : null, pilOn = pil && c.beliefs && c.beliefs[pil.id];
+    if (pil) kids.push(h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'pill-chip' + (pilOn ? ' on' : ''), text: (pilOn ? '✓ ' : '') + 'Pillar: ' + pil.label }), h('span', { class: 'small muted', text: pilOn ? 'heard' : pil.test })));
     if (steer) kids.push(h('div', { id: 'cd-steer', class: 'small', style: 'margin-top:8px' }, h('b', { text: 'Steering: ' }), steer));
     var btns = [];
     if (i > 0) btns.push(h('button', { class: 'btn sm', onclick: function () { c.sayIdx[id] = i - 1; CD.save(c); R(); } }, 'Back a line'));
-    if (ln) btns.push(h('button', { class: 'btn sm primary', id: 'cd-said', onclick: function () { c.sayIdx[id] = i + 1; CD.save(c); R(); } }, i + 1 < lines.length ? 'Said it. Next line' : 'Said it'));
+    var adv = function () { c.sayIdx[id] = i + 1; if (i + 1 >= lines.length && c.type === 'first') finishSet(c, id); CD.save(c); R(); };
+    if (ln && pil && !pilOn) btns.push(h('button', { class: 'btn sm good', id: 'cd-heard', title: 'Ticks ' + pil.label + ' and moves to the next line', onclick: function () { tickPillar(c, pil.id); CD.toast('Ticked ' + pil.label); adv(); } }, 'I heard it' + (i + 1 < lines.length ? '. Next line' : '')));
+    if (ln) btns.push(h('button', { class: 'btn sm ' + (pil && !pilOn ? '' : 'primary'), id: 'cd-said', onclick: adv }, i + 1 < lines.length ? 'Said it. Next line' : 'Said it'));
     else if (next) btns.push(h('button', { class: 'btn sm primary', onclick: function () { L.go(c, next.id); } }, 'Next: ' + next.title + ' →'));
     kids.push(h('div', { class: 'row', style: 'margin-top:10px' }, btns));
     return h('div', { class: 'card', id: 'cd-next', style: 'margin-bottom:14px;border-color:var(--gold)' }, kids);
@@ -466,7 +483,7 @@
     var seenClose = false;
     var rail = h('nav', { class: 'rail' }, stages.map(function (s, i) {
       var sep = null; if (s.kind === 'close' && !seenClose && c.type === 'first') { seenClose = true; sep = h('div', { class: 'sep', text: 'Recommend + close' }); }
-      return [sep, h('button', { class: (s.id === c.stage ? 'on' : c.visited.indexOf(s.id) >= 0 ? 'done' : ''), onclick: function () { L.go(c, s.id); } }, h('span', { class: 'num', text: String(i + 1) }), s.title, c.type === 'first' && (s.id === 'money' || s.id === 'investment') ? h('span', { class: 'badge', style: 'margin-left:6px', text: s.id === 'money' ? 'by min 15' : 'by min 30' }) : null)];
+      return [sep, h('button', { class: (s.id === c.stage ? 'on' : c.visited.indexOf(s.id) >= 0 ? 'done' : '') + (c.setDone && c.setDone[s.id] ? ' set' : ''), onclick: function () { L.go(c, s.id); } }, h('span', { class: 'num', text: c.setDone && c.setDone[s.id] ? '✓' : String(i + 1) }), s.title, c.type === 'first' && (s.id === 'money' || s.id === 'investment') ? h('span', { class: 'badge', style: 'margin-left:6px', text: s.id === 'money' ? 'by min 15' : 'by min 30' }) : null)];
     }));
     var prev = stages[idx - 1], next = stages[idx + 1];
     var needPick = next && c.type === 'first' && cur.id === 'whyNow' && !c.prospect.startingPoint;
