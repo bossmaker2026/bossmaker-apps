@@ -1,0 +1,21 @@
+name: Text fallback sweep
+
+# v3.2.0 (Dec 17, 2026): every 5 minutes, asks Setter Desk to send blocked automatic iMessages once by SMS from
+# (347) 801-0920 (see textFallbackSweep in setter-desk/_worker.js). The endpoint answers counts only, never names or
+# words, and sends at most once per blocked text. GitHub can run a scheduled job a few minutes late. To stop it,
+# disable this workflow in the Actions tab or set TEXT_FALLBACK=off on the bm-setter-desk Pages project.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: text-fallback-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -sS --max-time 90 https://setter.thebossmaker.com/voice/text-fallback

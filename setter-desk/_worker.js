@@ -81,7 +81,7 @@ function appliedAtOf(c, f) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // v2.4.0: TEAM_ONLY_EMAILS (comma list) can sign in for the Team page only (messages, voice notes, video calls):
     // they never see the queue, leads or any HighLevel data. Their Cloudflare Access policy must include them too.
@@ -126,6 +126,8 @@ export default {
       try { return await feedbackRoute(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 500); }
     }
     if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
+    // v3.2.0: while the desk is open, check for blocked iMessages too (at most once a minute; see textFallbackSweep).
+    if (ctx && ctx.waitUntil) ctx.waitUntil(textFallbackSweep(env).catch(() => null));
 
     try {
       if (request.method === 'GET' && parts[1] === 'queue' && parts.length === 2) {
@@ -904,17 +906,19 @@ function evaluate(env, ctx) {
   const providerId = env.IMESSAGE_PROVIDER_ID || (providerMsg ? providerMsg.conversationProviderId : '');
   const sendblueThread = texts.some(m => m.conversationProviderId && (!env.IMESSAGE_PROVIDER_ID || m.conversationProviderId === env.IMESSAGE_PROVIDER_ID));
   const hlSmsSent = texts.some(m => String(m.direction).toLowerCase() === 'outbound' && !m.conversationProviderId);
-  const consent = String(pick(fields, ['sms optin']) || '').trim() !== '';
+  // v3.2.0: SMS Optin Date counts too (HighLevel fills it when they text YES or opt in).
+  const consent = String(pick(fields, ['sms optin']) || '').trim() !== '' || String(pick(fields, ['sms optin date']) || '').trim() !== '';
+  const booked = (contact.tags || []).some(t => String(t).toLowerCase() === 'appointment: booked');
   const dnd = !!contact.dnd;
   const ds = contact.dndSettings || {};
-  const dndSms = dnd || (ds.SMS && ds.SMS.status === 'active');
+  const dndSms = dnd || (ds.SMS && ds.SMS.status === 'active') || (ds.sms && ds.sms.status === 'active'); // v3.2.0: HighLevel sends 'sms' lower case
   const dndEmail = dnd || (ds.Email && ds.Email.status === 'active');
   const tz = contact.timezone || '';
   let localHour = null;
   try { localHour = Number(new Intl.DateTimeFormat('en-US', { timeZone: tz || 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date())); } catch { localHour = null; }
   const inWindow = localHour !== null && localHour >= 8 && localHour < 21;
   return {
-    hasReplied, outSinceReply, optedOut, sendblueThread, providerId: providerId || '', hlSmsSent, consent,
+    hasReplied, outSinceReply, optedOut, sendblueThread, providerId: providerId || '', hlSmsSent, consent, booked,
     dnd, dndSms: !!dndSms, dndEmail: !!dndEmail, timezone: tz, tzAssumed: !tz, localHour, inWindow,
     email: contact.email || '', phone: contact.phone || '',
     smsEnabled: String(env.ENABLE_HL_SMS || '').toLowerCase() === 'yes',
@@ -945,8 +949,9 @@ function rules(channel, info, parts, subject, opts = {}) {
     // WF4 has a thread or a reply. The desk itself still can't start threads.
     if (opts.startThread) { if (!info.providerId) why.push('No Sendblue (iMessage) provider set up.'); }
     else if (opts.inThread) { if (!info.sendblueThread || !info.providerId) why.push('No Sendblue thread with this contact yet.'); }
-    else if (!info.sendblueThread || !info.providerId) why.push('No Sendblue thread with this contact. WF4 starts Sendblue threads; don\'t start one from the desk.');
-    else if (!info.hasReplied) why.push('They haven\'t replied yet. WF4 is still working this lead; wait for a reply before texting.');
+    // v3.2.0 (Errol, Dec 17): a booked lead can get an iMessage from the desk before they reply (SMS takes over if Sendblue refuses).
+    else if (!info.providerId || (!info.sendblueThread && !info.booked)) why.push('No Sendblue thread with this contact. WF4 starts Sendblue threads; don\'t start one from the desk.');
+    else if (!info.hasReplied && !info.booked) why.push('They haven\'t replied yet. WF4 is still working this lead; wait for a reply before texting.');
   }
   if (channel === 'sms') {
     // v2.15.0: HighLevel SMS from (347) 801-0920 was tested Dec 17 (delivered, logged), so a person sending from the desk
@@ -984,6 +989,116 @@ async function textSend(env, contactId, body, user, opts = {}) {
   const r2 = await guardedSend(env, contactId, { channel: 'sms', parts }, user, opts);
   if (!r2.ok) return { ok: false, blocked: [note].concat(r2.blocked || []), info: r2.info || info };
   return { ...r2, fellBack: true, note };
+}
+
+// ---------- v3.2.0 (Errol, Dec 17, on a call: "iMessage first, every time. SMS only kicks in when the iMessage doesn't go
+// through." "Okay, proceed."): SMS backup for automatic iMessages. HighLevel's Sendblue workflow action has no failure
+// branch, so a blocked iMessage (Sendblue: "contact has not replied yet", 6 unanswered, 403) used to go nowhere.
+// This sweep finds Sendblue iMessages that failed 90 s to 45 min ago and sends the same words once by HighLevel SMS
+// from (347) 801-0920. It runs from GET /voice/text-fallback (a GitHub Actions schedule calls it every 5 minutes) and
+// alongside desk traffic, at most once a minute. It skips: anything already handled (D1 coll textfb), a contact who got
+// any text after the failure (the desk's own fallback, or a person), sends made by hand in the HighLevel app, DND or
+// STOP, outside 8 AM-9 PM their time, and texts naming a date that has already passed. Switch off: TEXT_FALLBACK=off.
+// Rollback branch: rollback-setter-desk-3.1.1.
+const TFB_FROM_DEFAULT = '+13478010920';
+const TFB_MIN_AGE_MS = 90 * 1000, TFB_MAX_AGE_MS = 45 * 60 * 1000, TFB_EVERY_MS = 60 * 1000, TFB_MAX_SENDS = 8;
+const TFB_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+async function tfbTable(env) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+}
+function tfbPastDate(body, now) {
+  const m = String(body || '').match(/\b(January|February|March|April|May|June|July|August|September|October|November|December) (\d{1,2}), (\d{4})\b/i);
+  if (!m) return false;
+  const day = `${m[3]}-${String(TFB_MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  const today = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  return day < today;
+}
+function tfbIsText(m) { return /SMS/i.test(String(m.messageType || '')); }
+function tfbIsSendblue(m) {
+  const app = (((m.meta || {}).marketplace || {}).appName || '');
+  return /sendblue/i.test(app) || (!!m.conversationProviderId && /CUSTOM/i.test(String(m.messageType || '')));
+}
+async function textFallbackSweep(env, opts = {}) {
+  const out = { ran: false, checked: 0, sent: 0, skipped: 0, items: [] };
+  if (String(env.TEXT_FALLBACK || '').toLowerCase() === 'off' || !env.DB || !env.GHL_TOKEN || !env.GHL_LOCATION_ID) return { ...out, off: true };
+  const now = Date.now();
+  await tfbTable(env);
+  if (!opts.dry) {
+    const last = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'textfb_meta' AND id = 'last'").first().catch(() => null);
+    const lastAt = last ? Number(JSON.parse(last.data).at || 0) : 0;
+    if (now - lastAt < TFB_EVERY_MS) return { ...out, throttled: true };
+    await env.DB.prepare("INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES ('textfb_meta', 'last', ?, ?, 'sweep')").bind(JSON.stringify({ at: now }), new Date(now).toISOString()).run();
+  }
+  out.ran = true;
+  const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, startDate: new Date(now - TFB_MAX_AGE_MS).toISOString(), endDate: new Date(now + 60000).toISOString(), limit: '500', sortOrder: 'asc' });
+  const ex = await ghl(env, `/conversations/messages/export?${q}`, '2021-04-15');
+  const msgs = (ex.messages || []).filter(tfbIsText);
+  const failed = msgs.filter(m => String(m.direction) === 'outbound' && tfbIsSendblue(m) && /fail|undeliver/i.test(String(m.status || ''))
+    && String(m.source || '') !== 'app' && now - Date.parse(m.dateAdded) >= TFB_MIN_AGE_MS);
+  out.checked = failed.length;
+  // Our own earlier SMS backups don't count as "a later text reached them" for the next failed text in a row.
+  const ours = new Set();
+  const prev = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'textfb' AND updated_at >= ?").bind(new Date(now - 2 * TFB_MAX_AGE_MS).toISOString()).all().catch(() => ({ results: [] }));
+  for (const row of prev.results || []) { try { const d = JSON.parse(row.data); if (d.smsId) ours.add(d.smsId); } catch {} }
+  for (const m of failed) {
+    if (out.sent >= TFB_MAX_SENDS) break;
+    const item = { id: m.id, contactId: m.contactId, at: m.dateAdded };
+    const skip = why => { item.skip = why; out.skipped++; out.items.push(item); return why; };
+    const done = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'textfb' AND id = ?").bind(m.id).first().catch(() => null);
+    if (done) { skip('already handled'); continue; }
+    // Anything sent to them by text after the failure (the desk's SMS fallback, Andrae by hand) means they already got it.
+    const later = msgs.some(x => x.contactId === m.contactId && String(x.direction) === 'outbound' && x.id !== m.id && !ours.has(x.id) && String(x.dateAdded) > String(m.dateAdded) && !/fail|undeliver/i.test(String(x.status || '')));
+    let why = '';
+    if (later) why = 'a later text already reached them';
+    else if (!String(m.body || '').trim()) why = 'no words to send';
+    else if (tfbPastDate(m.body, now)) why = 'names a date that has passed';
+    let contact = null;
+    if (!why) {
+      contact = await ghl(env, `/contacts/${enc(m.contactId)}`, '2021-07-28').then(r => r.contact || r).catch(() => null);
+      if (!contact || !contact.phone) why = 'no phone on the contact';
+      else {
+        const ds = contact.dndSettings || {};
+        const smsDnd = (ds.SMS && ds.SMS.status === 'active') || (ds.sms && ds.sms.status === 'active');
+        const tags = (contact.tags || []).map(t => String(t).toLowerCase());
+        if (contact.dnd || smsDnd || tags.includes('sms unsubscribed')) why = 'DND or opted out';
+        else {
+          let h = null;
+          try { h = Number(new Intl.DateTimeFormat('en-US', { timeZone: contact.timezone || 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(now))); } catch { h = null; }
+          if (h === null || h < 8 || h >= 21) why = 'outside 8 AM to 9 PM their time';
+        }
+      }
+    }
+    // STOP typed on either line in the window
+    if (!why && msgs.some(x => x.contactId === m.contactId && String(x.direction) === 'inbound' && STOP_WORDS.test(stripHtml(String(x.body || ''))))) why = 'they texted STOP';
+    if (opts.dry) { if (why) skip(why); else { item.would = 'send SMS'; out.items.push(item); } continue; }
+    // Claim it first so two sweeps can never both send.
+    const claim = await env.DB.prepare("INSERT OR IGNORE INTO docs (coll, id, data, updated_at, updated_by) VALUES ('textfb', ?, ?, ?, 'sweep')")
+      .bind(m.id, JSON.stringify({ contactId: m.contactId, failedAt: m.dateAdded, state: why ? 'skipped' : 'sending', why }), new Date().toISOString()).run();
+    if (!claim.meta || claim.meta.changes !== 1) { skip('already handled'); continue; }
+    if (why) { skip(why); continue; }
+    try {
+      const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify({ type: 'SMS', contactId: m.contactId, message: String(m.body), fromNumber: env.SMS_FROM_NUMBER || TFB_FROM_DEFAULT }) });
+      item.smsId = r.messageId || r.id || '';
+      if (item.smsId) ours.add(item.smsId);
+      out.sent++; out.items.push(item);
+      await env.DB.prepare("UPDATE docs SET data = ?, updated_at = ? WHERE coll = 'textfb' AND id = ?")
+        .bind(JSON.stringify({ contactId: m.contactId, failedAt: m.dateAdded, state: 'sent', smsId: item.smsId }), new Date().toISOString(), m.id).run();
+    } catch (e) {
+      item.error = String(e.message || e).slice(0, 200); out.items.push(item);
+      await env.DB.prepare("UPDATE docs SET data = ?, updated_at = ? WHERE coll = 'textfb' AND id = ?")
+        .bind(JSON.stringify({ contactId: m.contactId, failedAt: m.dateAdded, state: 'error', error: item.error }), new Date().toISOString(), m.id).run();
+    }
+  }
+  return out;
+}
+// GET /voice/text-fallback: runs the sweep. Without the link key (?k=) it answers counts only, never names or words.
+// ?dry=1 with the key lists what it would do and sends nothing.
+async function textFallbackRoute(request, env, url) {
+  const keyed = voiceQueryKeyOk(url, env);
+  const dry = keyed && url.searchParams.get('dry') === '1';
+  const r = await textFallbackSweep(env, { dry });
+  if (keyed) return json(r);
+  return json({ ran: r.ran, throttled: !!r.throttled, off: !!r.off, checked: r.checked, sent: r.sent, skipped: r.skipped });
 }
 
 async function guardedSend(env, contactId, body, user, opts = {}) {
@@ -2060,6 +2175,7 @@ async function voiceRoute(request, env, url) {
   const which0 = url.pathname.replace(/\/+$/, '').split('/')[2];
   if (which0 === 'postcall' || which0 === 'digest') return voiceLog(request, env, url, which0);
   if (which0 === 'dial') return voiceDial(request, env, url);
+  if (which0 === 'text-fallback') return textFallbackRoute(request, env, url); // v3.2.0: SMS backup for blocked iMessages
   if (which0 === 'inbound') return voiceInbound(request, env, url);
   if (which0 === 'reply') return voiceReply(request, env, url);
   if (which0 === 'openers') { if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401); await seanTable(env); return json(await openerStats(env)); }
