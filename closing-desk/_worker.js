@@ -39,6 +39,9 @@ export default {
     if (parts[1] === 'followup-draft') { // v5.12.0
       try { return await followupDraft(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
     }
+    if (parts[1] === 'followup-sent') { // v6.1.1: was a follow-up already sent to this prospect since the call?
+      try { return await followupSent(env, url); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
     if (parts[1] === 'fathom') { // v6.0.0: find this call's Fathom recording by itself (no link to paste)
       try { return await fathomFind(request, env, url); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
     }
@@ -682,7 +685,7 @@ async function followupDraft(request, env, user) {
     required: ['personality', 'motivations', 'objections', 'trust', 'readiness', 'strategy', 'promises', 'checks', 'references', 'subject', 'email', 'text'] } };
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 6000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: userMsg + '\n\nAnswer only by calling the post_call tool once, with every field filled.' }] }), // v6.0.0: this model refuses a forced tool_choice (same fix as 5.11.3)
+    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 16000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: userMsg + '\n\nAnswer only by calling the post_call tool once, with every field filled.' }] }), // v6.0.0: this model refuses a forced tool_choice (same fix as 5.11.3)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error('Claude ' + res.status + ': ' + ((data.error && data.error.message) || res.statusText)); e.status = 502; throw e; }
@@ -694,9 +697,17 @@ async function followupDraft(request, env, user) {
   }
   if (!use || !use.input) return json({ error: 'No draft came back. Try again.' }, 502);
   const i = use.input, rd = i.readiness || {}, st = i.strategy || {};
+  // v6.1.1: the read fields come first, so a long call could use up the budget before subject, email and text were
+  // written (the email came back empty). Take other key names the model may use, then write the messages on their own.
+  const pick = (...ks) => { for (const k of ks) { const v = i[k]; if (typeof v === 'string' && v.trim()) return v; } return ''; };
+  i.email = pick('email', 'email_body', 'emailBody', 'body'); i.text = pick('text', 'sms', 'SMS', 'text_message'); i.subject = pick('subject', 'email_subject', 'emailSubject');
+  if (i.email.trim().length < 80 || !i.text.trim() || !i.subject.trim()) {
+    const m = await followupMessages(env, userMsg, i).catch(() => null);
+    if (m) { if (i.email.trim().length < 80 && m.email) i.email = m.email; if (!i.text.trim() && m.text) i.text = m.text; if (!i.subject.trim() && m.subject) i.subject = m.subject; }
+  }
   const payUrl = pay && pay.url, removed = [];
   const out = {
-    v: '5.13.0',
+    v: '6.1.1',
     read: {
       personality: cleanList(i.personality), motivations: cleanList(i.motivations), objections: cleanList(i.objections), trust: cleanList(i.trust),
       readiness: { score: Math.max(1, Math.min(10, Math.round(Number(rd.score) || 0))) || null, why: cleanFollowup(rd.why), barriers: cleanList(rd.barriers) },
@@ -709,9 +720,56 @@ async function followupDraft(request, env, user) {
     payLink: payUrl || '', source: source.kind === 'fathom' ? 'Fathom recording' : 'call transcript', by: user,
   };
   out.warnings = stockWarnings(out.text + '\n' + out.email);
+  if (!out.email) out.warnings.push('The email did not come back. Press Write it again');
   if (removed.length) out.warnings.push('A link that is not on the approved list was taken out (' + removed.slice(0, 2).join(', ') + '). Check the line it was on');
   if (/refund|money.back|guarantee/i.test(out.email) && !out.read.promises.some(x => /refund|money.back|guarantee/i.test(x.what + ' ' + x.quote))) out.warnings.push('The email mentions a refund or guarantee, but none was found in what the closer promised on the call');
   return json(out);
+}
+
+// v6.1.1: second pass that writes only the prospect messages, from the call and the read already made.
+async function followupMessages(env, userMsg, read) {
+  const keep = {}; for (const k of ['personality', 'motivations', 'objections', 'trust', 'readiness', 'strategy', 'promises', 'checks', 'references']) if (read[k]) keep[k] = read[k];
+  const tool = { name: 'messages', description: 'The email and text to the prospect.', input_schema: { type: 'object', properties: {
+    subject: { type: 'string' }, email: { type: 'string', description: 'The full email body, greeting line to signature.' }, text: { type: 'string', description: 'The SMS.' } }, required: ['subject', 'email', 'text'] } };
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 6000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'auto' },
+      messages: [{ role: 'user', content: userMsg + '\n\nYour read of this prospect, already done (use it, and the references picked in it):\n' + JSON.stringify(keep).slice(0, 20000) +
+        '\n\nNow write only parts 7 and 9 of the standard: the full email (with the picked references in it) and the SMS. Answer only by calling the messages tool once, with subject, email and text filled.' }] }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return null;
+  let use = (data.content || []).find(c => c.type === 'tool_use');
+  if (!use || !use.input) { const txt = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n'); const a = txt.indexOf('{'), b = txt.lastIndexOf('}'); if (a >= 0 && b > a) { try { use = { input: JSON.parse(txt.slice(a, b + 1)) }; } catch (e) { use = null; } } }
+  const x = (use && use.input) || {};
+  return { subject: String(x.subject || ''), email: String(x.email || x.email_body || x.body || ''), text: String(x.text || x.sms || '') };
+}
+
+// v6.1.1: GET /api/followup-sent?contactId=&since=<ISO, end of the call>
+// Looks in the prospect's HighLevel conversation for a text or email someone on the team sent after the call.
+// Automated messages (workflows, campaigns, bulk sends) and failed sends do not count. Mail sent straight from Gmail
+// only shows here if that mailbox syncs into HighLevel, so the desk also has an "I already sent it" mark.
+const FS_KINDS = /SMS|EMAIL|IMESSAGE|WHATSAPP|FB|IG|GMB|LIVE_CHAT/i, FS_AUTO = /workflow|campaign|bulk|automation|trigger|drip/i;
+async function followupSent(env, url) {
+  const contactId = String(url.searchParams.get('contactId') || '').trim();
+  const since = Date.parse(url.searchParams.get('since') || '');
+  if (!contactId || !since) return json({ error: 'contactId and since are needed.' }, 400);
+  const convs = await ghl(env, `/conversations/search?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, contactId, limit: '5' })}`, '2021-04-15');
+  const found = [];
+  for (const conv of (convs.conversations || []).slice(0, 3)) {
+    if (!conv || !conv.id) continue;
+    const m = await ghl(env, `/conversations/${enc(conv.id)}/messages?limit=60`, '2021-04-15');
+    const list = (m && m.messages && (m.messages.messages || m.messages)) || [];
+    for (const x of Array.isArray(list) ? list : []) {
+      const t = Date.parse(x.dateAdded || '');
+      if (!t || t < since || String(x.direction || '').toLowerCase() !== 'outbound') continue;
+      if (!FS_KINDS.test(String(x.messageType || '')) || /ACTIVITY|CALL|COMMENT/i.test(String(x.messageType || ''))) continue;
+      if (FS_AUTO.test(String(x.source || '')) || /fail|undeliver|error/i.test(String(x.status || ''))) continue;
+      found.push({ at: x.dateAdded, via: /EMAIL/i.test(x.messageType) ? 'email' : 'text', preview: stripHtml(String(x.body || '')).replace(/\s+/g, ' ').slice(0, 120) });
+    }
+  }
+  found.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return json({ sent: found.length > 0, at: found.length ? found[0].at : '', via: [...new Set(found.map(f => f.via))].join(' and '), items: found.slice(0, 5) });
 }
 
 // ---------- v6.0.0: find the call's Fathom recording through the Fathom API ----------

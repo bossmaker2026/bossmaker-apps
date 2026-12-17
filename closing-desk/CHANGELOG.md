@@ -1,5 +1,12 @@
 # Closing Desk changelog
 
+## 6.1.1 (Dec 17, 2026)
+Fixes from Errol's call with Reginald Walton (Dec 16). 6.1.0 stays on branch rollback-closing-desk-6.1.0.
+- The follow-up email came back empty. Cause: the model writes the closer-only read first (personality, motivations, objections, trust, readiness, strategy, promises, checks), and on a long call the 6,000-token budget ran out before subject, email and text. The budget is now 16,000, other key names are accepted, and if the email or text is still missing a second pass writes just the email and text from the call and the read already made. If the email still does not come back, the box says so instead of showing an empty field.
+- Follow-up already sent: before offering a new draft, the desk looks in the prospect's HighLevel conversation for a text or email the team sent after the call ended (automated workflow and campaign messages, and failed sends, do not count). If one went out, it shows "Follow-up already sent" with the date and how, instead of a new draft. Write one anyway is there if needed.
+- I already sent it: mail sent straight from Gmail does not show in HighLevel, so the closer can mark the follow-up as sent; the desk then shows it as sent and offers no new draft.
+- New route GET /api/followup-sent?contactId=&since=. The desk records when the call ended (End call) and uses 30 minutes after the start time for older calls.
+
 ## 6.1.0 (Dec 17, 2026)
 Text the prospect from the desk (Errol, Dec 16-17: reps do the whole job from the laptop; iMessage as much as possible through Sendblue in HighLevel). 6.0.2 stays on branch rollback-closing-desk-6.0.2.
 - Send text buttons: next to the prospect's name on Prepare ("Text Pat"), on the Google Meet card (sends the Meet link text), under Write my follow-up (sends the written text), and Text on each Qualified, didn't book row (hidden for people marked Call only, no texts).

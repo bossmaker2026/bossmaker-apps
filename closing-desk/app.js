@@ -110,6 +110,7 @@
     if (c.timer.running) { c.timer.base = CD.elapsed(c); c.timer.running = false; c.timer.since = null; }
     try { window.bmEnd(); } catch (e) { }
     try { if (CD.stopListening) CD.stopListening(); } catch (e) { }
+    c.endedAt = new Date().toISOString(); // v6.1.1: the follow-up check looks for messages sent after this
     c.status = 'wrap'; CD.save(c); go('wrap', c.id);
   };
 
@@ -141,7 +142,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.1.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.1.1</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);

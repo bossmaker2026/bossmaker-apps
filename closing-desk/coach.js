@@ -471,8 +471,36 @@
       r.checks && r.checks.length ? h('div', { style: 'margin-top:8px' }, h('div', { class: 'label', text: 'Check these facts before sending' }),
         r.checks.map(function (x) { return h('div', { class: 'small', style: 'margin-top:3px' }, x.fact, h('span', { class: 'faint', text: '  From the call: ' + x.source })); })) : null));
   }
+  // v6.1.1: before writing a follow-up, look for one already sent to this prospect since the call ended
+  var sentChecked = {};
+  function callEnd(c) {
+    var t = Date.parse(c.endedAt || '') || 0; if (t) return new Date(t).toISOString();
+    var a = Date.parse(c.apptTime || c.createdAt || '') || 0; return a ? new Date(a + 30 * 60000).toISOString() : '';
+  }
+  function checkSent(c) {
+    if (!c.contactId || (c.fuSent && c.fuSent.marked)) return;
+    var since = callEnd(c); if (!since) return;
+    var last = sentChecked[c.id] || 0; if (Date.now() - last < 120000) return;
+    sentChecked[c.id] = Date.now();
+    CD.api('/api/followup-sent?contactId=' + encodeURIComponent(c.contactId) + '&since=' + encodeURIComponent(since)).then(function (j) {
+      var was = !!c.fuSent;
+      c.fuSent = j && j.sent ? { at: j.at, via: j.via || '', preview: (j.items && j.items[0] && j.items[0].preview) || '' } : null;
+      if (was !== !!c.fuSent) { CD.save(c); CD.render(); }
+    }, function () { });
+  }
+  function fmtSent(at) { try { return new Date(at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return at; } }
   CD.fuDraftBox = function (c) {
+    checkSent(c);
+    if (c.fuSent && !c.fuAnyway) {
+      var fs = c.fuSent;
+      return h('div', { class: 'card cb-fu' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'Follow-up already sent' }), h('span', { class: 'spacer' }),
+        h('button', { class: 'btn sm', onclick: function () { c.fuAnyway = true; CD.save(c); CD.render(); } }, 'Write one anyway'),
+        fs.marked ? h('button', { class: 'btn sm', onclick: function () { c.fuSent = null; delete sentChecked[c.id]; CD.save(c); CD.render(); } }, 'Undo') : null),
+        h('div', { class: 'banner green', style: 'margin-top:8px', text: (fs.marked ? 'You marked the follow-up as sent' : 'A ' + (fs.via || 'message') + ' went to ' + (c.prospect.name || 'them') + ' after the call') + ', ' + fmtSent(fs.at) + '. No new draft, so they are not contacted twice.' }),
+        fs.preview ? h('div', { class: 'small muted', style: 'margin-top:6px', text: 'It started: "' + fs.preview + '"' }) : null);
+    }
     var d = c.fuDraft, k = [h('div', { class: 'row' }, h('div', { class: 'label', text: 'Your post-call follow-up, written from this call' }), h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm', title: 'Sent it from Gmail or your phone? Mark it so the desk does not offer a new one.', onclick: function () { c.fuSent = { at: new Date().toISOString(), marked: true }; c.fuAnyway = false; CD.save(c); CD.render(); } }, 'I already sent it'),
       h('button', { class: 'btn sm' + (d ? '' : ' primary'), disabled: c.fuBusy, onclick: function () { writeDraft(c); } }, c.fuBusy ? 'Reading the call…' : d ? 'Write it again' : 'Write my follow-up'))];
     var ph0 = myPhone();
     if (!d) {
@@ -482,6 +510,7 @@
     }
     if (c.fuErr) k.push(h('div', { class: 'banner red', style: 'margin-top:8px', text: c.fuErr }));
     if (d) {
+      if (!String(d.email || '').trim()) k.push(h('div', { class: 'banner amber', style: 'margin-top:8px', text: 'The email part did not come back for this draft. Press Write it again and it will be filled in.' }));
       k.push(readCard(d.read));
       if (d.references && d.references.length) k.push(h('div', { style: 'margin-top:10px' }, h('div', { class: 'label', text: 'Client stories picked for them (already in the email)' }),
         d.references.map(function (r) { return h('div', { class: 'small', style: 'margin-top:3px' }, h('b', { text: r.name }), ': ' + r.why); })));
