@@ -1,5 +1,10 @@
 # Closing Desk changelog
 
+## 6.1.2 (Dec 17, 2026)
+Errol, Dec 17: the calendar icon in step 4 (By when) on Complete appointment was dark in a dark box and hard to see. 6.1.1 stays on branch rollback-closing-desk-6.1.1.
+- Every date, date-and-time and time field on the desk now shows a light calendar (or clock) icon on a lighter tile, about twice the old size, with a hover color. That covers By when, the Today date picker, the reschedule day and time, the date for the rest of a deposit, and the decision call field.
+- The fields also use the dark color scheme, so the browser's own date popup is dark to match. Style only (app.css); nothing else changed.
+
 ## 6.1.1 (Dec 17, 2026)
 Fixes from Errol's call with Reginald Walton (Dec 16). 6.1.0 stays on branch rollback-closing-desk-6.1.0.
 - The follow-up email came back empty. Cause: the model writes the closer-only read first (personality, motivations, objections, trust, readiness, strategy, promises, checks), and on a long call the 6,000-token budget ran out before subject, email and text. The budget is now 16,000, other key names are accepted, and if the email or text is still missing a second pass writes just the email and text from the call and the read already made. If the email still does not come back, the box says so instead of showing an empty field.
