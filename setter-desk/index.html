@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.2.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
+    <div class="ver">SETTER DESK v3.3.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1135,6 +1135,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
+  v3.3.0 (Dec 17, 2026): Errol on a call: "a flashing thing that comes up or a pop up. Hit pause so they don't get additional whatever." While automations are still running for a lead, Send a message shows a flashing line with a Pause automations button, and the first click or keystroke there opens a pop-up asking Andrae to hit Pause (Pause automations or Not now). Send what to expect asks first too (Pause and send, or Cancel). Nothing shows once the lead is paused. Sending from the desk still pauses the lead by itself. Rollback branch: rollback-setter-desk-3.2.0.
   v3.2.0 (Dec 17, 2026): Errol on a call: "iMessage first, every time. SMS only kicks in when the iMessage doesn't go through." (1) Automatic iMessages that Sendblue blocks (workflow texts) now go out once by SMS from (347) 801-0920, sent by the server sweep /voice/text-fallback (every 5 minutes from GitHub Actions, and at most once a minute while a desk is open). It skips DND/STOP, 8 AM-9 PM their time, texts already followed by another text, and texts naming a date that has passed. Off switch: TEXT_FALLBACK=off. (2) The Text button can iMessage a booked lead before they reply; if Sendblue refuses, SMS takes over as before. Rollback branch: rollback-setter-desk-3.1.1.
   v3.1.1 (Dec 17, 2026): a new lead beeps. Errol: "when there's a new lead, it beeps... He should have the ability to mute it after it starts beeping, but it needs to happen", until "two or 3 minutes past the threshold". Before, a new lead only flashed. Now a new lead in a 5-minute lane beeps every 15 seconds from when it lands until 3 minutes past its 5-minute window (8 minutes), with a red NEW LEAD bar and a Mute button. It stops sooner on Mute, ticking logged, moving the lead or texting them from the desk. Sound only Mon-Fri 9 AM-5 PM Eastern, like the other alarms. A "Sound is off. Turn on sound" bar shows at the top until he clicks it, since browsers block sound until one click. Change NL_EXTRA_MIN or BM_FLASH_MS to change the timing. Rollback branch: rollback-setter-desk-3.1.0.
   v3.1.0 (Dec 17, 2026): Practice mode and a Feedback button. Practice (top bar, or /practice.html) runs practice calls with 15 made-up prospects, easy to hard, built from real booking calls (call length, send me info, shifts, tried a course, spouse, price first, after the holidays, expects a pitch, is this a scam, no-shows, think about it, already has a business, not a fit, comparing, burned before). Andrae talks out loud, the prospect answers in its own voice, the call steps and hand-off notes fill in as he goes, and each call gets a score against the setter steps with what he said and a better line, plus a history of his scores. Practice touches no real contact: no HighLevel, no texts, no calls. Feedback (top bar) asks "What would you change?", saves it with his name, the date, the screen and the version, and sends Errol a Team message. Prospects live in practice/setter-prospects.json on the practice-data branch, so a Sunday run can add new ones without a redeploy. Rollback branch: rollback-setter-desk-3.0.0.
@@ -4047,6 +4048,103 @@ window.bmSyncHL=bmSyncHL;
   window.BM_NEWLEAD={render:render,live:live,beep:beep,state:NL};
   function boot(){render();setInterval(render,5000)}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
+})();
+
+/* ---- v3.3.0: Pause reminder (Errol, Dec 17, on a call): "within Setter Desk, like maybe like a flashing thing that comes up
+   or a pop up. Hit pause so they don't get additional whatever."
+   While automations are still running for a lead (no automations-paused tag):
+   - a flashing line sits at the top of Send a message, with a Pause automations button in it;
+   - the first time Andrae clicks or types in Send a message for that lead, a pop-up asks him to hit Pause, with the
+     Pause button in it (Not now closes it for that lead until the page reloads);
+   - pressing Send what to expect first asks Pause and send, or Cancel.
+   Nothing shows once the lead is paused. Sending from the desk still pauses the lead by itself, as before. ---- */
+(function(){
+  var PZ={asked:{},done:{}};
+  function paused(l,d){return !!(l&&l.ghlId&&PZ.done[l.ghlId])||(d&&d.tags||[]).some(function(t){return String(t).toLowerCase()==="automations-paused"})}
+  function who(l,d){var n=String((d&&d.name)||(l&&l.name)||"").trim().split(/\s+/)[0];return n||"this lead"}
+  function refresh(l,box){delete bmHL.cache[l.ghlId];setTimeout(function(){bmFillProfile(l,box)},1500)}
+  function doPause(l){return bmApi("/api/contact/"+encodeURIComponent(l.ghlId)+"/pause",{method:"POST",body:JSON.stringify({on:true})}).then(function(r){PZ.done[l.ghlId]=Date.now();return r})}
+  function close(){var o=document.getElementById("bmpz-pop");if(o)o.remove()}
+  function pop(l,box,d,thenSend){
+    close();
+    var ov=bmEl("div","");ov.id="bmpz-pop";ov.setAttribute("role","dialog");ov.setAttribute("aria-modal","true");
+    var card=bmEl("div","bmpz-card");
+    card.appendChild(bmEl("div","bmpz-t","Hit Pause first"));
+    card.appendChild(bmEl("p","bmpz-p","Automations are still running for "+who(l,d)+". Pause them so they don't also get the automatic texts and emails while you handle them. Booking reminders still go out."));
+    var row=bmEl("div","bmpz-b");
+    var go=bmEl("button","primary",thenSend?"Pause and send":"Pause automations");go.type="button";
+    var no=bmEl("button","minibtn",thenSend?"Cancel":"Not now");no.type="button";
+    var msg=bmEl("p","bmres");
+    row.appendChild(go);row.appendChild(no);card.appendChild(row);card.appendChild(msg);ov.appendChild(card);
+    document.body.appendChild(ov);go.focus();
+    no.addEventListener("click",function(){PZ.asked[l.ghlId]=1;close()});
+    ov.addEventListener("click",function(e){if(e.target===ov){PZ.asked[l.ghlId]=1;close()}});
+    ov.addEventListener("keydown",function(e){if(e.key==="Escape"){PZ.asked[l.ghlId]=1;close()}});
+    go.addEventListener("click",function(){
+      go.disabled=true;no.disabled=true;go.textContent="Pausing…";
+      doPause(l).then(function(){
+        PZ.asked[l.ghlId]=1;close();
+        if(thenSend)thenSend();else refresh(l,box);
+      },function(e){go.disabled=false;no.disabled=false;go.textContent=thenSend?"Pause and send":"Pause automations";msg.className="bmres bad";msg.textContent="Not paused: "+e.message});
+    });
+  }
+  /* Send what to expect: ask before it sends */
+  var tk0=bmTakeover;
+  bmTakeover=function(l,box,d){
+    var r=tk0(l,box,d);
+    try{
+      if(!paused(l,d)){
+        var w=box.lastElementChild,ex=w&&w.querySelector("button.primary");
+        if(ex&&/what to expect/i.test(ex.textContent)){
+          w.addEventListener("click",function(e){
+            if(e.target!==ex||ex.disabled||l.bmPzGo||paused(l,d))return;
+            e.stopImmediatePropagation();e.preventDefault();
+            pop(l,box,d,function(){l.bmPzGo=true;try{ex.click()}finally{l.bmPzGo=false}});
+          },true);
+        }
+      }
+    }catch(e){if(window.console)console.warn("pause reminder:",e&&e.message)}
+    return r;
+  };
+  /* Send a message: flashing line + pop-up the first time he starts on it */
+  var cp0=bmCompose;
+  bmCompose=function(l,box,d){
+    var r=cp0(l,box,d);
+    try{
+      if(!paused(l,d)){
+        var ws=box.querySelectorAll(".bmcomp"),w=ws[ws.length-1];
+        if(w&&!w.querySelector(".bmpz-line")){
+          var line=bmEl("div","bmpz-line");
+          line.appendChild(bmEl("span","","Automations are still running for "+who(l,d)+". Hit Pause so they don't also get the automatic texts and emails."));
+          var pb=bmEl("button","primary","Pause automations");pb.type="button";
+          var pm=bmEl("span","bmpz-m","");
+          pb.addEventListener("click",function(){pb.disabled=true;pb.textContent="Pausing…";
+            doPause(l).then(function(){line.className="bmpz-line done";line.textContent="Automations are paused for this lead. You are handling them.";refresh(l,box)},
+              function(e){pb.disabled=false;pb.textContent="Pause automations";pm.textContent=" Not paused: "+e.message})});
+          line.appendChild(pb);line.appendChild(pm);
+          w.insertBefore(line,w.firstChild);
+          var ask=function(e){
+            if(paused(l,d)||PZ.asked[l.ghlId]||document.getElementById("bmpz-pop"))return;
+            if(e&&e.target&&e.target.closest&&e.target.closest(".bmpz-line"))return;
+            PZ.asked[l.ghlId]=1;pop(l,box,d,null);
+          };
+          w.addEventListener("focusin",ask,true);
+          w.addEventListener("click",ask,true);
+        }
+      }
+    }catch(e){if(window.console)console.warn("pause reminder:",e&&e.message)}
+    return r;
+  };
+  var css=document.createElement("style");
+  css.textContent="@keyframes bmpzflash{0%,100%{background:#fff4d6;box-shadow:0 0 0 0 transparent}50%{background:#f7d774;box-shadow:0 0 0 3px #b3261e}}"+
+    ".bmpz-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;border:2px solid #b3261e;color:#3b2a00;font-weight:600;font-size:13px;animation:bmpzflash 1.2s ease-in-out infinite}"+
+    ".bmpz-line span{flex:1 1 220px}.bmpz-line.done{animation:none;background:transparent;border-color:var(--ok);color:var(--ok)}.bmpz-m{color:#b3261e;font-weight:400}"+
+    "#bmpz-pop{position:fixed;inset:0;z-index:100000;background:rgba(20,14,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}"+
+    ".bmpz-card{background:#fffdf6;color:#2a2112;max-width:420px;width:100%;border-radius:12px;padding:18px 20px;border:3px solid #b3261e;animation:bmpzflash 1.2s ease-in-out infinite;font:14px/1.45 Inter,system-ui,sans-serif;box-shadow:0 12px 40px rgba(0,0,0,.35)}"+
+    ".bmpz-t{font-size:19px;font-weight:800;color:#b3261e;margin-bottom:6px}.bmpz-p{margin:0 0 12px}.bmpz-b{display:flex;flex-wrap:wrap;gap:8px}.bmpz-b .primary{padding:8px 16px;font-size:14px}"+
+    "@media (prefers-reduced-motion:reduce){.bmpz-line,.bmpz-card{animation:none}}";
+  document.head.appendChild(css);
+  window.BM_PAUSE_REMINDER=PZ;
 })();
 
 })();
