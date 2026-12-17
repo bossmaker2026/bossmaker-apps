@@ -39,6 +39,9 @@ export default {
     if (parts[1] === 'followup-draft') { // v5.12.0
       try { return await followupDraft(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
     }
+    if (parts[1] === 'fathom') { // v6.0.0: find this call's Fathom recording by itself (no link to paste)
+      try { return await fathomFind(request, env, url); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
     if (parts[1] === 'recording') {
       try { return await recording(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
     }
@@ -674,11 +677,16 @@ async function followupDraft(request, env, user) {
     required: ['personality', 'motivations', 'objections', 'trust', 'readiness', 'strategy', 'promises', 'checks', 'references', 'subject', 'email', 'text'] } };
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 6000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'tool', name: 'post_call' }, messages: [{ role: 'user', content: userMsg }] }),
+    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 6000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: userMsg + '\n\nAnswer only by calling the post_call tool once, with every field filled.' }] }), // v6.0.0: this model refuses a forced tool_choice (same fix as 5.11.3)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error('Claude ' + res.status + ': ' + ((data.error && data.error.message) || res.statusText)); e.status = 502; throw e; }
-  const use = (data.content || []).find(c => c.type === 'tool_use');
+  let use = (data.content || []).find(c => c.type === 'tool_use');
+  if (!use || !use.input) { // v6.0.0: a model that answers in text instead of calling the tool: take the JSON object out of the text
+    const txt = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n');
+    const a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a >= 0 && b > a) { try { use = { input: JSON.parse(txt.slice(a, b + 1)) }; } catch (e) { use = null; } }
+  }
   if (!use || !use.input) return json({ error: 'No draft came back. Try again.' }, 502);
   const i = use.input, rd = i.readiness || {}, st = i.strategy || {};
   const payUrl = pay && pay.url, removed = [];
@@ -701,13 +709,51 @@ async function followupDraft(request, env, user) {
   return json(out);
 }
 
+// ---------- v6.0.0: find the call's Fathom recording through the Fathom API ----------
+// GET /api/fathom/find?meet=<Google Meet link>&email=<prospect email>&name=<prospect name>&since=<ISO start of call>
+// Needs the secret FATHOM_API_KEY (Fathom > Settings > API Access). Without it the desk says so and the closer pastes
+// the share link as before. Matches the Meet room first, then the prospect's email on the invite, then the name in the title.
+async function fathomFind(request, env, url) {
+  if (!env.FATHOM_API_KEY) return json({ configured: false });
+  const meet = String(url.searchParams.get('meet') || '').toLowerCase().match(/[a-z]{3}-[a-z]{4}-[a-z]{3}/);
+  const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
+  const name = String(url.searchParams.get('name') || '').trim().toLowerCase();
+  const sinceT = Date.parse(url.searchParams.get('since') || '') || (Date.now() - 6 * 3600000);
+  const after = new Date(sinceT - 3 * 3600000).toISOString();
+  let cursor = '', best = null;
+  for (let page = 0; page < 3 && !best; page++) {
+    const q = new URLSearchParams({ created_after: after, include_transcript: 'true' });
+    if (cursor) q.set('cursor', cursor);
+    const r = await fetch('https://api.fathom.ai/external/v1/meetings?' + q, { headers: { 'X-Api-Key': env.FATHOM_API_KEY } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error('Fathom answered ' + r.status + (d && d.message ? ': ' + d.message : '')); e.status = 502; throw e; }
+    const items = d.items || [];
+    const score = m => {
+      const mu = String(m.meeting_url || '').toLowerCase();
+      if (meet && mu.indexOf(meet[0]) >= 0) return 3;
+      if (email && (m.calendar_invitees || []).some(i => String(i.email || '').toLowerCase() === email)) return 2;
+      const first = name.split(/\s+/)[0];
+      if (first && first.length > 2 && String(m.title || m.meeting_title || '').toLowerCase().indexOf(first) >= 0) return 1;
+      return 0;
+    };
+    for (const m of items) { const sc = score(m); if (sc && (!best || sc > best.sc)) best = { sc, m }; }
+    cursor = d.next_cursor || '';
+    if (!cursor) break;
+  }
+  if (!best) return json({ configured: true, found: false });
+  const m = best.m;
+  const text = (m.transcript || []).map(t => (t.timestamp ? '[' + t.timestamp + '] ' : '') + ((t.speaker && t.speaker.display_name) || 'Speaker') + ': ' + t.text).join('\n');
+  return json({ configured: true, found: true, match: ['', 'name', 'email', 'meet'][best.sc], url: m.share_url || m.url || '', title: m.title || m.meeting_title || '', date: m.recording_start_time || m.created_at || '', transcript: text, ready: text.length > 200 });
+}
+
 async function recording(request, env, user) {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project (Settings > Variables and Secrets).' }, 500);
   const body = await request.json().catch(() => ({}));
   const fields = Array.isArray(body.fields) ? body.fields.filter(f => f && f.key && f.label).slice(0, 80) : [];
   let source;
-  if (body.url) source = await fathomTranscript(String(body.url));
+  if (body.url && body.transcript && String(body.transcript).trim().length > 200) source = { kind: 'fathom', title: String(body.title || ''), date: String(body.date || ''), text: String(body.transcript) }; // v6.0.0: found through the Fathom API
+  else if (body.url) source = await fathomTranscript(String(body.url));
   else if (body.transcript && String(body.transcript).trim().length > 200) source = { kind: 'pasted', title: '', date: '', text: String(body.transcript) };
   else return json({ error: 'Send a Fathom share link or paste the transcript.' }, 400);
   const known = body.known && typeof body.known === 'object' ? body.known : {};

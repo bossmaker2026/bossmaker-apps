@@ -1,5 +1,20 @@
 # Closing Desk changelog
 
+## 6.0.0 (Dec 17, 2026)
+A simpler desk for a first-time closer, and a listener that no longer errors. Built on 5.11.3 (live) with 5.12.0 and 5.13.0 merged in. Not live: 5.11.3 stays live and is the rollback. Nothing was taken out.
+- Home is now "Today": one "Do this now" line at the top (resume an open call, get ready for the next call, finish a wrap-up, or the most overdue follow-up), with its button.
+- "+ Start a call now" sits next to the title (it was at the bottom of the page). The bottom button stays too.
+- Follow-ups show one row per person: only their newest call counts, so the same person no longer shows two or three times, and a person whose newest call closed them out drops off. Older calls stay in search and results. First 6 rows, then "Show all". Long notes are cut to one line (full text on hover).
+- Empty calls opened by mistake (no name, nothing typed, nothing heard) leave "Finish these" and get one Clear link.
+- "How a call works": a 4-step guide card for a first call, until "Got it". It comes back from More.
+- Header: Inbox, Private, the old desks (Simple and Classic view), the guide and listener help moved into one "More" menu.
+- Listener: clicking the add-on on the Meet tab with no call open no longer errors. The desk opens the call that matches the Meet room (else the booked call nearest now, else the call open on Prepare, else a new call) and starts listening.
+- Follow-up and payment calls get the listening card too (before, only first calls had it).
+- The desk hears in 8-second pieces (was 12), so lines and ticks show sooner.
+- After the call the desk finds the call's Fathom recording by itself (Fathom API: Meet room, then the prospect's email, then the name) and fills from it, looking every minute for 20 minutes. Needs the FATHOM_API_KEY secret; without it the Recording box works exactly as before (paste the link).
+- Fix: "Write my follow-up" (5.12.0/5.13.0) asked the model for a forced tool call, which this model refuses (the 5.11.2 error). It now uses the same fix as 5.11.3.
+- Closing Desk Listener add-on 1.1.0: with no desk tab open, one click opens Closing Desk next to Meet, waits for it, and starts. It sends the Meet room so the right call opens.
+
 ## 5.13.0 (Dec 17, 2026)
 Post-call communications follow Errol's standard for every prospect communication. Built on top of 5.12.0; neither is live yet, and 5.11.0 stays the live rollback.
 - "Write my follow-up" on Complete appointment now reads the whole call and gives two parts.
