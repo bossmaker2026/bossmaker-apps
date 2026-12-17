@@ -1140,21 +1140,21 @@ async function sendWhatToExpect(env, contactId, body, user) {
       const video = expectVideoUrl(first, 'email');
       const lines = [
         `${first ? 'Hi ' + first + ',' : 'Hi,'}`,
-        'Here is a short video on what to expect on your call with our team. It takes about 6 minutes.',
+        'Before your call with our team, you need to watch this 6-minute video. It\'s required.',
         video,
-        'It covers what we look at on the call, the five pieces of a premium service business, and who this is and isn\'t for. If you watch it first, we skip the basics and spend the time on your situation.',
+        'It covers how your experience becomes a paid offer, how we build the business with you, and three questions to think about before the call. The call builds on it, so watch it first and we can spend the time on your situation instead of the basics.',
         'If you haven\'t picked a time yet, you can book here:',
         BOOKING_PAGE,
         'Talk soon,\nThe Boss Maker team',
       ];
-      const r = await guardedSend(env, contactId, { channel: 'email', subject: 'What to expect on your call', parts: lines }, user);
+      const r = await guardedSend(env, contactId, { channel: 'email', subject: 'Watch this before your call (6 minutes)', parts: lines }, user);
       if (r.ok) out.sent.push('email'); else out.held.push({ channel: 'email', why: r.blocked || ['Not sent.'] });
     }
   }
 
   if (want.includes('text')) {
     const video = expectVideoUrl('', 'text');
-    const parts = [`Here's a 6-min video on what to expect on the call: ${video}`, `Book a time here if you haven't yet: ${BOOKING_PAGE}`];
+    const parts = [`Before your call, you need to watch this 6-min video. It's required: ${video}`, `Book a time here if you haven't yet: ${BOOKING_PAGE}`];
     let channel = '';
     if (info.sendblueThread && info.providerId) channel = 'imessage';
     else if (info.smsEnabled && info.consent) channel = 'sms';
