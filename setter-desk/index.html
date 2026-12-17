@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.1.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
+    <div class="ver">SETTER DESK v3.1.1 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1135,6 +1135,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
+  v3.1.1 (Dec 17, 2026): a new lead beeps. Errol: "when there's a new lead, it beeps... He should have the ability to mute it after it starts beeping, but it needs to happen", until "two or 3 minutes past the threshold". Before, a new lead only flashed. Now a new lead in a 5-minute lane beeps every 15 seconds from when it lands until 3 minutes past its 5-minute window (8 minutes), with a red NEW LEAD bar and a Mute button. It stops sooner on Mute, ticking logged, moving the lead or texting them from the desk. Sound only Mon-Fri 9 AM-5 PM Eastern, like the other alarms. A "Sound is off. Turn on sound" bar shows at the top until he clicks it, since browsers block sound until one click. Change NL_EXTRA_MIN or BM_FLASH_MS to change the timing. Rollback branch: rollback-setter-desk-3.1.0.
   v3.1.0 (Dec 17, 2026): Practice mode and a Feedback button. Practice (top bar, or /practice.html) runs practice calls with 15 made-up prospects, easy to hard, built from real booking calls (call length, send me info, shifts, tried a course, spouse, price first, after the holidays, expects a pitch, is this a scam, no-shows, think about it, already has a business, not a fit, comparing, burned before). Andrae talks out loud, the prospect answers in its own voice, the call steps and hand-off notes fill in as he goes, and each call gets a score against the setter steps with what he said and a better line, plus a history of his scores. Practice touches no real contact: no HighLevel, no texts, no calls. Feedback (top bar) asks "What would you change?", saves it with his name, the date, the screen and the version, and sends Errol a Team message. Prospects live in practice/setter-prospects.json on the practice-data branch, so a Sunday run can add new ones without a redeploy. Rollback branch: rollback-setter-desk-3.0.0.
   v3.0.0 (Dec 17, 2026): Setter Desk 3.0, on Errol's yes ("Yeah, update setter to 3.0."). Built on 2.15.0, so the Text button and everything else stays. One top bar: Queue, Playbook (On a call, Text scripts, Rules, My shift in one menu, with a Back to the queue bar), Team and Sean's calls (both were floating buttons). On a wide screen the open lead sits beside the queue. Plainer lanes: Priority, Replies, Calls, Confirms, Ask Errol. Undo on every change to a lead for 10 seconds, plus a "What you did today" list on each open lead where any change can be undone or redone later (texts, marked calls and HighLevel notes can't be taken back, and the list says so). A Short webinar button in Send a message fills in the link to the 13-minute training (https://expendable.thebossmaker.com/watch-s), only for someone who has replied. The header line no longer says the desk doesn't update HighLevel. Rollback branch: rollback-setter-desk-2.15.0.
   v2.15.0 (Dec 17, 2026): the Text button (Errol: iMessage as much as possible, through Sendblue in HighLevel). In the lead's Send a message box, "Text" is now the first choice: it goes by iMessage when the Sendblue rules allow it (their Sendblue thread, they replied), and the desk reads it back after ~6 seconds; if iMessage can't go or Sendblue refuses it, the same words go as a HighLevel text from (347) 801-0920 (SMS consent still needed). HighLevel SMS from the desk is switched on for people sending by hand (tested Dec 17: delivered and logged); Sean's automatic texts still need ENABLE_HL_SMS. Every other rule stays (120 characters, no link before a reply, no price, STOP, DND, 8 AM to 9 PM). Rollback: branch rollback-setter-desk-2.14.5.
@@ -3946,6 +3947,104 @@ window.bmSyncHL=bmSyncHL;
     for(var i=0;i<leads.length;i++){var l=leads[i];if(l&&l.id)B.snap[l.id]=snapOf(l)}
     sync();setInterval(sync,1000);setInterval(resnap,20000);
   }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
+})();
+
+
+/* ---- v3.1.1: new-lead beep (Errol, Dec 17, on a call): "when there's a new lead, it beeps for a certain amount of time.
+   He should have the ability to mute it after it starts beeping, but it needs to happen." "Beep until the threshold is
+   passed... two or 3 minutes past the threshold, so he gets on it at minimum."
+   Before this, a new lead only flashed for its 5-minute window; nothing beeped (sound was only for missed calls and for
+   qualified applicants who still hadn't booked after 10 minutes). Now a new lead in a 5-minute lane beeps every
+   NL_EVERY_SEC seconds from the moment it lands until NL_EXTRA_MIN minutes past its 5-minute speed-to-lead window
+   (5 + 3 = 8 minutes). It stops sooner when Andrae presses Mute, ticks "logged", moves the lead, or texts it from the desk.
+   Same hours rule as the other alarms: sound only Mon-Fri 9 AM-5 PM Eastern for leads that landed in those hours.
+   Browsers block sound until one click on the page, so a "Turn on sound" bar shows at the top until he clicks it.
+   To change the timing, change NL_EXTRA_MIN (minutes past the window) or BM_FLASH_MS (the window itself). ---- */
+(function(){
+  var NL_EXTRA_MIN=3,NL_EVERY_SEC=15;
+  var NL={muted:{},texted:{},timer:null,last:0};
+  window.BM_NEWLEAD_CFG={extraMin:NL_EXTRA_MIN,everySec:NL_EVERY_SEC};
+  var fmt=null;
+  function inHours(t){
+    if(window.BM_TEST_HOURS!=null)return !!window.BM_TEST_HOURS;
+    try{fmt=fmt||new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"numeric",hourCycle:"h23"});
+      var p=fmt.formatToParts(new Date(t)),o={};for(var i=0;i<p.length;i++)o[p[i].type]=p[i].value;
+      var h=+o.hour%24;return o.weekday!=="Sat"&&o.weekday!=="Sun"&&h>=9&&h<17}catch(e){return true}
+  }
+  function snd(){return (window.BM_MISSED&&window.BM_MISSED.state)||{}}
+  function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+  function until(l){
+    if(!l||l.done||l.logged||l.status==="justbooked")return 0;
+    var u=bmFlashUntil(l);return u?u+(window.BM_NEWLEAD_CFG.extraMin)*60000:0;
+  }
+  function live(){
+    var now=Date.now(),out=[],seen={};
+    for(var i=0;i<leads.length;i++){var l=leads[i],u=until(l);
+      if(!u||now>=u)continue;
+      if(l.ghlId&&NL.texted[l.ghlId])continue;
+      var k=l.ghlId||l.id;if(seen[k])continue;seen[k]=1;out.push(l)}
+    return out;
+  }
+  function loud(l){return !NL.muted[l.id]&&inHours(Date.now())&&inHours(Date.parse(l.addedAt||""))}
+  function beep(){
+    var M=snd();if(!M.ctx||!M.armed)return false;
+    try{if(M.ctx.state==="suspended")M.ctx.resume();
+      var t=M.ctx.currentTime;[[0,988],[0.16,1319],[0.32,1568]].forEach(function(n){var o=M.ctx.createOscillator(),g=M.ctx.createGain();o.type="triangle";o.frequency.value=n[1];
+        g.gain.setValueAtTime(0.0001,t+n[0]);g.gain.exponentialRampToValueAtTime(0.45,t+n[0]+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+n[0]+0.3);
+        o.connect(g);g.connect(M.ctx.destination);o.start(t+n[0]);o.stop(t+n[0]+0.32)});
+      NL.last=Date.now();return true}catch(e){return false}
+  }
+  function wrap(){
+    var w=document.getElementById("bm-alerts");
+    if(!w){w=document.createElement("div");w.id="bm-alerts";document.body.insertBefore(w,document.body.firstChild)}
+    return w;
+  }
+  function bar(){
+    var el=document.getElementById("bm-newlead");
+    if(!el){el=document.createElement("div");el.id="bm-newlead";el.setAttribute("role","alert");wrap().appendChild(el);
+      el.addEventListener("click",function(e){
+        var t=e.target;if(!t||!t.closest)return;
+        if(t.closest("[data-nl-mute]")){live().forEach(function(l){NL.muted[l.id]=Date.now()});render();return}
+        if(t.closest("[data-nl-sound]")){var B=window.BM_MISSED;try{var M=snd(),A=window.AudioContext||window.webkitAudioContext;if(!M.ctx&&A)M.ctx=new A();if(M.ctx&&M.ctx.state==="suspended")M.ctx.resume();M.armed=!!M.ctx;var c=document.getElementById("bm-sound");if(c){c.className="on";c.textContent="Alert sound: on (click to test)"}}catch(x){}beep();render();return}
+        var s=t.closest("[data-nl-show]");if(s){var id=s.getAttribute("data-nl-show");
+          try{var tb=document.querySelector('.bmtab[data-t="queue"]');if(tb)tb.click();
+            var rs=document.querySelectorAll(".qrow[data-dg-id]");for(var i=0;i<rs.length;i++){if(rs[i].getAttribute("data-dg-id")===id){rs[i].scrollIntoView({block:"center"});break}}}catch(x){}}
+      })}
+    return el;
+  }
+  function ago(iso){var m=Math.max(0,Math.round((Date.now()-Date.parse(iso||""))/60000));return isNaN(m)?"":m<1?"just now":m+" min ago"}
+  function render(){
+    var el=bar(),ls=live(),M=snd(),now=Date.now();
+    var needSound=!(M.ctx&&M.armed&&M.ctx.state!=="suspended")&&inHours(now);
+    var html="";
+    if(needSound)html+='<div class="nl-row nl-off"><b>Sound is off.</b><span>New leads, missed calls and booking alerts can\'t beep until you turn it on.</span><button type="button" class="nl-go" data-nl-sound="1">Turn on sound</button></div>';
+    var noisy=ls.filter(loud);
+    ls.slice(0,3).forEach(function(l){
+      var left=Math.max(0,Math.ceil((until(l)-now)/60000));
+      html+='<div class="nl-row"><b>NEW LEAD: '+esc(l.name||"(no name)")+(l.phone?" "+esc(l.phone):"")+'</b><span>landed '+esc(ago(l.addedAt))+'. Call now.'+(NL.muted[l.id]?" Muted.":loud(l)?" Beeping for "+left+" more min.":"")+'</span>'+
+        '<button type="button" class="nl-go" data-nl-show="'+esc(l.id)+'">Show in queue</button></div>';
+    });
+    if(noisy.length)html+='<div class="nl-row"><button type="button" class="nl-mute" data-nl-mute="1">Mute</button><span>Stops the beep for '+(noisy.length>1?"these leads":"this lead")+'. It also stops when you tick logged, move the lead or text them.</span></div>';
+    el.innerHTML=html;el.className=html?"on":"";
+    if(noisy.length&&!NL.timer){beep();NL.timer=setInterval(function(){if(live().filter(loud).length)beep();else{clearInterval(NL.timer);NL.timer=null;render()}},window.BM_NEWLEAD_CFG.everySec*1000)}
+    if(!noisy.length&&NL.timer){clearInterval(NL.timer);NL.timer=null}
+  }
+  /* a text sent from the desk counts as getting on it */
+  var api0=bmApi;
+  bmApi=function(path,opts){
+    var p=api0(path,opts),m=/^\/api\/contact\/([^\/?]+)\/send/.exec(String(path||""));
+    if(m&&p&&p.then)p.then(function(r){if(r&&r.ok){NL.texted[decodeURIComponent(m[1])]=Date.now();render()}},function(){});
+    return p;
+  };
+  var css=document.createElement("style");
+  css.textContent="#bm-newlead{display:none;background:#8a1f3d;color:#fff;border-bottom:3px solid #ffd0dc;padding:8px 14px;font:600 15px/1.35 Inter,system-ui,sans-serif}"+
+    "#bm-newlead.on{display:block}#bm-newlead .nl-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:3px 0}#bm-newlead .nl-row span{font-weight:400;opacity:.92}"+
+    "#bm-newlead .nl-off{background:#5a4300;margin:-8px -14px 4px;padding:8px 14px}"+
+    "#bm-newlead button{font:600 13px Inter,system-ui,sans-serif;border-radius:6px;padding:6px 12px;cursor:pointer;border:0}#bm-newlead .nl-go{background:#fff;color:#8a1f3d}#bm-newlead .nl-mute{background:#ffd0dc;color:#5a1026;font-size:14px;padding:7px 16px}";
+  document.head.appendChild(css);
+  window.BM_NEWLEAD={render:render,live:live,beep:beep,state:NL};
+  function boot(){render();setInterval(render,5000)}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
 })();
 
