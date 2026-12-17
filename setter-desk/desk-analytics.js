@@ -1,4 +1,4 @@
-/* Boss Maker desk analytics v1.0.1 (Dec 17, 2026)
+/* Boss Maker desk analytics v1.0.2 (Dec 17, 2026)
    Shared by the Closing Desk, the Setter Desk and the Command Center.
    Source of truth: shared/desk-analytics.js. tools/sync-shared.py copies it into each app. Edit it only in shared/.
 
@@ -20,7 +20,7 @@
 (function () {
   'use strict';
   if (window.BMA) return;
-  var VERSION = '1.0.1';
+  var VERSION = '1.0.2';
   var KEY = 'phc_nuvjEX4VzyBHqE3CsEt6XY6fYSXvkUMj3PKM4mbYc8vS', HOST = 'https://us.i.posthog.com';
   var tag = document.currentScript, attr = function (n) { try { return (tag && tag.getAttribute(n)) || ''; } catch (e) { return ''; } };
   var APP = attr('data-app') || 'unknown', APPVER = attr('data-version') || '', PAGE = attr('data-page') || '';
@@ -321,7 +321,7 @@
 
   // ---------- Setter Desk ----------
   function setterDesk() {
-    var LEAD = '.qrow, .bmprof, .bmcomp, .nl-row, .dg-row, .bmcalls, .bmtri, .bmqc, .bmsla', lastAct = 0, profOpen = false, practiceOn = false;
+    var LEAD = '.qrow, .bmprof, .bmcomp, .nl-row, .dg-row, .bmcalls, .bmtri, .bmqc, .bmsla', lastAct = 0, openKey = '', practiceOn = false;
     document.addEventListener('click', function (e) {
       try {
         var t = e.target; if (!t || !t.closest) return;
@@ -340,8 +340,10 @@
         var prac = !!(box && box.classList && !box.classList.contains('hidden'));
         if (PAGE === 'practice') BMA.screen(prac ? 'Practice call' : (/^Practice: /.test(scr) ? 'Practice prospect' : (scr || 'Practice')));
         else BMA.screen(tab ? (tab.getAttribute('data-t') || 'queue') : 'queue');
-        var open = !!document.querySelector('.bmprof');
-        if (open !== profOpen) { profOpen = open; if (open) BMA.track('lead_opened', {}); }
+        // v1.0.2: a lead counts as opened when its row is open (the profile box sits in every row, open or not). The row id stays in the browser.
+        var orow = document.querySelector('#qrows .qrow.bmf-open');
+        var okey = orow ? (orow.getAttribute('data-dg-id') || 'row') : (document.getElementById('bmhashprof') ? 'hash' : '');
+        if (okey !== openKey) { openKey = okey; if (okey) BMA.track('lead_opened', {}); }
         if (prac && !practiceOn) { practiceOn = true; BMA.track('call_started', { practice: true, call_type: 'practice' }); BMA.startRecording('practice call started'); lastAct = Date.now(); }
         else if (!prac && practiceOn) { practiceOn = false; BMA.track('call_ended', { practice: true, call_type: 'practice' }); }
         if (prac) lastAct = Date.now();
