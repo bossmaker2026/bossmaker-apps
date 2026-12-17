@@ -41,6 +41,8 @@
     CD.save(c); refresh(c); maybeAssist(c);
   }
 
+  CD.liveAddText = addText; // v6.2.0: practice calls feed both sides in here, so pillars and fields fill the same way
+
   // ---------- pillar detection ----------
   function maybeAssist(c, force) {
     if (!P.caps || !P.caps.assist || P.busy) return;
@@ -165,7 +167,7 @@
   function build(c) {
     var auto = c.beliefAuto || {}, heard = heardIds(c).length, nx = nextPillar(c), caps = P.caps || {};
     var lines = String(c.transcript || '').split('\n').filter(Boolean).slice(-4);
-    var listenRow = P.on
+    var listenRow = c.practice ? h('div', { class: 'small muted', style: 'margin-top:8px', text: 'Practice call: the Practice panel above hears you both and fills this in.' }) : P.on
       ? h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'pulse' }), h('b', { class: 'small', text: P.mode === 'addon' ? 'Listening to the call (add-on)' : P.mode === 'call' ? 'Listening to the call' : 'Listening to your mic' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { stop('Stopped.'); } }, 'Stop'))
       : h('div', { class: 'row', style: 'margin-top:8px' },
         caps.call ? h('button', { class: 'btn sm primary', title: 'Share the Google Meet tab with its audio. Both voices are heard.', onclick: function () { startCall(c); } }, 'Listen to the call') : null,

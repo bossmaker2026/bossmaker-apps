@@ -1,5 +1,16 @@
 # Closing Desk changelog
 
+## 6.2.0 (Dec 17, 2026), on branch closing-desk-6.2.0, not live until Errol says yes
+Errol, Dec 17: practice belongs inside Closing Desk, runs like a live call, spoken prospects with a woman's voice for a woman and a man's for a man, more than six prospects with more easy ones, a score and how to improve, plus a feedback loop. 6.1.2 stays on branch rollback-closing-desk-6.1.2.
+- Practice button in the header opens the Practice screen: 15 made-up prospects built from patterns in Errol's calls (3 Easy, 8 Medium, 4 Hard; 8 women, 7 men), each with the objection it trains, plus the rep's score history, average, trend and weakest steps. Owners also see every rep's practice.
+- A practice call runs on the real live-call screen. The closer talks; after a short pause the prospect answers out loud. Both sides go into the call's transcript, so the pillars, the fields and the notes fill in the same way as on a real call. A typing box and a Hint button sit in the practice panel.
+- Voices: ElevenLabs through the desk server once the ELEVENLABS_API_KEY secret is set on bm-closing-desk; until then the browser's own voice, picked to match each prospect (a woman's or a man's voice).
+- End call opens a practice scorecard instead of Complete appointment: overall score, a score out of 10 for each of the ten steps, her own words quoted next to a better line, what she did well, any rule breaks, and the one thing to work on next. Each score is saved (practicescores) for her history.
+- Practice calls never touch HighLevel, never text anyone, never save as calls and never show as "on a sales call" in the Team inbox.
+- Prospects live in the shared database, not in code, so a weekly run can add new ones and retire the oldest of the same difficulty at /api/practice/people without a new build. Retired prospects keep their scores.
+- Feedback button in the header (and a link under each scorecard): "What would you change?" Saved with name, date, screen and version, and sent to Errol's Team inbox.
+- Guarantee wording stays neutral ("the written guarantee terms") until Errol picks which one closers coach.
+
 ## 6.1.2 (Dec 17, 2026)
 Errol, Dec 17: the calendar icon in step 4 (By when) on Complete appointment was dark in a dark box and hard to see. 6.1.1 stays on branch rollback-closing-desk-6.1.1.
 - Every date, date-and-time and time field on the desk now shows a light calendar (or clock) icon on a lighter tile, about twice the old size, with a hover color. That covers By when, the Today date picker, the reschedule day and time, the date for the rest of a deposit, and the decision call field.

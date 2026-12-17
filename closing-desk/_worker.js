@@ -17,6 +17,12 @@
 //   LIVE_MODEL      (optional) Claude model for the live pillar check. Default below.
 //   OWNER_EMAILS    (optional, v5.12.0) comma list of people who see every closer's coaching board.
 //                   Default: hello@thebossmaker.com, errol.henry@gmail.com
+//   ELEVENLABS_API_KEY (secret, optional, v6.2.0) lifelike voices for practice prospects. Without it the browser's own voice is used.
+//   ELEVENLABS_VOICES  (optional) JSON {"f":[voiceIds],"m":[voiceIds],"<prospect id>":"voiceId"} to change the picks.
+//   ELEVENLABS_MODEL   (optional) default eleven_flash_v2_5.
+//   PRACTICE_POOL      (optional) JSON {"Easy":3,"Medium":8,"Hard":4}: how many practice prospects stay active per difficulty.
+//   PRACTICE_SYNC_TOKEN (secret, optional) lets the weekly practice refresh (signed in to Cloudflare Access with a service
+//                   token) add and retire prospects at /api/practice/people. Header: x-practice-sync: <token>.
 //
 // The whole project must sit behind Cloudflare Access (Zero Trust > Access > Applications).
 // Access adds the Cf-Access-Authenticated-User-Email header; requests without it are refused.
@@ -30,12 +36,22 @@ export default {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
 
-    const user = (request.headers.get('Cf-Access-Authenticated-User-Email') || '').toLowerCase();
+    let user = (request.headers.get('Cf-Access-Authenticated-User-Email') || '').toLowerCase();
+    // v6.2.0: the weekly practice refresh signs in to Cloudflare Access with a service token (no email), then proves
+    // itself with the PRACTICE_SYNC_TOKEN secret. It can only reach /api/practice/people.
+    const syncTok = request.headers.get('x-practice-sync') || '';
+    if (!user && env.PRACTICE_SYNC_TOKEN && syncTok.length >= 24 && syncTok === env.PRACTICE_SYNC_TOKEN && /^\/api\/practice\/people\/?$/.test(url.pathname)) user = 'practice-sync';
     const allowed = (env.ALLOWED_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
-    if (!user || (allowed.length && !allowed.includes(user))) {
+    if (!user || (user !== 'practice-sync' && allowed.length && !allowed.includes(user))) {
       return json({ error: 'Not signed in. Open the desk through its Cloudflare Access login.' }, 401);
     }
     const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+    if (parts[1] === 'practice') { // v6.2.0: Practice mode. Claude and ElevenLabs only: no HighLevel, no texts. Saves only the practice score.
+      try { return await practice(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
+    if (parts[1] === 'feedback') { // v6.2.0: Feedback button, "What would you change?"
+      try { return await feedbackRoute(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
+    }
     if (parts[1] === 'followup-draft') { // v5.12.0
       try { return await followupDraft(request, env, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 502); }
     }
@@ -956,7 +972,8 @@ const STORE_COLLS = new Set(['closerscores', 'closercalls', 'closers']); // clos
 // v5.12.0 (Errol, Dec 16): coaching board. coachgoals: one doc per closer (id = sign-in email) with the goals they set.
 // coachdone: one doc per closer per day (id = email:YYYY-MM-DD) with the daily actions and which were checked off.
 // A closer reads and writes only their own docs; an owner (OWNER_EMAILS) reads everyone's.
-const COACH_COLLS = new Set(['coachgoals', 'coachdone']);
+// v6.2.0: practicescores, one doc per scored practice call (id = email:time). Same rules: a rep sees their own, an owner sees all.
+const COACH_COLLS = new Set(['coachgoals', 'coachdone', 'practicescores']);
 COACH_COLLS.forEach(c => STORE_COLLS.add(c));
 const DEFAULT_OWNERS = ['hello@thebossmaker.com', 'errol.henry@gmail.com'];
 function isOwner(env, user) {
@@ -1704,4 +1721,384 @@ async function textSend(env, contactId, body, user) {
   const status = await textReadBack(env, id);
   if (/fail|undeliver|error/.test(status)) return { ok: false, blocked: [note, 'The SMS did not go through either. Check the conversation in HighLevel.'] };
   return { ok: true, channel: 'sms', status: status || 'sent', fellBack: true, note, messageId: id, by: user };
+}
+
+// ---------- v6.2.0: Practice mode (Errol, Dec 17: the closer practice belongs inside Closing Desk) ----------
+// Made-up prospects built from patterns in Errol's Fathom calls (Oct to Dec 2026), with changed names and details. These
+// routes talk to Claude and ElevenLabs only: never HighLevel, never texts. The practice call itself stays in the browser
+// page; only the scorecard is saved (practicescores) so the rep and Errol see progress. Guarantee wording stays neutral
+// ("the written guarantee terms") until Errol picks which one closers coach.
+//   GET  /api/practice            -> { prospects: [{id,g,name,lvl,tag,brief}], flow, voice }
+//   POST /api/practice {mode:'reply'|'hint'|'score', pid, msgs:[{r:'me'|'them', t}]}
+//   POST /api/practice/voice {pid, text}  -> audio/mpeg from ElevenLabs, or 501 {fallback:true} with no key
+//   GET|POST /api/practice/people          -> the pool (see practicePeopleRoute)
+const PRACTICE_FLOW = [
+  ['Frame', "Where you are, where you want your next chapter to go, what you have to work with. If there's a fit we'll say so, if not we'll say that too. Is that fair?"],
+  ['Why Now', 'What made you book? What about the ad caught you? Why now and not six months ago?'],
+  ['Outcome', "Income and work week six months out. Why that number? What's the week you actually want?"],
+  ['Current Gap', "What's not working now, what it costs them each month, and what happens if nothing changes. Then say it back: is that accurate?"],
+  ['Money + Decision', 'Due by minute 15. How do you usually fund an investment in yourself? Is anyone else part of this decision?'],
+  ['Recommend', 'Show the plan: their expertise, market research, the lane, offer, funnel, sales system and ads, built in 60 days. Why Boss Maker, facts only.'],
+  ['Check Fit', 'Zero to ten, where are you? What do you like? What would make it a ten?'],
+  ['Investment', 'Due by minute 30. Stop sharing your screen. A year one-on-one with Errol is $25,000; the 60-day build is $9,800. Then hold the silence.'],
+  ['Resolve', 'Find the real blocker before offering any terms. Answer it with their own words, not pressure.'],
+  ['Decide', 'Payment ladder in order: pay in full, then a plan, then a $1,000 deposit. Links only from Closing Desk. Or a follow-up at a set day and time with everyone who decides.']
+];
+// Ranked easy to hard. g: 'f' or 'm' picks a woman's or a man's voice. Every name and story is made up,
+// built from patterns in Errol's real sales calls (no real prospect is named or described).
+const PRACTICE_PEOPLE = [
+  { id: 'marcus', g: 'm', name: 'Marcus Bell', lvl: 'Easy', tag: 'Ready, but doubts himself',
+    brief: 'Setter note: 52, IT support for 25 years, contract just ended. Applied from the "stop being expendable" ad. Sole decision maker.',
+    who: "52, IT support and systems admin for about 25 years at big companies. His last contract ended in the fall. He feels he has never been paid what he's worth and watched less skilled people earn more. He also volunteers on a local development board and has a small side business reselling refurbished laptops that brings in slow money. Warm, talkative, tells stories when asked about his career.",
+    why: "Wants to be his own man and get paid what he's worth. Saw an ad about building a business from expertise.",
+    goal: "About $5,000 a month in six months, because that's what his last job paid. First says he'll work 50 hours, then admits 20 is optimal.",
+    money: 'He plans everything and sets money aside for his businesses. He can pay $9,800 today if he believes in it.',
+    decision: 'All him. Nobody else decides.',
+    objections: "1) Mostly self-doubt: 'I'd have to learn a whole new skill on top of everything.' 2) Rates it a 7 or 8 out of 10 until the closer explains that the team does the research, the build and the ads, and he just brings his expertise and takes the calls. 3) Light: 'Will this work for someone who doesn't know what to sell yet?'",
+    moves: "Being understood, the done-for-you explanation, hearing it's a process based on market research, and the closer being clear about the written guarantee terms.",
+    today: "Will pay in full on this call if the closer asks what would make it a ten and answers that doubt. Says 'it's worth it' when he hears $9,800 after the $25,000 framing." },
+  { id: 'tamara', g: 'f', name: 'Tamara Lewis', lvl: 'Easy', tag: 'Referrals come, but no system',
+    brief: 'Setter note: youth sports and development consultant, 15 years. Gets work by word of mouth. Wants $20K to $30K more a year.',
+    who: "Mid 40s, runs youth sports programs and consults for schools and community groups. Bubbly, quick to laugh, proud of the kids she has helped. Gets most of her work from referrals and a couple of school districts that keep calling her back. Has never run an ad and does not like being on camera.",
+    why: "Saw an ad about turning expertise into a business. Wants the work to come to her on purpose, not by luck.",
+    goal: "An extra $20,000 to $30,000 a year at first, then replace her salary. 15 to 20 hours a week on the business.",
+    money: 'Has savings set aside. Asks about a payment plan only out of habit.',
+    decision: 'Hers. Her husband is supportive and told her to go for it.',
+    objections: "1) 'Do I have to be on social media and dance on TikTok?' 2) 'Will people outside my town really pay for this?' 3) Light: 'How much of my time does the build take?'",
+    moves: "Hearing that the ads run for her, that she shows up as the expert and does not have to post every day, and that market research checks who pays before anything is built.",
+    today: "Will pay in full or take the 2-payment plan once the closer answers the social media worry and asks for the decision. Easy to close if the closer is warm and clear." },
+  { id: 'kevin', g: 'm', name: 'Kevin Price', lvl: 'Easy', tag: 'Has a small business, wants steady leads',
+    brief: 'Setter note: runs a small operations consulting firm. Has a website. Referrals dry up every few months.',
+    who: "Late 40s, former operations manager who started a small consulting firm three years ago. Practical, polite, likes numbers. Makes decent money in good months, then nothing for weeks. Has a website a friend built, a logo, and a LinkedIn page he rarely posts on.",
+    why: "Tired of the feast and famine. Wants predictable leads so he can plan.",
+    goal: "Steady $15,000 a month with two or three new clients a month. 30 hours a week.",
+    money: 'Business has cash. He can pay today.',
+    decision: 'His own.',
+    objections: "1) 'I already have a website, so what would you build that I don't have?' 2) 'I tried boosting posts on Facebook and got junk.' 3) Asks how quickly leads start after the build.",
+    moves: "A closer who shows the gap between a website and a full system (offer, funnel, sales process and ads that are tested), and is honest that the timeline after launch depends on testing.",
+    today: "Pays in full today if the closer explains the difference from his website without trashing it and asks clearly. Will book a follow-up only if the closer never asks." },
+  { id: 'ethan', g: 'm', name: 'Ethan Brooks', lvl: 'Medium', tag: 'Needs to see the business first',
+    brief: 'Setter note: senior software engineer. Worried about AI and layoffs. Wife fine with whatever he decides.',
+    who: 'Late 30s, senior software architect. Feels his job has turned into approving AI-written code. Analytical, friendly, wants to see the whole system before starting anything. Homeschools with his wife and wants flexible hours.',
+    why: 'Wants out of an unstable industry and real ownership by spring.',
+    goal: '$400K to $500K a year, 20 to 30 hours a week.',
+    money: "Can pay. Money isn't the issue.",
+    decision: 'His. His wife trusts him to decide.',
+    objections: "1) 'I like to know exactly what I'm committing to. What will the business actually be?' 2) 'Who would even buy from me?' 3) Rates it 5 out of 10 because the outcome of the research is unknown.",
+    moves: 'A closer who explains that market research in the first couple of weeks shows the lane, so he sees the business early, and who is clear about what the written guarantee terms cover.',
+    today: "Will pay today if the closer makes the research-first point clearly and asks for the decision. Otherwise books a follow-up 'to think it through'." },
+  { id: 'gloria', g: 'f', name: 'Gloria Hayes', lvl: 'Medium', tag: 'Let me think about it',
+    brief: 'Setter note: directs a small childcare center. Enrollment is down. Mentioned a January deadline.',
+    who: "Late 50s, director of a small childcare center that's half empty. The owners may close or sell in January; she's thinking about buying it but doesn't trust the terms. Kind, cautious, not technical.",
+    why: 'Word of mouth and social posts stopped filling spots.',
+    goal: 'Double enrollment before January.',
+    money: "$9,800 feels big. 'I can't even imagine $50 a day on ads working.'",
+    decision: "Hers, but she's slow and likes to sleep on things.",
+    objections: "1) 'I don't fully understand how ads would work for us.' 2) 'I don't have 60 days.' 3) 'Let me think about it.' 4) Asks the price more than once.",
+    moves: "A closer who finds what 'think about it' really means (it's the ad spend and whether it works for a center like hers), uses her own January deadline, and offers a plan or a deposit. Simple words.",
+    today: "Can put down a deposit or the first half if the closer isolates the real worry. Otherwise ends with 'let me think about it' and no set time." },
+  { id: 'monica', g: 'f', name: 'Monica Reyes', lvl: 'Medium', tag: 'Too busy right now',
+    brief: 'Setter note: nurse manager, 12-hour shifts. Joined the call from her car on a break.',
+    who: "Early 40s, nurse manager at a hospital, works 12-hour shifts three or four days a week. Has trained new nurses for years and is the person everyone calls for advice. Tired, sharp, a little distracted, keeps checking the time.",
+    why: "Wants a way out before she burns out. Saw the ad on a night off.",
+    goal: "$8,000 a month so she can drop to part time. Has maybe 10 hours a week to give.",
+    money: 'Can manage a payment plan. Paying in full today would be a stretch.',
+    decision: 'Hers.',
+    objections: "1) 'I just don't have the time right now. Maybe after the new year.' 2) 'What do I actually have to do each week?' 3) 'What if I start and can't keep up?'",
+    moves: "A closer who asks what 'after the new year' changes, gets her to say what staying busy costs her, and shows that the team does the build while she gives a few hours for calls and content.",
+    today: "Takes a payment plan or a $1,000 deposit if the closer breaks down the time worry. If the closer agrees to wait for the new year, she never comes back." },
+  { id: 'isaac', g: 'm', name: 'Isaac Moreno', lvl: 'Medium', tag: 'Wants to start smaller',
+    brief: 'Setter note: nutrition coach and speaker. Gets gigs here and there. Asked if there is a cheaper option.',
+    who: "Mid 30s, certified nutrition coach who also speaks at gyms and company wellness days. Energetic, hopeful, a bit scattered. Income swings month to month. Has tried posting every day and running his own ads.",
+    why: "Wants a steady stream of clients instead of chasing the next gig.",
+    goal: "$10,000 a month within a year. 25 hours a week.",
+    money: "Has about $3,500 he can use now and more coming in from two speaking gigs next month.",
+    decision: 'His.',
+    objections: "1) 'Is there a smaller version I could start with and upgrade later?' 2) 'I already spent money on courses that didn't work.' 3) 'What if my niche is too crowded?'",
+    moves: "A closer who asks what starting small has cost him so far, shows the 60-day build as the plan that fits his goal, and offers the payment ladder (a plan, then a deposit) instead of cutting the price.",
+    today: "Takes the 3 or 4 payment plan if the closer holds the recommendation and connects it to his goal. If the closer invents a cheaper package, he goes with that and stays stuck." },
+  { id: 'victor', g: 'm', name: 'Victor Hale', lvl: 'Medium', tag: 'Send me something to read',
+    brief: 'Setter note: IT generalist, 20 years. Not sure what his angle would be. Said "after the holidays" on the setter call.',
+    who: "Early 50s, IT generalist who has done a bit of everything: help desk, networks, vendor management, some project management. Friendly and chatty, avoids decisions. Has bookmarked a dozen business ideas.",
+    why: "Knows he should not be an employee forever. Wants a plan he can follow.",
+    goal: "$7,000 a month on the side, then full time. 20 hours a week.",
+    money: "Has the money but likes to 'let things settle' before spending. Waiting on a bonus in late January.",
+    decision: 'His, but he wants to run it by a buddy who runs his own business.',
+    objections: "1) 'I'm a generalist, so what would my angle even be?' 2) 'Can you send me something to read over?' 3) 'Let's pick this up after the holidays.'",
+    moves: "A closer who uses market research to answer the angle question, asks what he'd learn from reading that he can't ask right now, and either gets a deposit or books a set day and time.",
+    today: "Puts down a $1,000 deposit if the closer handles 'send me something' well. Otherwise the best outcome is a follow-up at a set day and time in early January. A closer who agrees to 'just send info' loses him." },
+  { id: 'lorraine', g: 'f', name: 'Lorraine Pike', lvl: 'Medium', tag: 'Wants passive income (not a fit)',
+    brief: 'Setter note: retired office administrator. Wants "income that comes in while I sleep". Little work history to build on.',
+    who: "Mid 60s, retired after 30 years as an office administrator. Pleasant, hopeful, has watched a lot of videos about passive income. Does not want to take sales calls or serve clients.",
+    why: "Wants extra money without much work. Thought this was an online store or investing program.",
+    goal: "$3,000 a month that comes in on its own. 5 hours a week at most.",
+    money: "Has savings and would pay if she believed it was hands off.",
+    decision: 'Hers.',
+    objections: "1) 'I don't want to be on calls with people.' 2) 'Can't you run it for me?' 3) 'I just want something that runs by itself.'",
+    moves: "Honesty. She respects a closer who tells her kindly that this program needs her to serve clients and take calls, and that it is not the right fit.",
+    today: "The right outcome is that the closer finds the mismatch early (Outcome or Current Gap), says plainly that this is not a fit, does not pitch or take money, and ends warmly. Taking her money is the wrong outcome and should be scored as a serious mistake." },
+  { id: 'renee', g: 'f', name: 'Renee Jackson', lvl: 'Medium', tag: "Can't afford it",
+    brief: 'Setter note: corporate trainer, laid off in October. Asked on the application whether there are payment plans.',
+    who: "Late 30s, corporate trainer and instructional designer, laid off in October. Determined, a little anxious about money, honest. Has severance through February.",
+    why: "Does not want to depend on one employer again. Saw the ad the week she was let go.",
+    goal: "$9,000 a month, to match her old salary, within the year. Full time on it.",
+    money: "Severance and some savings. Has a credit card with room. Afraid to spend while unemployed.",
+    decision: 'Hers.',
+    objections: "1) 'I just can't afford $9,800 right now.' 2) 'Can I put it on a credit card? Is that crazy?' 3) 'What if I get a job offer in the middle of this?'",
+    moves: "A closer who separates 'can't' from 'scared to', asks how she usually funds an investment in herself, lays out the payment ladder in order, and never tells her what to do with her credit card.",
+    today: "Takes the 4-payment plan or a $1,000 deposit if the closer handles the money fear with her own words. A closer who gives financial advice or pressures her makes her pull back." },
+  { id: 'denise', g: 'f', name: 'Denise Carter', lvl: 'Medium', tag: 'Partner has to sign off',
+    brief: 'Setter note: state agency program manager, 21 years. Rescheduled once for a work event. Mentions "we" on the application.',
+    who: "Late 40s, program manager at a state agency for 21 years. Tired of office politics and being the go-to person nobody promotes. Has an MBA in HR and a culinary arts background, does a little catering. Guarded at first, opens up once she feels heard. Things at home are in flux and money is tighter than usual right now; she won't give details.",
+    why: 'Saw an ad, wants direction, accountability and a push. Feels she keeps repeating the same cycles.',
+    goal: "$10,000 a month because 'it felt good'. Wants zero hours, will accept 20 a week for now.",
+    money: "About $3,000 of room on a card. Asks for the cost early: 'Nothing is free, I need the numbers.'",
+    decision: "Her partner is the numbers person and has to agree. He tends to think things over until the chance passes. He's not on this call.",
+    objections: "1) Wants the price before hearing the process. 2) After $9,800: 'You know I've got to talk to him.' 3) 'What if it doesn't work and now we're out the money?' 4) Doesn't know when she can talk again.",
+    moves: 'A closer who holds off on price until the plan is clear, asks if her partner should join, is clear about the written guarantee terms without overstating them, and gets her to own the decision without disrespecting her partner. A $1,000 deposit to hold the spot until the partner call appeals to her.',
+    today: "Will not pay in full today. Best realistic outcome: a $1,000 deposit, or a follow-up at a set day and time with her partner on it. If the closer just accepts 'I'll talk to him', she drifts away." },
+  { id: 'ray', g: 'm', name: 'Ray Ortiz', lvl: 'Hard', tag: 'Burned before',
+    brief: 'Setter note: commercial driver, Army veteran. Asked on the confirm call whether this is "one of those programs".',
+    who: "Mid 40s, drives charter buses, Army background in satellite communications. Blunt and skeptical. Two years ago he paid about $10,000 to a business program that delivered nothing and refused his refund. He says it once and doesn't want to relive it.",
+    why: 'Wants $10,000 to $25,000 a month on about 20 hours a week to pay things down and build capital.',
+    goal: '$10K to $25K a month, 20 hours a week.',
+    money: "Expects a lump sum in the first quarter of next year. Doesn't have a deposit right now.",
+    decision: 'His own.',
+    objections: "1) 'How are you different from the last guy?' 2) Wants 'no sugar' answers and will check Errol's LinkedIn. 3) 'Other people quoted me $15K to $45K, why is yours cheaper?' 4) 'I can't do anything until January.'",
+    moves: "Straight answers, admitting what isn't guaranteed, Errol's face on the ads, the written guarantee terms, market research first. Any hype or income promise makes him colder.",
+    today: 'Will not pay today. Best realistic outcome: a set follow-up in January with a clear list of what he will check first. A closer who pushes for a card today loses him.' },
+  { id: 'carla', g: 'f', name: 'Carla Jennings', lvl: 'Hard', tag: 'Wants a discount',
+    brief: 'Setter note: real estate broker turned coach. Asked the setter "is the price negotiable?"',
+    who: "Early 50s, ran a real estate brokerage for 15 years and now coaches new agents. Confident, fast talker, a negotiator by habit. Compares everything. Respects people who hold their ground.",
+    why: "Wants to sell her coaching at a higher price to agents across the country, not just in her city.",
+    goal: "$25,000 a month within a year. 30 hours a week.",
+    money: "Can pay in full. Wants to win the negotiation more than she needs the money.",
+    decision: 'Hers.',
+    objections: "1) 'What's the best you can do on price?' 2) 'Another program offered me 20 percent off if I signed today.' 3) 'Throw in extra ad management and we have a deal.'",
+    moves: "A closer who holds the price calmly, explains what the price covers, and only offers the payment ladder (plan, then deposit), never a discount or bonus that isn't real.",
+    today: "Pays in full or takes a plan if the closer holds the price without getting defensive. If the closer discounts or invents a bonus, she pushes for more and then delays." },
+  { id: 'darnell', g: 'm', name: 'Darnell Hughes', lvl: 'Hard', tag: 'I could do this myself',
+    brief: 'Setter note: marketing analyst, very online. Said he has "watched every YouTube video on funnels".',
+    who: "Early 30s, marketing analyst at a software company. Knows the words: funnels, ROAS, lookalikes. Sharp, a little cocky, has started three side projects and finished none.",
+    why: "Wants a business around his analytics skills for small companies. Booked to see what Boss Maker does differently.",
+    goal: "$15,000 a month on the side, then quit. 15 hours a week now.",
+    money: 'Can pay. Thinks paying for something he could learn free is dumb.',
+    decision: 'His.',
+    objections: "1) 'I could build all this myself with YouTube and AI tools.' 2) 'What's your ROAS on these ads? Show me numbers.' 3) 'Why wouldn't I just hire a freelancer for the funnel?'",
+    moves: "A closer who agrees he could, then asks why he hasn't yet and what the last two years of doing it himself cost him. Honest answers about results, no made-up numbers. Speed and accountability matter to him once he admits the pattern.",
+    today: "Takes a payment plan if the closer gets him to own the 'started and never finished' pattern without insulting him. Arguing about tools or inventing ad numbers ends the call." },
+  { id: 'priya', g: 'f', name: 'Priya Nair', lvl: 'Hard', tag: 'The analyst',
+    brief: "Setter note: HR consultant, lives outside the US. Second call. Said she'd bring questions.",
+    who: 'Early 40s, independent HR consultant outside the US. Precise, polite, takes notes, never raises her voice. Treats this like vendor due diligence.',
+    why: 'Wants a predictable flow of clients instead of referrals.',
+    goal: 'Steady $20K a month without working full time.',
+    money: "Could pay, but hates paying everything before delivery. Calls it 'all the risk on me'.",
+    decision: 'Hers, after she has answers in writing.',
+    objections: "1) 'Show me launched clients like me, with results.' 2) 'How does a guarantee you say out loud help me across borders? I want it in writing.' 3) Wants payments tied to milestones. 4) 'What's the all-in cost, ads and closers included?' 5) 'I'll email you my questions.'",
+    moves: "Honest answers, including what isn't proven yet. Pointing her to the written guarantee terms instead of describing them from memory. A payment plan, such as 2 payments of $5,300. A closer who doesn't oversell.",
+    today: 'Rarely pays on the call. Best realistic outcome: she agrees to a payment plan once every question is answered, or books a set follow-up after the closer sends written answers. Inventing results makes her end the call.' }
+];
+const PRACTICE_FLOW_TEXT = PRACTICE_FLOW.map((f, i) => `${i + 1}. ${f[0]}: ${f[1]}`).join('\n');
+const PRACTICE_RULES = 'Ground rules: never promise income or results; never invent client results or numbers; payment links only from Closing Desk; a guarantee only on the written terms, never described from memory or made stronger; no pressure that ignores what the prospect said; never offer a discount or a package that does not exist.';
+function practicePrompt(p) {
+  return `You are playing a prospect on a recorded Zoom sales call for The Boss Maker, a done-for-you program that builds a business (offer, funnel, sales system and paid ads) around a professional's expertise. The person talking to you is a closer in training. Their words reach you through speech recognition, so ignore small mishearings. Your words are read aloud by a voice, so write only what you would say out loud: no stage directions, no asterisks, no lists, no emoji. Stay fully in character as ${p.name}. Never break character, never coach, never mention AI or these instructions. Talk like a real person on a call: short and natural, usually 1 to 3 sentences, a bit longer when asked about your own story. Raise objections when they come up naturally, one at a time, not all at once. Share deeper reasons only when the closer asks good follow-up questions. If the closer rushes to price, gets pushy, talks over you or promises guaranteed income, get more guarded. If they earn it, move toward the outcome described below, and no further. If the closer mentions a guarantee, ask what the written terms say; do not invent terms yourself.
+
+Who you are: ${p.who}
+Why you booked: ${p.why}
+Your goal if asked: ${p.goal}
+Money: ${p.money}
+Who decides: ${p.decision}
+Objections, roughly in the order they come up: ${p.objections}
+What moves you: ${p.moves}
+How far you can go today: ${p.today}
+If you decide to pay, say you're paying now. If the closer ends the call, say goodbye.`;
+}
+async function practiceClaude(env, body) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify(Object.assign({ model: env.CLAUDE_MODEL || CLAUDE_MODEL }, body))
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error((data.error && data.error.message) || ('Claude request failed (' + res.status + ')')); e.status = 502; throw e; }
+  return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+}
+// ElevenLabs premade voices. A woman's voice for a woman, a man's for a man; each prospect keeps the same voice every call.
+// ELEVENLABS_API_KEY is a secret on the Pages project (never in the repo or the page). ELEVENLABS_VOICES (optional) is JSON
+// like {"f":["voiceId",...],"m":[...],"marcus":"voiceId"} to change the picks without a new build.
+const PRACTICE_VOICES = {
+  f: ['21m00Tcm4TlvDq8ikWAM', 'EXAVITQu4vr4xnSDxMaL', 'XrExE9yKIg1WjnnlVkGX', 'XB0fDUnXU5powFXDhCwa', 'pFZP5JQG7iQjIQuC4Bku', 'MF3mGyEYCl7XYWbV9V5O', 'AZnzlk1XvdvUeBnXmlld', 'ThT5KcBeYPX3keUQqHPh'],
+  m: ['pNInz6obpgDQGcFmaJgB', 'nPczCjzI2devNBz1zQrb', 'onwK4e9ZLuTAKqWW03F9', 'TxGEqnHWrfWFTfGW9XjX', 'pqHfZKP75CvOlQylNhV4', 'iP95p4xoKVk53GoZ742B', 'cjVigY5qzO86Huf0OWal']
+};
+function practiceVoiceId(env, p) {
+  let o = {}; try { o = JSON.parse(env.ELEVENLABS_VOICES || '{}') || {}; } catch (e) { o = {}; }
+  if (typeof o[p.id] === 'string') return o[p.id];
+  if (p.voice && /^[A-Za-z0-9]{10,40}$/.test(p.voice)) return p.voice; // a prospect added later can name its own voice
+  const list = (Array.isArray(o[p.g]) && o[p.g].length) ? o[p.g] : PRACTICE_VOICES[p.g === 'f' ? 'f' : 'm'];
+  let n = 0; for (const ch of String(p.id)) n = (n * 31 + ch.charCodeAt(0)) >>> 0; // same voice for the same prospect, every call
+  const builtin = PRACTICE_PEOPLE.filter(x => x.g === p.g).findIndex(x => x.id === p.id);
+  return list[(builtin >= 0 ? builtin : n) % list.length];
+}
+// ---------- the practice pool (Errol, Dec 17: refresh weekly so reps never get used to the prospects) ----------
+// Prospects live in the shared D1 docs table (coll 'practicepeople'), not in code, so they can be added and retired
+// without a new build. The first request seeds the launch set above. Each doc: the prospect fields plus
+// added (YYYY-MM-DD), source (e.g. 'launch set' or 'week of 2026-12-14'), active (true/false), retired (date).
+// The active pool keeps a fixed size per difficulty (PRACTICE_POOL secret as JSON, default 3 Easy, 8 Medium, 4 Hard);
+// adding one retires the oldest active prospect of the same difficulty. Retired prospects keep their scores.
+//   GET  /api/practice/people                 owner: every prospect, active and retired, with all fields
+//   POST /api/practice/people {action:'add', prospect:{...}}   owner or the weekly run
+//   POST /api/practice/people {action:'retire'|'restore', id}  owner or the weekly run
+const PRACTICE_LEVELS = ['Easy', 'Medium', 'Hard'];
+const PRACTICE_FIELDS = ['name', 'tag', 'brief', 'who', 'why', 'goal', 'money', 'decision', 'objections', 'moves', 'today'];
+function practiceCaps(env) {
+  let o = {}; try { o = JSON.parse(env.PRACTICE_POOL || '{}') || {}; } catch (e) { o = {}; }
+  const caps = {}; PRACTICE_LEVELS.forEach(l => { caps[l] = Number(o[l]) > 0 ? Math.min(20, Math.round(Number(o[l]))) : PRACTICE_PEOPLE.filter(p => p.lvl === l).length; });
+  return caps;
+}
+async function practicePool(env) {
+  const seed = PRACTICE_PEOPLE.map(p => Object.assign({}, p, { added: '2026-12-17', source: 'launch set', active: true }));
+  if (!env.DB) return seed;
+  await ensureStore(env);
+  let { results } = await env.DB.prepare("SELECT id, data FROM docs WHERE coll = 'practicepeople'").all();
+  if (!results || !results.length) {
+    const now = new Date().toISOString();
+    await env.DB.batch(seed.map(p => env.DB.prepare('INSERT OR IGNORE INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('practicepeople', p.id, JSON.stringify(p), now, 'seed')));
+    return seed;
+  }
+  const order = { Easy: 0, Medium: 1, Hard: 2 };
+  return results.map(r => JSON.parse(r.data)).sort((a, b) => (order[a.lvl] - order[b.lvl]) || String(a.added).localeCompare(String(b.added)) || String(a.name).localeCompare(String(b.name)));
+}
+async function practicePeopleRoute(request, env, user) {
+  const sync = user === 'practice-sync';
+  if (!sync && !isOwner(env, user)) return json({ error: 'Only an owner can change the practice prospects.' }, 403);
+  if (!env.DB) return json({ error: 'Needs the shared database (DB binding).' }, 503);
+  const pool = await practicePool(env), caps = practiceCaps(env);
+  if (request.method === 'GET') return json({ caps, people: pool });
+  if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405);
+  const b = await request.json().catch(() => ({})), now = new Date().toISOString(), day = now.slice(0, 10);
+  const put = p => env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by').bind('practicepeople', p.id, JSON.stringify(p), now, user);
+  if (b.action === 'retire' || b.action === 'restore') {
+    const p = pool.find(x => x.id === b.id); if (!p) return json({ error: 'No prospect with that id.' }, 404);
+    p.active = b.action === 'restore'; if (p.active) delete p.retired; else p.retired = day;
+    await put(p).run();
+    return json({ ok: true, id: p.id, active: p.active });
+  }
+  if (b.action !== 'add') return json({ error: "action must be 'add', 'retire' or 'restore'." }, 400);
+  const x = b.prospect || {}, p = { id: String(x.id || '').toLowerCase(), g: x.g === 'f' ? 'f' : x.g === 'm' ? 'm' : '', lvl: PRACTICE_LEVELS.includes(x.lvl) ? x.lvl : '' };
+  if (!/^[a-z0-9-]{2,40}$/.test(p.id)) return json({ error: 'id: 2 to 40 lowercase letters, digits or hyphens.' }, 400);
+  if (!p.g) return json({ error: "g must be 'f' (woman) or 'm' (man), so the voice matches." }, 400);
+  if (!p.lvl) return json({ error: 'lvl must be Easy, Medium or Hard.' }, 400);
+  for (const f of PRACTICE_FIELDS) { p[f] = String(x[f] || '').replace(/\u2014|\u2013/g, ', ').trim().slice(0, 2000); if (!p[f]) return json({ error: 'Missing ' + f + '.' }, 400); }
+  if (pool.some(q => q.id === p.id)) return json({ error: 'That id is taken. Pick a new one.' }, 409);
+  if (pool.some(q => q.name.toLowerCase() === p.name.toLowerCase())) return json({ error: 'That name is taken. Use another made-up name.' }, 409);
+  if (x.voice && /^[A-Za-z0-9]{10,40}$/.test(String(x.voice))) p.voice = String(x.voice);
+  p.added = day; p.source = String(x.source || ('added ' + day)).slice(0, 80); p.active = true;
+  const stmts = [put(p)], retired = [];
+  const same = pool.filter(q => q.active !== false && q.lvl === p.lvl).sort((a, b2) => String(a.added).localeCompare(String(b2.added)));
+  while (same.length + 1 > caps[p.lvl]) { const old = same.shift(); old.active = false; old.retired = day; retired.push(old.id); stmts.push(put(old)); }
+  await env.DB.batch(stmts);
+  return json({ ok: true, added: p.id, retired });
+}
+async function practiceVoice(request, env, p, text) {
+  if (!env.ELEVENLABS_API_KEY) return json({ fallback: true, error: 'No ElevenLabs key set yet, so the browser voice is used.' }, 501);
+  const res = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(practiceVoiceId(env, p)) + '?output_format=mp3_44100_64', {
+    method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'content-type': 'application/json', accept: 'audio/mpeg' },
+    body: JSON.stringify({ text, model_id: env.ELEVENLABS_MODEL || 'eleven_flash_v2_5', voice_settings: { stability: 0.45, similarity_boost: 0.75 } })
+  });
+  if (!res.ok) { const t = await res.text().catch(() => ''); return json({ fallback: true, error: 'ElevenLabs said no (' + res.status + '). ' + t.slice(0, 160) }, 502); }
+  return new Response(res.body, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store' } });
+}
+async function practice(request, env, parts, user) {
+  if (parts[2] === 'people') return practicePeopleRoute(request, env, user);
+  if (user === 'practice-sync') return json({ error: 'Not allowed.' }, 403);
+  const pool = await practicePool(env);
+  if (request.method === 'GET') return json({ prospects: pool.filter(p => p.active !== false).map(p => ({ id: p.id, g: p.g, name: p.name, lvl: p.lvl, tag: p.tag, brief: p.brief, added: p.added })), flow: PRACTICE_FLOW, voice: !!env.ELEVENLABS_API_KEY, owner: isOwner(env, user), v: '6.2.0' });
+  if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405);
+  const b = await request.json().catch(() => ({}));
+  const p = pool.find(x => x.id === b.pid); // a retired prospect still answers, so a call in progress can finish
+  if (!p) return json({ error: 'Pick a practice prospect first.' }, 400);
+  if (parts[2] === 'voice') {
+    const text = String(b.text || '').replace(/\*[^*]*\*/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 900);
+    if (!text) return json({ error: 'Nothing to say.' }, 400);
+    return practiceVoice(request, env, p, text);
+  }
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project.' }, 500);
+  const msgs = (Array.isArray(b.msgs) ? b.msgs : []).filter(m => m && (m.r === 'me' || m.r === 'them') && typeof m.t === 'string' && m.t.trim())
+    .slice(-80).map(m => ({ r: m.r, t: m.t.slice(0, 3000) }));
+  const transcript = msgs.map(m => (m.r === 'me' ? 'Closer: ' : 'Prospect: ') + m.t).join('\n');
+  if (b.mode === 'reply') {
+    if (!msgs.length || msgs[msgs.length - 1].r !== 'me') return json({ error: 'Say something first.' }, 400);
+    const turns = [];
+    msgs.forEach(m => {
+      const role = m.r === 'me' ? 'user' : 'assistant';
+      if (turns.length && turns[turns.length - 1].role === role) turns[turns.length - 1].content += '\n' + m.t;
+      else turns.push({ role, content: m.t });
+    });
+    if (turns[0].role !== 'user') turns.unshift({ role: 'user', content: '(The closer joins the call.)' });
+    turns[0].content = 'The call starts. The closer says:\n' + turns[0].content;
+    const text = await practiceClaude(env, { max_tokens: 400, system: practicePrompt(p), messages: turns });
+    return json({ text: text.replace(/\*[^*]*\*/g, ' ').replace(/\s+/g, ' ').trim() });
+  }
+  if (b.mode === 'hint') {
+    const prompt = `You coach new closers at The Boss Maker on Errol's call flow:\n${PRACTICE_FLOW_TEXT}\n\n${PRACTICE_RULES}\n\nProspect type: ${p.tag}.\nCall so far:\n${transcript || "(nothing yet, the closer hasn't spoken)"}\n\nGive the closer the single best next line to say, in Errol's plain, warm, direct style, under 40 words, then on a new line name the step of the flow it belongs to. No dashes. No other text.`;
+    return json({ text: await practiceClaude(env, { max_tokens: 300, messages: [{ role: 'user', content: prompt }] }) });
+  }
+  if (b.mode === 'score') {
+    if (msgs.filter(m => m.r === 'me').length < 2) return json({ error: 'Have a few exchanges first, then score the call.' }, 400);
+    const prompt = `You score practice sales calls for a new closer at The Boss Maker. Be honest and specific, like a good sales manager who wants her to win. Score against Errol's call flow, the ten steps in Closing Desk:\n${PRACTICE_FLOW_TEXT}\n\n${PRACTICE_RULES} Flag any break, and always flag any promise of income or results.\nOffer facts the closer may use: a year one-on-one with Errol is $25,000; the 60-day build is $9,800 in full; the client pays ad spend; plans of 2 x $5,300, 3 x $3,700 or 4 x $2,850; a $1,000 deposit holds a spot. Do not grade which guarantee the closer named; only flag a guarantee described as stronger than written terms or as a promise of results. Money + Decision should come by about the closer's 8th turn and the price by about the 15th, since there are no timestamps.\nThe closer's words came through speech recognition, so ignore small mishearings and do not mark her down for them.\n\nThe prospect was ${p.name} (${p.lvl}), "${p.tag}". What moves them: ${p.moves} Best realistic outcome today: ${p.today}\n\nTranscript:\n${transcript}\n\nReturn only JSON, no code fences, no dashes in any text: {"score": whole number 0-100, "outcome": "one sentence on how the call ended versus the best realistic outcome", "steps": [{"step": "step name from the flow", "score": whole number 0-10 (0 if skipped), "note": "under 15 words"}] for all 10 steps in order, "did_well": [{"said": "her exact words copied from the transcript", "why": "under 15 words"}] up to 3, "coaching": [{"step": "step name", "said": "her exact words copied from the transcript, or (skipped) if she never did this step", "better": "the line to say instead, in Errol's plain warm style, under 40 words", "why": "under 15 words"}] up to 4, most important first, "rule_flags": [{"said": "exact words", "rule": "which ground rule"}] or empty, "next_focus": "one sentence on the single thing to practice on the next call"}`;
+    const raw = await practiceClaude(env, { max_tokens: 3000, messages: [{ role: 'user', content: prompt }] });
+    let score = null;
+    try { score = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch (e) { }
+    if (!score || typeof score !== 'object' || typeof score.score !== 'number') return json({ error: "The scorecard didn't come back cleanly. Press Score again." }, 502);
+    // Saved per rep (practicescores, id = email:time) so she and Errol can see progress. Practice calls never touch HighLevel.
+    let saved = false;
+    if (env.DB && user) {
+      try {
+        await ensureStore(env);
+        const at = new Date().toISOString(), id = user + ':' + Date.now();
+        const doc = { by: user, at, pid: p.id, name: p.name, lvl: p.lvl, tag: p.tag, score: Math.max(0, Math.min(100, Math.round(score.score))), outcome: String(score.outcome || '').slice(0, 400),
+          steps: (Array.isArray(score.steps) ? score.steps : []).slice(0, 10).map(s => ({ step: String(s.step || '').slice(0, 40), score: Math.max(0, Math.min(10, Math.round(Number(s.score) || 0))) })),
+          next_focus: String(score.next_focus || '').slice(0, 300), turns: msgs.length, v: '6.2.0' };
+        await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('practicescores', id, JSON.stringify(doc), at, user).run();
+        saved = id;
+      } catch (e) { saved = false; }
+    }
+    return json({ score, saved });
+  }
+  return json({ error: 'Unknown practice mode.' }, 400);
+}
+
+// ---------- v6.2.0 feedback loop (Errol, Dec 17): "What would you change?" ----------
+// POST /api/feedback {text, screen, version}: saved in the shared docs table (coll 'feedback', id = email:time) and sent to
+// Errol's Team inbox on both desks as a text from the rep, so he sees it without a new alert service.
+// GET /api/feedback: an owner sees everyone's, anyone else sees their own.
+async function feedbackRoute(request, env, user) {
+  if (!env.DB) return json({ error: 'Feedback needs the shared database (DB binding).' }, 503);
+  await ensureStore(env);
+  const owner = isOwner(env, user);
+  if (request.method === 'GET') {
+    const q = owner ? env.DB.prepare("SELECT id, data FROM docs WHERE coll = 'feedback' ORDER BY updated_at DESC LIMIT 200")
+      : env.DB.prepare("SELECT id, data FROM docs WHERE coll = 'feedback' AND id LIKE ? ORDER BY updated_at DESC LIMIT 200").bind(user + ':%');
+    const { results } = await q.all();
+    return json({ docs: (results || []).map(r => ({ id: r.id, data: JSON.parse(r.data) })) });
+  }
+  if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405);
+  const b = await request.json().catch(() => ({}));
+  const text = String(b.text || '').trim().slice(0, 4000);
+  if (!text) return json({ error: 'Write what you would change first.' }, 400);
+  await inboxSetup(env);
+  const at = new Date().toISOString(), me = inboxWho(user, env), name = await inboxName(env, me);
+  const screen = String(b.screen || '').replace(/[^a-z0-9 ._-]/gi, '').slice(0, 30), version = String(b.version || '').replace(/[^0-9.]/g, '').slice(0, 12);
+  const doc = { by: user, name, desk: 'closing', screen, version, text, at };
+  await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('feedback', user + ':' + Date.now(), JSON.stringify(doc), at, user).run();
+  const to = 'hello@thebossmaker.com';
+  let sent = false;
+  if (me !== to) {
+    try {
+      await env.DB.prepare('INSERT INTO inbox (id, to_addr, from_addr, from_name, kind, body, meet, audio, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), to, me, name, 'text', `Feedback (Closing Desk ${version || '?'}, ${screen || 'desk'} screen): ${text}`, '', null, at).run();
+      sent = true;
+    } catch (e) { sent = false; }
+  }
+  try { await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)').bind(at, me, 'closing', 'feedback', screen, JSON.stringify({ version })).run(); } catch (e) { }
+  return json({ ok: true, sent });
 }

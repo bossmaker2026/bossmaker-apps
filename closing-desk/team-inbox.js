@@ -101,7 +101,7 @@
   var tab = el('div', { cls: 'bmt-tab', title: 'Team: messages, voice notes and calls', onclick: function () { T.open = !T.open; draw(); } });
   var panel = null, ringBox = null, agendaBar = null, timer = null, lastRingId = '';
   function load() {
-    var live = 0; try { live = window.CD && window.CD.S && window.CD.S.screen === 'live' ? 1 : 0; } catch (e) { }
+    var live = 0; try { live = window.CD && window.CD.S && window.CD.S.screen === 'live' && !(window.CD.cur && window.CD.cur() && window.CD.cur().practice) ? 1 : 0; } catch (e) { }
     return api('/api/inbox?desk=' + encodeURIComponent(DESK) + '&oncall=' + live).then(function (j) {
       var before = T.data ? unreadAll() : 0; T.data = j; T.err = '';
       popNew(j);

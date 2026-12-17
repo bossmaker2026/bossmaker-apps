@@ -37,7 +37,7 @@
   function owner() { return !!(S.me && S.me.owner); }
   function myEmail() { return String((S.me && S.me.email) || '').toLowerCase(); }
   function keyOf(c) { return String(c.closer || '').trim().toLowerCase() || String(c.closerEmail || '').toLowerCase() || 'no name'; }
-  function allCalls() { return Object.keys(S.calls).map(function (k) { return S.calls[k]; }); }
+  function allCalls() { return Object.keys(S.calls).map(function (k) { return S.calls[k]; }).filter(function (c) { return !c.practice; }); }
   // The closer this board is about: me, or (owner only) another closer picked from the list.
   function subject() {
     if (K.view && owner()) {

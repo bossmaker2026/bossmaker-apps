@@ -6,7 +6,8 @@
   var TYPES = { first: 'Initial consultation', followup: 'Follow-up', payment: 'Payment' };
   var OUTCOMES = ['Enrolled', 'Reserved with deposit', 'Follow-up required', 'Payment pending', 'Not moving forward', 'Not a fit', 'No-show'];
   function R() { CD.render(); }
-  function calls() { return Object.keys(S.calls).map(function (k) { return S.calls[k]; }); }
+  function calls() { return Object.keys(S.calls).map(function (k) { return S.calls[k]; }).filter(function (c) { return !c.practice; }); } // v6.2.0: practice calls never show as real calls
+  CD.go = go;
   function go(screen, id) { S.screen = screen; if (id !== undefined) S.cur = id; S.drawer = null; R(); window.scrollTo(0, 0); }
 
   // ---------- data ----------
@@ -110,6 +111,7 @@
     if (c.timer.running) { c.timer.base = CD.elapsed(c); c.timer.running = false; c.timer.since = null; }
     try { window.bmEnd(); } catch (e) { }
     try { if (CD.stopListening) CD.stopListening(); } catch (e) { }
+    try { if (c.practice && CD.practiceStop) CD.practiceStop(); } catch (e) { }
     c.endedAt = new Date().toISOString(); // v6.1.1: the follow-up check looks for messages sent after this
     c.status = 'wrap'; CD.save(c); go('wrap', c.id);
   };
@@ -142,11 +144,11 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.1.2</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.2.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
-      kids.push(h('b', { text: c.prospect.name || 'Call' }), h('span', { class: 'badge blue', text: TYPES[c.type] }), t,
+      kids.push(h('b', { text: c.prospect.name || 'Call' }), c.practice ? h('span', { class: 'badge amber', text: 'Practice call' }) : h('span', { class: 'badge blue', text: TYPES[c.type] }), t,
         h('button', { class: 'btn sm', onclick: function () { if (c.timer.running) { c.timer.base = CD.elapsed(c); c.timer.running = false; c.timer.since = null; } else { c.timer.running = true; c.timer.since = Date.now(); } CD.save(c); R(); } }, c.timer.running ? 'Pause' : 'Start timer'));
     } else clearInterval(CD._tick);
     kids.push(h('span', { class: 'spacer' }));
@@ -155,7 +157,10 @@
     // v5.12.0: the coaching board (coach.js) and a one-click Boss Maker inbox
     kids.push(h('button', { id: 'cb-btn', class: 'btn sm' + (S.screen === 'coach' ? ' on' : ''), onclick: function () { go('coach', null); if (CD.coachLoad) CD.coachLoad(); } }, 'My numbers'));
     kids.push(h('input', { class: 'who' + (S.closer ? '' : ' need'), style: 'width:160px;padding:5px 9px', placeholder: 'Your name', title: (S.me && S.me.email ? 'Signed in as ' + S.me.email + '. ' : '') + BM.q.closer.why, value: S.closer, onchange: function (e) { CD.setCloser(e.target.value); var cc = CD.cur(); if (cc && !cc.enrolled) { cc.closer = S.closer; if (S.me && S.me.email) cc.closerEmail = S.me.email; CD.save(cc); } R(); } }));
+    // v6.2.0: Practice (made-up prospects) and Feedback ("What would you change?") are always one click away.
+    kids.push(h('button', { class: 'btn sm' + (S.screen === 'practice' || (c && c.practice) ? ' on' : ''), title: 'Practice calls with made-up prospects. Nothing is texted or saved as a real call.', onclick: function () { if (CD.openPractice) CD.openPractice(); } }, 'Practice'));
     kids.push(moreMenu());
+    kids.push(h('button', { class: 'btn sm', title: 'What would you change? Tell Errol.', onclick: function () { if (CD.feedbackOpen) CD.feedbackOpen(S.screen); } }, 'Feedback'));
     if (S.private) kids.push(h('span', { class: 'badge red', text: 'Not saving' })); else
     kids.push(h('span', { class: 'badge ' + (S.sync === 'shared' ? 'green' : 'amber'), title: S.sync === 'shared' ? 'Calls are saved to the shared store.' : 'Shared store not reachable. Calls are saved on this device only.', text: S.sync === 'shared' ? 'Saved · shared' : 'Saved · this device' }));
     return h('header', { class: 'top' }, kids);
@@ -658,7 +663,8 @@
     var c = CD.cur(), body;
     if (S.screen === 'live' && c) body = L.render(c);
     else if (S.screen === 'prep' && c) body = prep(c);
-    else if (S.screen === 'wrap' && c) body = wrap(c);
+    else if (S.screen === 'wrap' && c) body = c.practice && CD.practiceWrap ? CD.practiceWrap(c) : wrap(c);
+    else if (S.screen === 'practice' && CD.practiceView) body = CD.practiceView();
     else if (S.screen === 'results') body = results();
     else if (S.screen === 'coach' && CD.coachView) body = CD.coachView();
     else { S.screen = 'home'; body = home(); }

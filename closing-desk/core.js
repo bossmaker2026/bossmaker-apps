@@ -127,6 +127,7 @@
   CD.save = function (call) {
     call.updatedAt = new Date().toISOString();
     if (S.private && !call.everSaved) call.private = true;
+    if (call.practice) call.private = true; // v6.2.0: practice calls stay in this page only
     S.calls[call.id] = call;
     if (call.private) return;
     call.everSaved = true; lsSet(LS_CALLS, persistable());
@@ -266,7 +267,7 @@
   };
   CD.prevCalls = function (c) {
     return Object.keys(S.calls).map(function (k) { return S.calls[k]; }).filter(function (x) {
-      return x.id !== c.id && x.status === 'done' && ((c.contactId && x.contactId === c.contactId) || (!c.contactId && x.prospect.name && x.prospect.name === c.prospect.name));
+      return !x.practice && x.id !== c.id && x.status === 'done' && ((c.contactId && x.contactId === c.contactId) || (!c.contactId && x.prospect.name && x.prospect.name === c.prospect.name));
     }).sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
   };
   CD.OPEN_OUTCOMES = ['Follow-up required', 'Payment pending', 'Reserved with deposit'];

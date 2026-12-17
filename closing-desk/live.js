@@ -491,11 +491,12 @@
     var main = h('main', null, pace, sayNext(c, cur.id, next), h('div', { class: 'card' }, h('div', { class: 'label', text: 'Step ' + (idx + 1) + ' of ' + stages.length + ' · ' + cur.title }), h('div', { class: 'objective', text: view.goal }), view.body));
     var hd = CD.parseHandoff(c.handoff), hints = { whyNow: hd['Why now'], outcome: hd['Goals'], problem: hd['Primary obstacle'], decision: hd['Decision-makers'] };
     var side = h('aside', { class: 'side' },
+      c.practice && CD.practicePanel ? CD.practicePanel(c) : null, // v6.2.0
       c.type === 'first' && CD.pillarsCard ? CD.pillarsCard(c) : CD.listenCard ? CD.listenCard(c) : null, // v6.0.0: every call type can listen
       h('div', { class: 'card' }, h('div', { class: 'label', text: 'Notes' }), h('textarea', { style: 'margin-top:6px;min-height:150px', placeholder: 'Anything they say. One box for the whole call.', value: c.notes || '', oninput: function (e) { c.notes = e.target.value; CD.save(c); } })),
       view.fields.length ? h('div', { class: 'card' }, h('div', { class: 'label', text: 'Their words' }), h('div', { class: 'small faint', text: 'These fill your recap and the lines you hand back.' }), view.fields.map(function (id) { return wField(c, id, hints[id] && !CD.blankish(hints[id]) ? 'Setter heard: ' + hints[id] : ''); })) : null);
     var tool = function (id, label) { return h('button', { class: 'btn' + (S.drawer === id ? ' on' : ''), onclick: function () { S.drawer = S.drawer === id ? null : id; R(); } }, label); };
-    var bar = h('div', { class: 'toolbar' }, tool('prospect', 'Prospect'), tool('objections', 'Objections'), tool('slides', 'Slides'), tool('pricing', 'Pricing'), tool('lost', "I'm lost"), tool('recording', 'Recording'), h('span', { class: 'spacer' }),
+    var bar = h('div', { class: 'toolbar' }, tool('prospect', 'Prospect'), tool('objections', 'Objections'), tool('slides', 'Slides'), tool('pricing', 'Pricing'), tool('lost', "I'm lost"), c.practice ? null : tool('recording', 'Recording'), h('span', { class: 'spacer' }),
       prev ? h('button', { class: 'btn', onclick: function () { L.go(c, prev.id); } }, '← Back') : null,
       next ? h('button', { class: 'btn primary', disabled: needPick, title: needPick ? 'Pick where they are first' : '', onclick: function () { L.go(c, next.id); } }, 'Next: ' + next.title + ' →') : null,
       h('button', { class: 'btn danger', onclick: function () { CD.endCall(c); } }, 'End call'));
