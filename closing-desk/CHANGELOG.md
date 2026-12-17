@@ -1,5 +1,8 @@
 # Closing Desk changelog
 
+## 6.0.1 (Dec 17)
+- Hearing the call help now has a download link for the Listener add-on 1.1.0 (served from the desk at /closing-desk-listener-1.1.0.zip) and the Developer mode install steps.
+
 ## 6.0.0 (Dec 17, 2026)
 A simpler desk for a first-time closer, and a listener that no longer errors. Built on 5.11.3 (live) with 5.12.0 and 5.13.0 merged in. Not live: 5.11.3 stays live and is the rollback. Nothing was taken out.
 - Home is now "Today": one "Do this now" line at the top (resume an open call, get ready for the next call, finish a wrap-up, or the most overdue follow-up), with its button.

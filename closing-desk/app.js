@@ -1,4 +1,4 @@
-/* Closing Desk V6 — home, prepare, wrap-up, results, boot. v6.0.0 (Errol, Dec 17): one "Do this now" line, follow-ups one per person, a first-call guide, Start a call at the top, a More menu, the Fathom recording found by itself after the call, and the add-on opens the right call by itself. v5.12.0: My numbers (coach.js), Inbox button, closers see only their own results. v5.13.0: post-call follow-ups follow the 7-point prospect standard (coach.js). */
+/* Closing Desk V6 (v6.0.1: add-on download link in Hearing the call) — home, prepare, wrap-up, results, boot. v6.0.0 (Errol, Dec 17): one "Do this now" line, follow-ups one per person, a first-call guide, Start a call at the top, a More menu, the Fathom recording found by itself after the call, and the add-on opens the right call by itself. v5.12.0: My numbers (coach.js), Inbox button, closers see only their own results. v5.13.0: post-call follow-ups follow the 7-point prospect standard (coach.js). */
 (function () {
   'use strict';
   var CD = window.CD, BM = CD.BM, h = CD.h, S = CD.S, P = CD.plans, L = CD.live;
@@ -140,7 +140,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.0.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.0.1</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -222,7 +222,7 @@
     return h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { text: 'Hearing the call' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { S.helpListen = false; R(); } }, 'Close')),
       v ? h('div', { class: 'banner green', style: 'margin-top:8px', text: 'The listener add-on ' + v + ' is installed on this browser.' }) : h('div', { class: 'banner amber', style: 'margin-top:8px', text: 'The listener add-on is not on this browser yet.' }),
       h('ol', { class: 'small', style: 'margin:10px 0 0 18px;line-height:1.6' },
-        h('li', { text: 'Install the Closing Desk Listener in Chrome once (Errol sends the install link).' }),
+        h('li', null, 'Install the Closing Desk Listener in Chrome once: ', h('a', { href: '/closing-desk-listener-1.1.0.zip', download: '' }, 'download the add-on'), ', unzip it, open chrome://extensions, turn on Developer mode, press Load unpacked and pick the unzipped closing-desk-listener folder.'),
         h('li', { text: 'Pin it: click the puzzle piece next to the address bar, then the pin next to Closing Desk Listener.' }),
         h('li', { text: 'On a call, go to the Google Meet tab and click the Listener button. You do not need the desk open first: it opens the call that matches the Meet room.' }),
         h('li', { text: 'Wear headphones. The prospect\'s voice plays through the desk tab while it listens.' }),
