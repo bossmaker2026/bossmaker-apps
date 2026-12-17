@@ -7,7 +7,7 @@ Errol, Dec 17: practice belongs inside Closing Desk, runs like a live call, spok
 - Voices: ElevenLabs through the desk server once the ELEVENLABS_API_KEY secret is set on bm-closing-desk; until then the browser's own voice, picked to match each prospect (a woman's or a man's voice).
 - End call opens a practice scorecard instead of Complete appointment: overall score, a score out of 10 for each of the ten steps, her own words quoted next to a better line, what she did well, any rule breaks, and the one thing to work on next. Each score is saved (practicescores) for her history.
 - Practice calls never touch HighLevel, never text anyone, never save as calls and never show as "on a sales call" in the Team inbox.
-- Prospects live in the shared database, not in code, so a weekly run can add new ones and retire the oldest of the same difficulty at /api/practice/people without a new build. Retired prospects keep their scores.
+- Prospects live in practice/closer-prospects.json on the data-only branch practice-data (same format as Setter Desk; that branch has no workflows, so a commit never deploys). The Sunday run appends one easy, one medium and one hard and commits; the newest 3 easy, 8 medium and 4 hard stay active and older ones retire on their own, keeping their scores. The desk re-reads the file every 10 minutes; if it can't, it uses the database copy (/api/practice/people) or the launch set bundled in the worker.
 - Feedback button in the header (and a link under each scorecard): "What would you change?" Saved with name, date, screen and version, and sent to Errol's Team inbox.
 - Guarantee wording stays neutral ("the written guarantee terms") until Errol picks which one closers coach.
 

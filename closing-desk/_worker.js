@@ -21,6 +21,7 @@
 //   ELEVENLABS_VOICES  (optional) JSON {"f":[voiceIds],"m":[voiceIds],"<prospect id>":"voiceId"} to change the picks.
 //   ELEVENLABS_MODEL   (optional) default eleven_flash_v2_5.
 //   PRACTICE_POOL      (optional) JSON {"Easy":3,"Medium":8,"Hard":4}: how many practice prospects stay active per difficulty.
+//   PRACTICE_DATA_URL   (optional) where the prospects file is read from; default the practice-data branch; 'off' = database
 //   PRACTICE_SYNC_TOKEN (secret, optional) lets the weekly practice refresh (signed in to Cloudflare Access with a service
 //                   token) add and retire prospects at /api/practice/people. Header: x-practice-sync: <token>.
 //
@@ -1954,7 +1955,52 @@ function practiceCaps(env) {
   const caps = {}; PRACTICE_LEVELS.forEach(l => { caps[l] = Number(o[l]) > 0 ? Math.min(20, Math.round(Number(o[l]))) : PRACTICE_PEOPLE.filter(p => p.lvl === l).length; });
   return caps;
 }
+// Weekly refresh, same format as Setter Desk: the prospects file lives on the data-only branch practice-data
+// (practice/closer-prospects.json, no workflows there, so a commit never deploys). The Sunday run appends one easy,
+// one medium and one hard prospect and commits. Active = the newest pool[difficulty] non-retired entries of each
+// difficulty by added date; older ones retire on their own and still answer, so their scores keep working.
+// PRACTICE_DATA_URL overrides the address ('off' turns the file off). Cached 10 minutes. If the file can't be read,
+// the desk uses the shared database copy (POST /api/practice/people) or the launch set bundled here.
+const PRACTICE_DATA_DEFAULT = 'https://raw.githubusercontent.com/bossmaker2026/bossmaker-apps/practice-data/practice/closer-prospects.json';
+let practiceFileCache = { at: 0, url: '', pool: null };
+function practiceFromFile(d) {
+  if (!d || !Array.isArray(d.prospects)) return null;
+  const lv = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }, caps = {}, out = [];
+  PRACTICE_LEVELS.forEach(l => { const n = Number(d.pool && d.pool[l.toLowerCase()]); caps[l] = n > 0 ? Math.min(20, Math.round(n)) : PRACTICE_PEOPLE.filter(p => p.lvl === l).length; });
+  for (const x of d.prospects) {
+    const p = { id: String(x.id || '').toLowerCase(), g: x.gender === 'f' || x.g === 'f' ? 'f' : x.gender === 'm' || x.g === 'm' ? 'm' : '', lvl: lv[String(x.difficulty || x.lvl || '').toLowerCase()] || '' };
+    if (!/^[a-z0-9-]{2,40}$/.test(p.id) || !p.g || !p.lvl || out.some(q => q.id === p.id)) continue;
+    let ok = true;
+    for (const f of PRACTICE_FIELDS) { p[f] = String(x[f] || '').replace(/\u2014|\u2013/g, ', ').trim().slice(0, 2000); if (!p[f]) ok = false; }
+    if (!ok) continue;
+    if (x.voiceId && /^[A-Za-z0-9]{10,40}$/.test(String(x.voiceId))) p.voice = String(x.voiceId);
+    p.added = /^\d{4}-\d{2}-\d{2}$/.test(String(x.added)) ? String(x.added) : '2026-12-17';
+    p.source = String(x.sourceWeek || x.source || '').slice(0, 80); p.early = x.retired === true;
+    out.push(p);
+  }
+  PRACTICE_LEVELS.forEach(l => {
+    const live = out.filter(p => p.lvl === l && !p.early).sort((a, b) => String(b.added).localeCompare(String(a.added)));
+    live.forEach((p, i) => { p.active = i < caps[l]; });
+    out.filter(p => p.lvl === l && p.early).forEach(p => { p.active = false; });
+  });
+  out.forEach(p => delete p.early);
+  if (PRACTICE_LEVELS.some(l => !out.some(p => p.lvl === l && p.active))) return null;
+  const order = { Easy: 0, Medium: 1, Hard: 2 };
+  out.sort((a, b) => (order[a.lvl] - order[b.lvl]) || String(a.added).localeCompare(String(b.added)) || String(a.name).localeCompare(String(b.name)));
+  return { caps, people: out };
+}
+async function practiceFilePool(env) {
+  const url = env.PRACTICE_DATA_URL || PRACTICE_DATA_DEFAULT;
+  if (url === 'off') return null;
+  if (practiceFileCache.url === url && Date.now() - practiceFileCache.at < 600000) return practiceFileCache.pool;
+  let pool = null;
+  try { const r = await fetch(url, { headers: { accept: 'application/json' } }); if (r.ok) pool = practiceFromFile(await r.json()); } catch (e) { pool = null; }
+  practiceFileCache = { at: Date.now(), url, pool };
+  return pool;
+}
 async function practicePool(env) {
+  const file = await practiceFilePool(env);
+  if (file) return file.people;
   const seed = PRACTICE_PEOPLE.map(p => Object.assign({}, p, { added: '2026-12-17', source: 'launch set', active: true }));
   if (!env.DB) return seed;
   await ensureStore(env);
@@ -1970,10 +2016,13 @@ async function practicePool(env) {
 async function practicePeopleRoute(request, env, user) {
   const sync = user === 'practice-sync';
   if (!sync && !isOwner(env, user)) return json({ error: 'Only an owner can change the practice prospects.' }, 403);
+  const file = await practiceFilePool(env);
+  if (file && request.method === 'GET') return json({ source: 'practice-data branch', caps: file.caps, people: file.people });
+  if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405);
+  if (file) return json({ error: 'The prospects come from practice/closer-prospects.json on the practice-data branch. Add or retire them there.' }, 409);
   if (!env.DB) return json({ error: 'Needs the shared database (DB binding).' }, 503);
   const pool = await practicePool(env), caps = practiceCaps(env);
-  if (request.method === 'GET') return json({ caps, people: pool });
-  if (request.method !== 'POST') return json({ error: 'Use GET or POST.' }, 405);
+  if (request.method === 'GET') return json({ source: 'database', caps, people: pool });
   const b = await request.json().catch(() => ({})), now = new Date().toISOString(), day = now.slice(0, 10);
   const put = p => env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by').bind('practicepeople', p.id, JSON.stringify(p), now, user);
   if (b.action === 'retire' || b.action === 'restore') {
