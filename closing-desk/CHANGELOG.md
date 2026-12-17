@@ -1,5 +1,16 @@
 # Closing Desk changelog
 
+## 5.13.0 (Dec 17, 2026)
+Post-call communications follow Errol's standard for every prospect communication. Built on top of 5.12.0; neither is live yet, and 5.11.0 stays the live rollback.
+- "Write my follow-up" on Complete appointment now reads the whole call and gives two parts.
+- For the closer only: how the prospect communicates and decides; what drives them; their objections (open or resolved); what they need to trust you; buying readiness out of 10 with what is still in the way; and a follow-up strategy (timing, tone, next steps). Every point carries the prospect's own words or what they did on the call. No diagnoses or guesses about health, money or family.
+- Also for the closer: every promise made on the call (refund, price, timeline, what is included), quoted word for word with its timestamp, so the email states it on exactly the same terms; and a list of the facts the email states, each with the line from the call it rests on. A refund or guarantee in the email that was never promised on the call is flagged.
+- For the prospect: an email in the closer's voice from the actual conversation (their situation in their terms, the value of their experience, a Construct, Build, Acquire plan shaped to them, the open objection answered, a clear next step), two or three client stories picked for their situation (TDUES, Clarence Long real estate, the Dr. Dannie video, the Success Stories page), and a short conversational text that ends in an easy question.
+- Payment link: only the plan the closer picked on the call, at its normal price, and only if the prospect agreed to enroll or asked for it. Any other payment link is removed.
+- Writing rules enforced after the draft comes back: no em or en dashes, no bold or headings, short "- " lines allowed in the email, stock AI phrases taken out or flagged, and links limited to the approved plain addresses (https://thebossmaker.com, https://thebossmaker.com/success-stories, https://www.tdues.com, https://www.cjl4realestate.com, the Dr. Dannie video). Any other link is removed and flagged.
+- Optional phone number for the email signature, saved on the closer's computer.
+- Nothing is sent from the desk. Open in Gmail and Open in Messages only open a draft. Nothing else changed.
+
 ## 5.12.0 (Dec 16, 2026)
 Each closer gets a coaching board, a smart follow-up after every call, and a name prompt on first use. 5.11.0 stays on main for rollback until this is approved.
 - My numbers tab (next to Team): the closer's own calls held, show rate, close rate, cash collected and average call score by call type, with follow-ups pending and no-shows. Each number shows four marks: You, Your goal, Top closer pace and Team average. Top closer pace is a labeled target set a little above the closer's own numbers, not a person. Team average shows only once two or more closers have calls.

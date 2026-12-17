@@ -1,4 +1,4 @@
-/* Closing Desk V5 — home, prepare, wrap-up, results, boot. v5.12.0: My numbers (coach.js), Inbox button, closers see only their own results. */
+/* Closing Desk V5 — home, prepare, wrap-up, results, boot. v5.12.0: My numbers (coach.js), Inbox button, closers see only their own results. v5.13.0: post-call follow-ups follow the 7-point prospect standard (coach.js). */
 (function () {
   'use strict';
   var CD = window.CD, BM = CD.BM, h = CD.h, S = CD.S, P = CD.plans, L = CD.live;
@@ -107,7 +107,7 @@
       })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.12.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.13.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);

@@ -539,50 +539,82 @@ function buildScore(input, { typeHint }) {
   };
 }
 
-// ---------- v5.12.0: follow-up text and email drafted from the call itself ----------
+// ---------- v5.12.0 / v5.13.0: post-call communications written from the call itself ----------
 // POST /api/followup-draft  body: { url?: Fathom share link, transcript?: text (pasted or the live transcript),
-//   prospect: {name, background, role}, closer, outcome, objection, nextStep, nextDate, desk: {label: value} }
-// Returns { text, subject, email, warnings[] }. Nothing is sent: the closer edits, copies and sends it themselves.
-const FU_LINKS = ['https://thebossmaker.com/success-stories', 'https://thebossmaker.com'];
+//   prospect: {name, background, role}, closer, closerPhone, outcome, objection, nextStep, nextDate, desk: {label: value},
+//   payLink?: {url, label, total} (only the plan the closer picked on the call) }
+// v5.13.0 follows Errol's 7-point standard for every prospect communication. For the closer only: personality,
+// psychology, buying readiness and a follow-up strategy, each tied to what the prospect said. For the prospect: an
+// email in the closer's voice from the actual conversation, two or three references picked for them, and a short SMS.
+// Nothing is sent: the closer edits, copies and sends it themselves.
+const FU_LINKS = ['https://thebossmaker.com/success-stories', 'https://thebossmaker.com', 'https://www.tdues.com', 'https://www.cjl4realestate.com',
+  'https://drive.google.com/file/d/1w7p_4eGE9gQPSELPa-_vp7Ctyjbf4t78/view?usp=drive_link'];
+const FU_LINK_ALIASES = { 'https://tdues.com': 'https://www.tdues.com', 'https://cjl4realestate.com': 'https://www.cjl4realestate.com', 'https://www.thebossmaker.com': 'https://thebossmaker.com', 'https://www.thebossmaker.com/success-stories': 'https://thebossmaker.com/success-stories' };
+// The references a closer may cite. Facts here come from Errol's own emails (Dec 16). Add one here to offer it.
+const FU_REFS = [
+  { id: 'tdues', name: 'TDUES', link: 'https://www.tdues.com', fits: 'governance, compliance, public sector, boards, agencies, consultants selling to leadership', line: 'A governance business. Agency leaders responsible for governance reach out to them because the messaging speaks to the problem they are already under pressure to solve.' },
+  { id: 'clarence', name: 'Clarence Long, real estate', link: 'https://www.cjl4realestate.com', fits: 'real estate, local service businesses, anyone outside tech, proof the system works in a very different industry', line: 'First-time home buyers come to him through the same client acquisition system. He was at $55K by his third month.' },
+  { id: 'dannie', name: 'Dr. Dannie (video)', link: 'https://drive.google.com/file/d/1w7p_4eGE9gQPSELPa-_vp7Ctyjbf4t78/view?usp=drive_link', fits: 'doctors, clinicians, licensed professionals, anyone who wants to hear it from a client in their own words', line: 'A short video of a Boss Maker client telling her own story.' },
+  { id: 'stories', name: 'Success Stories page', link: 'https://thebossmaker.com/success-stories', fits: 'anyone; add it when one more proof point helps', line: 'More client stories.' },
+];
 const FU_STOCK = [/i hope (this|you)[^.!?]*(finds|well|doing)[^.!?]*[.!?]?/gi, /just (wanted|reaching|checking|following)[^.!?]*?(to |in |up )/gi, /happy to /gi, /at your earliest convenience/gi,
-  /let me know if you (have any|need anything)[^.!?]*[.!?]?/gi, /don'?t hesitate to[^.!?]*[.!?]?/gi, /feel free to /gi, /circling back/gi, /touching base/gi, /(i )?wanted to take a moment[^.!?]*[.!?]?/gi];
-const FU_SYSTEM = `You write the follow-up a Boss Maker closer sends after a sales call, as the closer, in the closer's own voice.
-Boss Maker helps people start or grow a business. The prospect just spoke with the closer.
+  /let me know if you (have any|need anything)[^.!?]*[.!?]?/gi, /don'?t hesitate to[^.!?]*[.!?]?/gi, /feel free to /gi, /circling back/gi, /touching base/gi, /(i )?wanted to take a moment[^.!?]*[.!?]?/gi,
+  /\b(delve|leverage|unlock|elevate|game[- ]changer|seamless(ly)?|journey|navigate the|in today'?s)\b/gi];
+const FU_SYSTEM = `You prepare a Boss Maker closer's post-call communication, following the owner's standard for every prospect communication.
+Boss Maker builds a premium service business around a professional's existing expertise: Construct (expertise extraction, market research, buyer, offer, price), Build (messaging, funnel, application and booking flow, sales scripts), Acquire (ads, tracking, guided launch). The prospect just spoke with the closer.
 
-Read the whole call first. Work out who this person is: what they want, why now, what is in the way, what they are afraid of, how they talk, what moved them on the call, and the real objection that is still open. Then write to that one person. It must be impossible to send this message to anyone else.
+Read the whole call first. Then produce two things.
 
-What the message does:
-- Picks up from something specific they said on the call, in close to their own words, so they feel heard.
-- Speaks to their open objection directly and calmly, the way the closer would in person, using what they said (their reason, their numbers, their situation). Never argue, never pressure, never invent urgency.
-- Keeps them moving: reminds them of the result they said they want and the cost of waiting they described, then names the one next step that was agreed (with its day or time if there is one).
-- Sounds like a warm, genuine person who liked talking to them. Plain, natural sentences. Contractions are fine.
+A. For the closer only (never sent):
+1. Personality: how they communicate and how they decide, as observed on the call (talks in detail or short, data or story, decides alone or with someone, plans or moves fast). Each point carries the prospect's own words or what they did on the call as evidence, with the timestamp when the transcript shows one.
+2. Psychology: their motivations and aspirations, their objections (open and resolved), and what they need to trust the closer. Evidence for each.
+3. Buying readiness: a 1 to 10 score with one line on why, and the barriers still in the way (time, money, a person to consult, doubt). Evidence for each.
+4. Follow-up strategy: timing (when to reach out, and what to do if nothing happens by when), tone, and the next appropriate action, as 2 to 4 short steps. Use the agreed next step and date if there is one.
+5. Promises: every promise the closer made on the call (refund or guarantee, price, bonus, timeline, what is included), quoted word for word with the timestamp. The email must state each one it mentions on exactly the same terms. If the closer promised no refund or guarantee, the email says nothing about refunds.
+6. Checks: each fact the email states about the prospect (employers, titles, numbers, dates, goals), with the quote it rests on, so the closer can check it in seconds.
+Ground everything in what the prospect actually said or did. No diagnoses, no labels for their character or mental state, no guesses about health, money or family that they did not state. If a personal matter they raised bears on timing, say it plainly and briefly. If the call does not show something, say "Not clear from the call."
 
-Hard rules:
-- First person as the closer. Never mention AI, the desk, a transcript or a recording.
-- No em dashes or en dashes anywhere. Use commas or full stops.
-- No markdown, no bold, no bullet points or numbered lists, no headings, no emoji.
-- None of these phrases or anything like them: "I hope this finds you well", "I hope you're doing well", "just wanted to", "just checking in", "happy to", "at your earliest convenience", "don't hesitate", "feel free", "touching base", "circling back", "let me know if you have any questions".
-- No promises of income or results. Do not invent facts, numbers, dates, prices or names that the call does not contain.
-- Links: only if it truly helps, and then only these exact plain addresses, written in full on their own: https://thebossmaker.com or https://thebossmaker.com/success-stories. No other links. Never a payment link.
-- Text message: 1 to 3 short sentences, no greeting line, no sign-off.
-- Email: start with "Hi" and their first name on its own line, then 2 short paragraphs (about 60 to 140 words in all), then the closer's first name alone on the last line. Subject: short, lower-key, specific to them, no clickbait.
-- If the outcome was a no or not a fit, write a kind, short close-out that leaves the door open, with no push.
-- If they enrolled, write a warm welcome that confirms the next step, with no selling.`;
+B. For the prospect:
+7. Email in the closer's voice, written from the actual conversation. Open with "Hi" and their first name on its own line. Show you understood their situation in their own terms; name the value of their experience with specifics they gave; lay out a structured plan for their business (the Construct, Build, Acquire steps, shaped to them); point to evidence of the method with the references you picked; make the next step clear and comfortable. Answer their open objection directly and calmly. Keep it tight and scannable: short paragraphs, and short lines starting with "- " are fine for the plan. Sign off with the closer's full name, then "The Boss Maker", then the closer's phone if given, then https://thebossmaker.com.
+8. References: pick 2 or 3 from the reference list for their situation and say in a few words why each fits them. Put them in the email, each name with its link written in full on its own line and the one line about it (use only the facts in the list).
+9. SMS: short and conversational, 1 to 3 sentences, from the closer by first name, ending in an easy question that invites a reply. No link unless it is the payment link and they are about to pay.
 
-function cleanFollowup(t) {
+How it should land: they feel understood, they feel their experience is valued, they see a structured plan for their business, they see evidence of the method, and they feel comfortable taking the next step.
+
+Writing rules for the email and SMS:
+- No em dashes or en dashes anywhere. Commas or full stops.
+- No markdown: no bold, no headings, no asterisks, no emoji.
+- None of these or anything like them: "I hope this finds you well", "I hope you're doing well", "just wanted to", "just checking in", "happy to", "at your earliest convenience", "don't hesitate", "feel free", "touching base", "circling back", "let me know if you have any questions", "delve", "leverage", "unlock", "elevate", "game changer", "seamless", "journey".
+- No promises of income or results. Never invent facts, numbers, dates, prices, names or offers the call does not contain. Never add a bonus, extra support or guarantee the closer did not offer on the call.
+- Links: only the exact addresses in the reference list, https://thebossmaker.com, and the payment link if one is given below, each written in full and plain. No other links, never shortened or wrapped.
+- If the outcome was a no or not a fit, write a kind, short close-out that leaves the door open, with no plan, no references beyond one, no push and no payment link.
+- If they enrolled, write a warm welcome that confirms the next step, with no selling and no payment link.`;
+
+function cleanLinks(s, payUrl, removed) {
+  return s.replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, '$2').replace(/https?:\/\/[^\s)>\]]+/g, u => {
+    const v = u.replace(/[.,;:!?]+$/, ''), tail = u.slice(v.length), n = v.replace(/\/+$/, '');
+    if (payUrl && v === payUrl) return v + tail;
+    const ok = FU_LINKS.find(l => n === l || v === l) || FU_LINK_ALIASES[n];
+    if (!ok && removed) removed.push(v);
+    return ok ? ok + tail : '';
+  });
+}
+function cleanFollowup(t, opts) {
+  const o = opts || {};
   let s = String(t || '').replace(/\r/g, '');
-  s = s.replace(/\s*[—–]\s*/g, ', ').replace(/ -- /g, ', ');
-  s = s.replace(/\*\*|__/g, '').replace(/^[ \t]*(#+|[-*•]|\d+[.)])[ \t]+/gm, '');
+  s = s.replace(/\s*[\u2014\u2013]\s*/g, ', ').replace(/ -- /g, ', ');
+  s = s.replace(/\*\*|__|`/g, '').replace(/^[ \t]*#+[ \t]+/gm, '');
+  if (o.bullets) s = s.replace(/^[ \t]*[*\u2022][ \t]+/gm, '- ');
+  else s = s.replace(/^[ \t]*([-*\u2022]|\d+[.)])[ \t]+/gm, '');
   // the stock openers people spot as written by a machine: drop the sentence, or the filler word
   s = s.replace(/[^.!?\n]*\bI hope (this|you|your|all|everything)\b[^.!?\n]*\b(finds|well|good|great|going)\b[^.!?\n]*[.!?]?[ \t]*/gi, '');
   s = s.replace(/\b(I )?just (wanted|reaching|checking|following)\b/gi, (m, i, w) => (i ? 'I ' : '') + w).replace(/(^|[.!?]\s+|\n)([a-z])/g, (m, a, b) => a + b.toUpperCase());
-  // keep only the two allowed links, written plain
-  s = s.replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, '$2');
-  s = s.replace(/https?:\/\/[^\s)>\]]+/g, u => { const v = u.replace(/[.,;:!?]+$/, ''); const tail = u.slice(v.length); const ok = FU_LINKS.find(l => v.replace(/\/+$/, '') === l); return ok ? ok + tail : ''; });
+  s = cleanLinks(s, o.payUrl, o.removed);
   s = s.replace(/,\s*,/g, ',').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   return s;
 }
-function stockWarnings(t) { const w = []; for (const r of FU_STOCK) { r.lastIndex = 0; const m = String(t).match(r); if (m) w.push(m[0].trim()); } return w; }
+function stockWarnings(t) { const w = []; for (const r of FU_STOCK) { r.lastIndex = 0; const m = String(t).match(r); if (m) w.push(m[0].trim()); } return [...new Set(w)]; }
+const cleanList = (a, n) => (Array.isArray(a) ? a : []).map(x => cleanFollowup(typeof x === 'string' ? x : (x && x.point || '') + (x && x.evidence ? ' (' + x.evidence + ')' : ''))).filter(Boolean).slice(0, n || 8);
 
 async function followupDraft(request, env, user) {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -595,28 +627,60 @@ async function followupDraft(request, env, user) {
   const p = b.prospect || {}, desk = b.desk && typeof b.desk === 'object' ? b.desk : {};
   const first = String(p.name || '').trim().split(/\s+/)[0] || '';
   const closer = String(b.closer || '').trim(), closerFirst = closer.split(/\s+/)[0] || '';
+  const phone = String(b.closerPhone || '').replace(/[^\d()+ -]/g, '').trim().slice(0, 20);
+  const pay = b.payLink && /^https:\/\/link\.fastpaydirect\.com\/payment-link\/[a-f0-9]{24}$/.test(String(b.payLink.url || '')) ? { url: String(b.payLink.url), label: String(b.payLink.label || '').slice(0, 80), total: String(b.payLink.total || '').slice(0, 20) } : null;
   const deskLines = Object.keys(desk).slice(0, 30).map(k => `- ${k}: ${String(desk[k]).slice(0, 300)}`).filter(l => !/: $/.test(l));
+  const refs = FU_REFS.map(r => `- ${r.id}: ${r.name}. Link: ${r.link}. Fits: ${r.fits}. What to say: ${r.line}`).join('\n');
   const userMsg = `Prospect: ${p.name || 'unknown'}${first ? ' (first name ' + first + ')' : ''}${p.role ? ', ' + p.role : ''}.\n` +
     (p.background ? `From their application: ${String(p.background).slice(0, 800)}\n` : '') +
-    `Closer (you): ${closer || 'the closer'}${closerFirst ? ' (sign the email ' + closerFirst + ')' : ''}.\n` +
+    `Closer (you write as them): ${closer || 'the closer'}${closerFirst ? ' (first name ' + closerFirst + ')' : ''}${phone ? ', phone ' + phone : ''}.\n` +
     `Outcome the closer logged: ${b.outcome || 'not logged yet'}.\n` +
     (b.objection ? `Open objection the closer logged: ${b.objection}\n` : '') +
     (b.nextStep ? `Agreed next step: ${b.nextStep}${b.nextDate ? ' (' + b.nextDate + ')' : ''}\n` : '') +
+    (pay ? `Payment link for the plan the closer picked on the call (${pay.label}${pay.total ? ', ' + pay.total : ''}): ${pay.url}\nUse it, exactly as written, only if they agreed to enroll or asked for the link.\n` : 'No payment link: do not include one.\n') +
     (deskLines.length ? `Notes from the desk:\n${deskLines.join('\n')}\n` : '') +
+    `\nReference list (pick 2 or 3 by id):\n${refs}\n` +
     `\nTRANSCRIPT${source.date ? ' (' + source.date + ')' : ''}:\n${source.text.slice(-150000)}`;
-  const tool = { name: 'followup', description: 'The follow-up text message and email for this one prospect.', input_schema: { type: 'object', properties: {
-    read: { type: 'string', description: 'Two sentences for the closer only: what drives this person and the open objection you wrote to. Not sent.' },
-    text: { type: 'string', description: 'The text message.' }, subject: { type: 'string' }, email: { type: 'string', description: 'The email body, greeting line to sign-off.' } }, required: ['read', 'text', 'subject', 'email'] } };
+  const pt = { type: 'object', properties: { point: { type: 'string' }, evidence: { type: 'string', description: 'Their words or what they did, with timestamp if shown.' } }, required: ['point', 'evidence'] };
+  const arr = d => ({ type: 'array', items: pt, description: d });
+  const tool = { name: 'post_call', description: 'The closer-only read and the prospect messages for this one call.', input_schema: { type: 'object', properties: {
+    personality: arr('How they communicate and decide.'),
+    motivations: arr('What they want and why now.'),
+    objections: arr('Objections raised, each marked open or resolved.'),
+    trust: arr('What they need to trust the closer.'),
+    readiness: { type: 'object', properties: { score: { type: 'integer', minimum: 1, maximum: 10 }, why: { type: 'string' }, barriers: arr('What is still in the way.') }, required: ['score', 'why', 'barriers'] },
+    strategy: { type: 'object', properties: { timing: { type: 'string' }, tone: { type: 'string' }, steps: { type: 'array', items: { type: 'string' } } }, required: ['timing', 'tone', 'steps'] },
+    promises: { type: 'array', items: { type: 'object', properties: { what: { type: 'string' }, quote: { type: 'string' }, at: { type: 'string' } }, required: ['what', 'quote'] } },
+    checks: { type: 'array', items: { type: 'object', properties: { fact: { type: 'string' }, source: { type: 'string' } }, required: ['fact', 'source'] } },
+    references: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', enum: FU_REFS.map(r => r.id) }, why: { type: 'string' } }, required: ['id', 'why'] } },
+    subject: { type: 'string' }, email: { type: 'string', description: 'The email body, greeting line to signature.' }, text: { type: 'string', description: 'The SMS.' } },
+    required: ['personality', 'motivations', 'objections', 'trust', 'readiness', 'strategy', 'promises', 'checks', 'references', 'subject', 'email', 'text'] } };
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 2000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'tool', name: 'followup' }, messages: [{ role: 'user', content: userMsg }] }),
+    body: JSON.stringify({ model: env.CLAUDE_MODEL || CLAUDE_MODEL, max_tokens: 6000, system: FU_SYSTEM, tools: [tool], tool_choice: { type: 'tool', name: 'post_call' }, messages: [{ role: 'user', content: userMsg }] }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error('Claude ' + res.status + ': ' + ((data.error && data.error.message) || res.statusText)); e.status = 502; throw e; }
   const use = (data.content || []).find(c => c.type === 'tool_use');
   if (!use || !use.input) return json({ error: 'No draft came back. Try again.' }, 502);
-  const out = { read: cleanFollowup(use.input.read), text: cleanFollowup(use.input.text), subject: cleanFollowup(use.input.subject).replace(/\n/g, ' '), email: cleanFollowup(use.input.email), source: source.kind === 'fathom' ? 'Fathom recording' : 'call transcript', by: user };
+  const i = use.input, rd = i.readiness || {}, st = i.strategy || {};
+  const payUrl = pay && pay.url, removed = [];
+  const out = {
+    v: '5.13.0',
+    read: {
+      personality: cleanList(i.personality), motivations: cleanList(i.motivations), objections: cleanList(i.objections), trust: cleanList(i.trust),
+      readiness: { score: Math.max(1, Math.min(10, Math.round(Number(rd.score) || 0))) || null, why: cleanFollowup(rd.why), barriers: cleanList(rd.barriers) },
+      strategy: { timing: cleanFollowup(st.timing), tone: cleanFollowup(st.tone), steps: cleanList(st.steps, 5) },
+      promises: (Array.isArray(i.promises) ? i.promises : []).slice(0, 8).map(x => ({ what: cleanFollowup(x.what), quote: String(x.quote || '').replace(/[\u2014\u2013]/g, ',').slice(0, 400), at: String(x.at || '').slice(0, 12) })),
+      checks: (Array.isArray(i.checks) ? i.checks : []).slice(0, 10).map(x => ({ fact: cleanFollowup(x.fact), source: String(x.source || '').slice(0, 300) })),
+    },
+    references: (Array.isArray(i.references) ? i.references : []).map(x => { const r = FU_REFS.find(f => f.id === x.id); return r ? { name: r.name, link: r.link, why: cleanFollowup(x.why) } : null; }).filter(Boolean).slice(0, 3),
+    text: cleanFollowup(i.text, { payUrl, removed }), subject: cleanFollowup(i.subject).replace(/\n/g, ' '), email: cleanFollowup(i.email, { bullets: true, payUrl, removed }),
+    payLink: payUrl || '', source: source.kind === 'fathom' ? 'Fathom recording' : 'call transcript', by: user,
+  };
   out.warnings = stockWarnings(out.text + '\n' + out.email);
+  if (removed.length) out.warnings.push('A link that is not on the approved list was taken out (' + removed.slice(0, 2).join(', ') + '). Check the line it was on');
+  if (/refund|money.back|guarantee/i.test(out.email) && !out.read.promises.some(x => /refund|money.back|guarantee/i.test(x.what + ' ' + x.quote))) out.warnings.push('The email mentions a refund or guarantee, but none was found in what the closer promised on the call');
   return json(out);
 }
 

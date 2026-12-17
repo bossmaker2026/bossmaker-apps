@@ -433,35 +433,71 @@
     if (!a && /@thebossmaker\.com$/.test(myEmail())) a = myEmail();
     return 'https://mail.google.com/mail/?' + (a ? 'authuser=' + encodeURIComponent(a) + '&' : '') + 'view=cm&fs=1&to=' + encodeURIComponent(to || '') + '&su=' + encodeURIComponent(su || '') + '&body=' + encodeURIComponent(body || '');
   }
+  function payLinkFor(c) { // v5.13.0: only the plan picked on the call, at its normal price
+    if (c.enrolled || c.promo || !c.planId || !CD.plans) return null;
+    var p0 = CD.plans.get(c.planId); if (!p0 || !p0.checkout || !p0.checkout.url) return null;
+    return { url: p0.checkout.url, label: p0.name || p0.checkout.label || '', total: p0.total ? CD.money(p0.total) : '' };
+  }
+  function myPhone() { try { return localStorage.getItem('bmcd5.phone') || ''; } catch (x) { return ''; } }
   function writeDraft(c) {
     var tr = String(c.transcript || ''), url = c.recording && c.recording.url;
     if (!url && tr.length < 300) { CD.toast('Add the Fathom link in the Recording box first'); return; }
     c.fuBusy = true; c.fuErr = ''; CD.render();
-    var body = { url: url || '', transcript: url ? '' : tr, prospect: { name: c.prospect.name, background: c.prospect.background, role: c.prospect.role }, closer: c.closer || S.closer,
-      outcome: c.outcomeLabel || c.outcome, objection: c.objection, nextStep: c.followUp && c.followUp.what, nextDate: c.followUp && c.followUp.date ? CD.fmtWhen(c.followUp.date) : '', desk: deskNotes(c) };
+    var body = { url: url || '', transcript: url ? '' : tr, prospect: { name: c.prospect.name, background: c.prospect.background, role: c.prospect.role }, closer: c.closer || S.closer, closerPhone: myPhone(),
+      outcome: c.outcomeLabel || c.outcome, objection: c.objection, nextStep: c.followUp && c.followUp.what, nextDate: c.followUp && c.followUp.date ? CD.fmtWhen(c.followUp.date) : '', desk: deskNotes(c), payLink: payLinkFor(c) };
     CD.api('/api/followup-draft', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
-      c.fuDraft = { text: j.text || '', subject: j.subject || '', email: j.email || '', read: j.read || '', warnings: j.warnings || [], source: j.source || '', at: new Date().toISOString() };
+      c.fuDraft = { v: j.v || '', text: j.text || '', subject: j.subject || '', email: j.email || '', read: j.read || '', references: j.references || [], payLink: j.payLink || '', warnings: j.warnings || [], source: j.source || '', at: new Date().toISOString() };
     }, function (e) { c.fuErr = e.message; }).then(function () { c.fuBusy = false; CD.save(c); CD.render(); });
   }
+  function bullets(title, list) {
+    if (!list || !list.length) return null;
+    return h('div', { style: 'margin-top:8px' }, h('div', { class: 'label', text: title }), h('ul', { style: 'margin:4px 0 0 18px;padding:0' }, list.map(function (x) { return h('li', { style: 'margin:3px 0', text: x }); })));
+  }
+  function readCard(r) {
+    if (!r || typeof r === 'string') return r ? h('div', { class: 'small muted', style: 'margin-top:8px', text: 'Who you are writing to: ' + r }) : null;
+    var rd = r.readiness || {}, st = r.strategy || {};
+    return h('details', { class: 'cb-read', open: true }, h('summary', { text: 'For you only: your read on this prospect' }), h('div', { class: 'in' },
+      bullets('How they communicate and decide', r.personality),
+      bullets('What drives them', r.motivations),
+      bullets('Objections', r.objections),
+      bullets('What they need to trust you', r.trust),
+      rd.score ? h('div', { style: 'margin-top:8px' }, h('div', { class: 'label', text: 'Buying readiness' }), h('div', null, h('b', { text: rd.score + ' / 10. ' }), rd.why || '')) : null,
+      bullets('Still in the way', rd.barriers),
+      st.timing || (st.steps && st.steps.length) ? h('div', { style: 'margin-top:8px' }, h('div', { class: 'label', text: 'Follow-up strategy' }),
+        st.timing ? h('div', { class: 'small', text: 'Timing: ' + st.timing }) : null, st.tone ? h('div', { class: 'small', text: 'Tone: ' + st.tone }) : null,
+        st.steps && st.steps.length ? h('ol', { style: 'margin:4px 0 0 18px;padding:0' }, st.steps.map(function (x) { return h('li', { style: 'margin:3px 0', text: x }); })) : null) : null,
+      r.promises && r.promises.length ? h('div', { style: 'margin-top:8px' }, h('div', { class: 'label', text: 'What you promised on the call (the email must match)' }),
+        r.promises.map(function (x) { return h('div', { class: 'small', style: 'margin-top:3px' }, h('b', { text: x.what + ': ' }), '"' + x.quote + '"' + (x.at ? ' (' + x.at + ')' : '')); })) : null,
+      r.checks && r.checks.length ? h('div', { style: 'margin-top:8px' }, h('div', { class: 'label', text: 'Check these facts before sending' }),
+        r.checks.map(function (x) { return h('div', { class: 'small', style: 'margin-top:3px' }, x.fact, h('span', { class: 'faint', text: '  From the call: ' + x.source })); })) : null));
+  }
   CD.fuDraftBox = function (c) {
-    var d = c.fuDraft, k = [h('div', { class: 'row' }, h('div', { class: 'label', text: 'Your follow-up, written from this call' }), h('span', { class: 'spacer' }),
-      h('button', { class: 'btn sm' + (d ? '' : ' primary'), disabled: c.fuBusy, onclick: function () { writeDraft(c); } }, c.fuBusy ? 'Writing…' : d ? 'Write it again' : 'Write my follow-up'))];
-    if (!d) k.push(h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Reads the whole call (the Fathom link, or what the desk heard live) and writes a text and an email to this person: what they said, their open objection, the next step. It sounds like you, not a template. You read it, change anything, then send it yourself.' }));
+    var d = c.fuDraft, k = [h('div', { class: 'row' }, h('div', { class: 'label', text: 'Your post-call follow-up, written from this call' }), h('span', { class: 'spacer' }),
+      h('button', { class: 'btn sm' + (d ? '' : ' primary'), disabled: c.fuBusy, onclick: function () { writeDraft(c); } }, c.fuBusy ? 'Reading the call…' : d ? 'Write it again' : 'Write my follow-up'))];
+    var ph0 = myPhone();
+    if (!d) {
+      k.push(h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Reads the whole call (the Fathom link, or what the desk heard live). For you: how they communicate and decide, what drives them, their objections and trust needs, how ready they are and a follow-up plan. For them: an email in your voice from this conversation, two or three client stories picked for them, and a short text. You read it, change anything, then send it yourself.' }));
+      k.push(h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'small muted', text: 'Your phone for the email signature (optional)' }),
+        h('input', { style: 'width:170px', value: ph0, placeholder: '(555) 555-5555', onchange: function (e) { try { localStorage.setItem('bmcd5.phone', e.target.value.trim()); } catch (x) { } } })));
+    }
     if (c.fuErr) k.push(h('div', { class: 'banner red', style: 'margin-top:8px', text: c.fuErr }));
     if (d) {
-      if (d.read) k.push(h('div', { class: 'small muted', style: 'margin-top:8px' }, h('b', { text: 'Who you are writing to: ' }), d.read));
+      k.push(readCard(d.read));
+      if (d.references && d.references.length) k.push(h('div', { style: 'margin-top:10px' }, h('div', { class: 'label', text: 'Client stories picked for them (already in the email)' }),
+        d.references.map(function (r) { return h('div', { class: 'small', style: 'margin-top:3px' }, h('b', { text: r.name }), ': ' + r.why); })));
       var set = function (f) { return function (e) { d[f] = e.target.value; CD.save(c); }; };
       var ta = h('textarea', { value: d.text, oninput: set('text') }), su = h('input', { value: d.subject, oninput: set('subject') }), em = h('textarea', { class: 'em', value: d.email, oninput: set('email') });
       ta.value = d.text; em.value = d.email;
       var fe = c.prospect.email, ph = String(c.prospect.phone || '').replace(/[^\d+]/g, '');
-      k.push(h('div', { style: 'margin-top:10px' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'Text' }), h('span', { class: 'spacer' }),
-        ph ? h('a', { class: 'btn sm', href: 'sms:' + ph + '?&body=' + encodeURIComponent(d.text) }, 'Open in Messages') : null,
-        h('button', { class: 'btn sm', onclick: function () { CD.copy(ta.value); } }, 'Copy')), ta));
-      k.push(h('div', { style: 'margin-top:10px' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'Email' }), h('span', { class: 'spacer' }),
+      k.push(h('div', { style: 'margin-top:12px' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'Email to ' + (c.prospect.name || 'them') }), h('span', { class: 'spacer' }),
         h('a', { class: 'btn sm', href: '#', onclick: function (e) { e.preventDefault(); window.open(gmailCompose(fe, su.value, em.value), 'bm-inbox'); } }, 'Open in Gmail'),
         h('button', { class: 'btn sm', onclick: function () { CD.copy(su.value + '\n\n' + em.value); } }, 'Copy')),
         h('div', { class: 'small muted', style: 'margin:6px 0 4px', text: 'Subject' }), su, h('div', { style: 'margin-top:6px' }, em)));
-      if (d.warnings && d.warnings.length) k.push(h('div', { class: 'banner amber', style: 'margin-top:8px', text: 'Reword before sending, it reads like a template: ' + d.warnings.join(' · ') }));
+      k.push(h('div', { style: 'margin-top:10px' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'Text' }), h('span', { class: 'spacer' }),
+        ph ? h('a', { class: 'btn sm', href: 'sms:' + ph + '?&body=' + encodeURIComponent(d.text) }, 'Open in Messages') : null,
+        h('button', { class: 'btn sm', onclick: function () { CD.copy(ta.value); } }, 'Copy')), ta));
+      if (d.payLink) k.push(h('div', { class: 'small muted', style: 'margin-top:6px', text: 'The payment link in the email is the plan you picked on the call. Check it before sending.' }));
+      if (d.warnings && d.warnings.length) k.push(h('div', { class: 'banner amber', style: 'margin-top:8px', text: 'Fix before sending: ' + d.warnings.join(' · ') }));
       k.push(h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Written from the ' + (d.source || 'call') + '. Nothing is sent from here: Open in Gmail and Open in Messages only open a draft for you to check and send.' }));
     }
     return h('div', { class: 'card cb-fu' }, k);
