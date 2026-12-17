@@ -1215,7 +1215,10 @@ async function live(request, env, parts, user) {
       name: 'pillars', description: 'Report which open pillars the prospect has clearly covered, which pillar to ask about next, and any desk fields the prospect has answered.',
       input_schema: { type: 'object', properties: props, required: ['found', 'next'] },
     };
-    const system = 'You listen along to a live Boss Maker sales consultation (the transcript has both people, unlabeled, and may have transcription errors). ' +
+    // v6.0.2: on "Listen to my mic" only the closer is heard, so the closer's own restatement of an answer counts.
+    const micOnly = !!b.micOnly;
+    const system = (micOnly ? 'Only the CLOSER\'s microphone is heard on this call, not the prospect. Treat the closer repeating back or summarising what the prospect said (for example "so you want 5K a month", "you said it is all you") as the prospect having said it. ' : '') +
+      'You listen along to a live Boss Maker sales consultation (the transcript has both people, unlabeled, and may have transcription errors). ' +
       'The closer must hear the prospect cover each pillar below. Mark a pillar found only when the PROSPECT clearly said something that meets its test. ' +
       'The closer asking about it is not enough. If unsure, leave it out. Then pick the open pillar that would be the most natural next question given where the conversation is (current step: ' + String(b.stage || 'unknown').slice(0, 40) + '). ' +
       'Also fill each desk field the prospect has now answered, using only what they said; never guess or invent numbers, names or dates. A field that shows a current value was filled earlier in this call: give a better value only if the prospect has since said more, otherwise leave it out.';
@@ -1231,11 +1234,17 @@ async function live(request, env, parts, user) {
     if (r.status === 404 || r.status === 400) r = await call(CLAUDE_MODEL, false);
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return json({ error: (d.error && d.error.message) || ('Claude answered ' + r.status) }, 502);
-    const use = (d.content || []).find(c => c.type === 'tool_use') || { input: {} };
-    const found = (use.input.found || []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id)).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
+    let use = (d.content || []).find(c => c.type === 'tool_use');
+    if (!use) { // v6.0.2: the model answered in text instead of calling the tool: read the JSON out of the text
+      const txt = (d.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n'), m = txt.match(/\{[\s\S]*\}/);
+      let inp = {}; try { inp = m ? JSON.parse(m[0]) : {}; } catch (e) { inp = {}; }
+      use = { input: inp };
+    }
+    use.input = use.input || {};
+    const found = (Array.isArray(use.input.found) ? use.input.found : []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id)).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
     const fill = {}, got = use.input.fill || {};
     for (const f of fields) {
-      const v = String(got[f.key] == null ? '' : got[f.key]).trim().slice(0, 400);
+      const raw = got[f.key], v = (raw == null ? '' : typeof raw === 'object' ? Object.values(raw).filter(x => typeof x === 'string').join(' ') : String(raw)).trim().slice(0, 400); // v6.0.2: no more "[object Object]"
       if (!v || (f.choices && f.choices.indexOf(v) < 0) || v === f.now) continue;
       fill[f.key] = v;
     }

@@ -140,3 +140,8 @@ input.who.need{border-color:var(--amber);box-shadow:0 0 0 2px rgba(230,180,80,.2
 .g-step{display:flex;gap:10px;align-items:flex-start}
 .g-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;font-weight:700}
 .fu-line{white-space:normal}
+
+/* v6.0.2: pillar named in Say next, finished steps on the rail */
+.pill-chip{display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--gold);color:var(--gold);font-size:12px;font-weight:700;margin-right:8px}
+.pill-chip.on{border-color:#2f6b4a;color:var(--green)}
+.rail button.set .num{background:#1d3a2b;border-color:#2f6b4a;color:var(--green)}
