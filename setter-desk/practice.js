@@ -265,7 +265,7 @@
         (x.said ? '<p class="said">You said: "' + esc(x.said) + '"</p>' : '<p class="said muted">You didn\'t get to this one.</p>') +
         (x.score < x.max && x.better ? '<p class="better">Better: "' + esc(x.better) + '"</p>' : '') + (x.why ? '<p class="tip">' + esc(x.why) + '</p>' : '') + '</div>';
     });
-    h += '<div class="row"><b>One line of feedback on practice mode?</b><div class="type" style="margin-top:6px"><input id="fb-line" placeholder="What would you change? Let us know what changes you\'d like."><button class="btn plain" id="fb-send">Send</button></div><p class="tip" id="fb-ok"></p></div>';
+    h += '<div class="row"><b>Anything you\'d change about practice? Tell us.</b><div class="type" style="margin-top:6px"><input id="fb-line" placeholder="What would you change? Let us know what changes you\'d like."><button class="btn plain" id="fb-send">Send</button></div><p class="tip" id="fb-ok"></p></div>';
     h += '<p class="tip">' + (saved ? 'Saved to your scores.' : 'Not saved: this desk has no shared store.') + '</p>';
     h += '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn go" id="again">Try ' + esc(S.p.name.split(' ')[0]) + ' again</button><button class="btn plain" id="nextp">Next prospect</button></div>';
     $('score').innerHTML = h;
@@ -273,7 +273,7 @@
     $('nextp').onclick = function () { var ps = S.data.prospects, i = ps.indexOf(S.p); if (ps[i + 1]) choose(ps[i + 1].id); window.scrollTo(0, 0); };
     $('fb-send').onclick = function () {
       var v = $('fb-line').value.trim(); if (!v) return;
-      api('/api/feedback', { method: 'POST', body: { text: v, screen: 'Practice score: ' + S.p.name, version: deskVersion, runId: run.id } })
+      api('/api/feedback', { method: 'POST', body: { text: v, screen: 'Practice scorecard, ' + S.p.name, version: deskVersion, runId: run.id } })
         .then(function () { $('fb-ok').textContent = 'Thanks. Errol gets it right away.'; $('fb-line').value = ''; })
         .catch(function (e) { $('fb-ok').textContent = e.message; });
     };

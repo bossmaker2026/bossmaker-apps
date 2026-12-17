@@ -8,7 +8,7 @@
   var onPractice = /practice/.test(location.pathname);
   function version() {
     if (window.BM_VERSION) return String(window.BM_VERSION);
-    var v = document.querySelector('.ver'); if (v) { var m = v.textContent.match(/v?\d+\.\d+\.\d+/); if (m) return 'v' + m[0].replace(/^v/, ''); }
+    var v = document.querySelector('.ver'); if (v) { var m = v.textContent.match(/v?\d+\.\d+\.\d+/); if (m) return m[0].replace(/^v/, ''); }
     return '';
   }
   function screen() {
@@ -62,7 +62,7 @@
   function open(prefill, extra) {
     var back = document.createElement('div'); back.className = 'bmfb-back';
     back.innerHTML = '<div class="bmfb-box" role="dialog" aria-modal="true" aria-labelledby="bmfb-h"><h2 id="bmfb-h">What would you change?</h2>' +
-      '<p>Let us know what changes you\'d like. Errol reads every one.</p><textarea id="bmfb-t" maxlength="4000"></textarea>' +
+      '<p>Let us know what changes you\'d like. It goes straight to Errol.</p><textarea id="bmfb-t" maxlength="4000"></textarea>' +
       '<div class="bmfb-msg" id="bmfb-m"></div><div class="bmfb-row"><button class="bmfb-cancel" type="button">Close</button><button class="bmfb-send" type="button">Send</button></div></div>';
     document.body.appendChild(back);
     var t = back.querySelector('#bmfb-t'), m = back.querySelector('#bmfb-m');

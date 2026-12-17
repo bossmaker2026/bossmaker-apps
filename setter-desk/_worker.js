@@ -3040,7 +3040,7 @@ async function feedbackRoute(request, env, url, parts, user) {
     let told = false;
     try {
       await inboxSetup(env);
-      const msg = 'Feedback (Setter Desk' + (item.version ? ' ' + item.version : '') + (item.screen ? ', ' + item.screen : '') + '): ' + text;
+      const msg = 'Feedback (Setter Desk' + (item.version ? ' ' + String(item.version).replace(/^v/i, '') : '') + (item.screen ? ', ' + item.screen + ' screen' : '') + '): ' + text;
       await env.DB.prepare('INSERT INTO inbox (id, to_addr, from_addr, from_name, kind, body, meet, audio, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .bind('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), PR_ADMIN, me, name, 'text', msg.slice(0, 8000), '', null, now).run();
       await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)').bind(now, me, 'setter', 'feedback', item.id, '{}').run();
