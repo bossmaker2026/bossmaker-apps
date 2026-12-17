@@ -1,5 +1,12 @@
 # Closing Desk changelog
 
+## 6.4.0 (Dec 17, 2026)
+Errol, Dec 17 (call): "I would put that just underneath the goals... then I could scroll down and see what to improve... today's list would probably be on the side, because like this is super inefficient right now. With the death by scrolling." 6.3.0 stays on branch rollback-closing-desk-6.3.0.
+- My numbers, layout only: goals stay on top (the set-and-save box, or the short Your goals line with Edit once they are set), the Your numbers graph is right under them, then the three counts, then What to improve.
+- Today's list is in its own column on the right on wide screens and scrolls by itself, so the page no longer runs long. On narrow screens it sits under What to improve.
+- Every closer (owner only) is still last, full width.
+- No change to numbers, labels, the list's items or check-offs, saving, or PostHog tracking.
+
 ## 6.3.0 (Dec 17, 2026)
 Errol, Dec 17 (call): "Maybe we should put post hog on closing desk so we could use real data to enhance it." and "those recordings should happen on post hog when we hit record... Or when we hit start." 6.2.0 stays on branch rollback-closing-desk-6.2.0.
 - PostHog tracking through the shared file desk-analytics.js (source in shared/, version 1.0.0). It uses the PostHog project the ad funnel already uses, and every event carries app = closing-desk and the desk version.

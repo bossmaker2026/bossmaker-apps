@@ -1,4 +1,4 @@
-/* Closing Desk 5.12.0 — Coaching board (Dec 16, 2026).
+/* Closing Desk 5.12.0 — Coaching board (Dec 16, 2026). Layout reordered in 6.4.0 (Dec 17): goals, numbers, counts, What to improve; Today's list in a side column.
    Errol: each closer sees their own numbers (not everyone's) next to the team average, sets their own goal, and sees
    "Your goal", "Top closer pace" and "You" together. Top closer pace is a target line set a little above the closer's
    own numbers; it is labeled as a target and is never a person. The board says what to improve and gives a daily
@@ -30,6 +30,11 @@
     '.cb-prog{height:8px;border-radius:99px;background:#0e141b;border:1px solid var(--line);overflow:hidden;margin-top:8px}.cb-prog div{height:100%;background:var(--green)}' +
     '@keyframes cbpulse{0%,100%{box-shadow:0 0 0 0 rgba(242,184,75,.75)}50%{box-shadow:0 0 0 7px rgba(242,184,75,0)}}' +
     'header.top .who.need,.cb-name input{animation:cbpulse 1.3s ease-in-out infinite;border-color:var(--gold)}' +
+    '.wrap.cb-wrap{max-width:1400px}.cb-cols{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;align-items:start;margin-top:12px}' +
+    '.cb-main{min-width:0}.cb-main .need-card{margin-bottom:12px}.cb-main .tiles{margin:12px 0}' +
+    '.cb-side{position:sticky;top:70px;max-height:calc(100vh - 90px);overflow-y:auto;overscroll-behavior:contain;border-radius:var(--r)}' +
+    '.cb-cols+.card{margin-top:12px}' +
+    '@media (max-width:1100px){.wrap.cb-wrap{max-width:1080px}.cb-cols{grid-template-columns:minmax(0,1fr)}.cb-side{position:static;max-height:none;overflow:visible}}' +
     '.cb-name{border:2px solid var(--gold)}.cb-fu textarea{width:100%;min-height:90px;font:inherit;line-height:1.45}.cb-fu .em{min-height:220px}';
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
@@ -352,18 +357,18 @@
       h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Calls held' }), h('b', { text: String(m.held) }), h('span', { class: 'small faint', text: m.noShow + ' no-show' + (m.noShow === 1 ? '' : 's') })),
       h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Enrolled or reserved' }), h('b', { text: String(m.closes) }), h('span', { class: 'small faint', text: (CD.money(Math.round(m.cash)) || '$0') + ' collected' })),
       h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Follow-ups pending' }), h('b', { text: String(fus.length) }), h('span', { class: 'small faint', text: fus.filter(function (c) { return !c.followUp.date || new Date(c.followUp.date) < new Date(CD.today() + 'T00:00'); }).length + ' overdue or undated' })));
-    var showGoalsFirst = sub.me && (!goals || K.edit);
-    return h('div', { class: 'wrap' },
+    // v6.4.0 (Errol, Dec 17): goals on top, the numbers graph right under them, then the counts and What to improve.
+    // Today's list sits in its own column on the side on wide screens (it scrolls by itself), and under What to improve on narrow ones.
+    var improve = h('div', { class: 'card' }, h('h2', { text: 'What to improve' }), imp.list.length ? h('div', { class: 'list', style: 'margin-top:6px' }, imp.list.map(function (x, i) { return h('div', { class: 'item' }, h('div', { class: 't', text: String(i + 1) }), h('div', { class: 'n' }, h('b', { text: x.t }), h('div', { class: 'small muted', text: x.s }))); }))
+      : h('p', { class: 'muted', text: 'No completed calls in this period yet. Work today\'s list and the board fills in as calls are held.' }));
+    var numbers = h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { text: sub.me ? 'Your numbers' : sub.name + '\'s numbers' }), h('span', { class: 'spacer' }), h('span', { class: 'small faint', text: 'Top closer pace is a target set a little above your own numbers. It moves up as you do.' })),
+      MET.map(function (d) { return metricRow(d, m, goals, tm, sub); }));
+    return h('div', { class: 'wrap cb-wrap' },
       h('div', { class: 'row' }, h('h1', { text: sub.me ? 'My numbers' : sub.name + '\'s numbers' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { K.loaded = false; load(); } }, 'Refresh')),
       who, per, K.err ? h('div', { class: 'banner red', style: 'margin-top:10px', text: 'Could not load goals or checklists: ' + K.err }) : null,
-      showGoalsFirst ? h('div', { style: 'margin-top:12px' }, goalsCard(sub)) : null,
-      tiles,
-      h('div', { class: 'card' }, h('h2', { text: 'What to improve' }), imp.list.length ? h('div', { class: 'list', style: 'margin-top:6px' }, imp.list.map(function (x, i) { return h('div', { class: 'item' }, h('div', { class: 't', text: String(i + 1) }), h('div', { class: 'n' }, h('b', { text: x.t }), h('div', { class: 'small muted', text: x.s }))); }))
-        : h('p', { class: 'muted', text: 'No completed calls in this period yet. Work today\'s list and the board fills in as calls are held.' })),
-      actionsCard(sub, doc),
-      h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { text: sub.me ? 'Your numbers' : sub.name + '\'s numbers' }), h('span', { class: 'spacer' }), h('span', { class: 'small faint', text: 'Top closer pace is a target set a little above your own numbers. It moves up as you do.' })),
-        MET.map(function (d) { return metricRow(d, m, goals, tm, sub); })),
-      !showGoalsFirst ? goalsCard(sub) : null,
+      h('div', { class: 'cb-cols' },
+        h('div', { class: 'cb-main' }, goalsCard(sub), numbers, tiles, improve),
+        h('div', { class: 'cb-side' }, actionsCard(sub, doc))),
       owner() && !K.view ? ownerCard() : null);
   };
 
