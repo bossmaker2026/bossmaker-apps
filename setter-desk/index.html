@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.0.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
+    <div class="ver">SETTER DESK v3.1.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1135,6 +1135,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
+  v3.1.0 (Dec 17, 2026): Practice mode and a Feedback button. Practice (top bar, or /practice.html) runs practice calls with 15 made-up prospects, easy to hard, built from real booking calls (call length, send me info, shifts, tried a course, spouse, price first, after the holidays, expects a pitch, is this a scam, no-shows, think about it, already has a business, not a fit, comparing, burned before). Andrae talks out loud, the prospect answers in its own voice, the call steps and hand-off notes fill in as he goes, and each call gets a score against the setter steps with what he said and a better line, plus a history of his scores. Practice touches no real contact: no HighLevel, no texts, no calls. Feedback (top bar) asks "What would you change?", saves it with his name, the date, the screen and the version, and sends Errol a Team message. Prospects live in practice/setter-prospects.json on the practice-data branch, so a Sunday run can add new ones without a redeploy. Rollback branch: rollback-setter-desk-3.0.0.
   v3.0.0 (Dec 17, 2026): Setter Desk 3.0, on Errol's yes ("Yeah, update setter to 3.0."). Built on 2.15.0, so the Text button and everything else stays. One top bar: Queue, Playbook (On a call, Text scripts, Rules, My shift in one menu, with a Back to the queue bar), Team and Sean's calls (both were floating buttons). On a wide screen the open lead sits beside the queue. Plainer lanes: Priority, Replies, Calls, Confirms, Ask Errol. Undo on every change to a lead for 10 seconds, plus a "What you did today" list on each open lead where any change can be undone or redone later (texts, marked calls and HighLevel notes can't be taken back, and the list says so). A Short webinar button in Send a message fills in the link to the 13-minute training (https://expendable.thebossmaker.com/watch-s), only for someone who has replied. The header line no longer says the desk doesn't update HighLevel. Rollback branch: rollback-setter-desk-2.15.0.
   v2.15.0 (Dec 17, 2026): the Text button (Errol: iMessage as much as possible, through Sendblue in HighLevel). In the lead's Send a message box, "Text" is now the first choice: it goes by iMessage when the Sendblue rules allow it (their Sendblue thread, they replied), and the desk reads it back after ~6 seconds; if iMessage can't go or Sendblue refuses it, the same words go as a HighLevel text from (347) 801-0920 (SMS consent still needed). HighLevel SMS from the desk is switched on for people sending by hand (tested Dec 17: delivered and logged); Sean's automatic texts still need ENABLE_HL_SMS. Every other rule stays (120 characters, no link before a reply, no price, STOP, DND, 8 AM to 9 PM). Rollback: branch rollback-setter-desk-2.14.5.
   v2.14.5 (Dec 17, 2026): Errol's limit on v2.14.4: the video should feel important, never like a gate to the call. "Required" and "you need to" are gone; every line says please watch it because Errol builds the call around it. Rollback: v2.14.4 is commit 4d0ee42.
@@ -4177,4 +4178,5 @@ window.bmSyncHL=bmSyncHL;
 </style>
 
 <script src="team-inbox.js?v=2.6.0" data-desk="setter"></script>
+<script src="feedback.js?v=1.0.0" defer></script>
 </body></html>

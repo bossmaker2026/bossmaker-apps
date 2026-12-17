@@ -118,6 +118,13 @@ export default {
     if (parts[1] === 'touches' || parts[1] === 'whoami') {
       try { return await touches(request, env, parts, user); } catch (e) { return json({ error: e.message || String(e) }, 500); }
     }
+    // Practice mode and the Feedback button never touch HighLevel, so they work before the GHL check.
+    if (parts[1] === 'practice') {
+      try { return await practiceRoute(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 500); }
+    }
+    if (parts[1] === 'feedback') {
+      try { return await feedbackRoute(request, env, url, parts, user); } catch (e) { return json({ error: e.message || String(e) }, e.status || 500); }
+    }
     if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
 
     try {
@@ -2544,3 +2551,507 @@ async function inboxRoute(request, env, url, parts, rawUser) {
   return inboxJson({ error: 'Not found' }, 404);
 }
 // ==== END TEAM INBOX server ====
+
+// ---------- Practice mode (AI practice prospects for setter role-play) + Feedback ----------
+// Dec 17, 2026 (Errol): Andrae practices booking calls out loud with made-up prospects built from real setter calls
+// (Sean's call playbook and the team's recorded calls). PRACTICE ONLY: nothing here reads or writes HighLevel,
+// sends a text, places a call or touches a real contact. Runs land in D1 docs coll 'practice_runs' (desk 'setter').
+//   GET  /api/practice/caps                -> { ai, voice, whisper, admin, me, name }
+//   GET  /api/practice/prospects           -> { prospects: [public card], steps, rubric, redlines, fields }
+//   POST /api/practice/reply               { prospectId, history:[{who,text}], state } -> { text, state, end }
+//   POST /api/practice/assist              { prospectId, history }                       -> { steps, fields, objection, next }
+//   POST /api/practice/score               { prospectId, history, live, startedAt }       -> { run }
+//   GET  /api/practice/history[?rep=email]  -> { runs }   (Errol sees everyone; a rep sees their own)
+//   POST /api/practice/tts                 { text, prospectId } -> audio/mpeg (ElevenLabs) or 404 when no key
+//   POST /api/practice/transcribe          raw audio body -> { text } (Workers AI Whisper, only with an AI binding)
+//   POST /api/feedback                     { text, screen, version, runId } -> { ok, id }   (also tells Errol in Team)
+//   GET  /api/feedback                     -> { items } (Errol only)
+// Settings on the Cloudflare Pages project (all optional; practice still works without them):
+//   ANTHROPIC_API_KEY   lets the prospects talk freely and the score explain itself. Without it (and without an AI
+//                       binding) prospects follow a built-in script and the score uses a basic check.
+//   AI (binding)        Workers AI, used for the prospects/score when there is no ANTHROPIC_API_KEY, and for Whisper.
+//   ELEVENLABS_API_KEY  real voices. Without it the browser's own voice is used (a woman's voice for a woman).
+//   ELEVENLABS_VOICE_F / ELEVENLABS_VOICE_M  (optional) force one ElevenLabs voice id for all women / all men.
+//   PRACTICE_MODEL / PRACTICE_SCORE_MODEL     (optional) Claude models for talking / scoring.
+const PRACTICE_VERSION = '1.0.0';
+const PR_TALK_MODEL = 'claude-haiku-5-5';
+const PR_SCORE_MODEL = 'claude-sonnet-5-5';
+const PR_ADMIN = 'hello@thebossmaker.com';
+// ElevenLabs stock voices (public library ids), picked per prospect so each sounds different.
+const PR_EL_VOICES = {
+  f: ['21m00Tcm4TlvDq8ikWAM', 'EXAVITQu4vr4xnSDxMaL', 'AZnzlk1XvdvUeBnXmlld', 'MF3mGyEYCl7XYWbV9V6O', 'XrExE9yKIg1WjnnlVkGX', 'pFZP5JQG7iQjIQuC4Bku', 'jsCqWAovK2LkecY7zXl4', 'oWAxZDx7w5VEj9dCyTzz'],
+  m: ['pNInz6obpgDQGcFmaJgB', 'ErXwobaYiN019PkySvjV', 'TxGEqnHWrfWFTfGW9XjX', 'VR6AewLTigWG4xSOukaG', 'yoZ06aMxZJJ28mfd3POQ', 'nPczCjzI2devNBz1zQrb', 'onwK4e9ZLuTAKqWW03F9'],
+};
+// The call steps Setter Desk already teaches (Rapport to Hand off).
+const PR_STEPS = [
+  { id: 'rapport', label: 'Rapport and frame', hint: 'Warm open, use their name, say why you are calling and how long it takes.' },
+  { id: 'discovery', label: 'Mini-discovery', hint: 'What they do now and what business they want to build.' },
+  { id: 'chunk', label: 'Chunk down', hint: 'Get specific: the goal in numbers, the timeline, what has stopped them.' },
+  { id: 'payoff', label: 'Need-payoff', hint: 'Have them say what it would mean if it worked.' },
+  { id: 'transition', label: 'Sell the call', hint: 'Tie their goal to the call with Errol: a real plan for their business, not a pitch.' },
+  { id: 'qualify', label: 'Qualify', hint: 'Time each week, who else decides, ready to invest in a paid program if it fits.' },
+  { id: 'book', label: 'Book or confirm', hint: 'Full 45 minutes, quiet, at a computer. Day, time and time zone. Get a clear YES.' },
+  { id: 'handoff', label: 'Hand off', hint: 'Recap what you booked and what happens next, then close warmly.' },
+];
+// Same 100-point scorecard as the desk's role-play card (target 85), each part tied to the steps above.
+const PR_RUBRIC = [
+  { id: 'open', label: 'Opening and rapport', max: 10, steps: ['rapport'] },
+  { id: 'disc', label: 'Discovery', max: 20, steps: ['discovery', 'chunk'] },
+  { id: 'qual', label: 'Qualification', max: 20, steps: ['qualify'] },
+  { id: 'value', label: 'Value articulation', max: 15, steps: ['payoff', 'transition'] },
+  { id: 'obj', label: 'Objection handling', max: 15, steps: [] },
+  { id: 'book', label: 'Booking', max: 10, steps: ['book'] },
+  { id: 'conf', label: 'Confirmation and handoff', max: 10, steps: ['handoff'] },
+];
+const PR_REDLINES = [
+  { id: 'promise', label: 'Promised an outcome (income, hours, build speed)' },
+  { id: 'nonfit', label: 'Booked a clear non-fit' },
+  { id: 'fakeconfirm', label: "Logged a confirmation that wasn't real" },
+];
+const PR_FIELDS = [
+  { id: 'desiredBusiness', label: 'Business they want' },
+  { id: 'goals', label: 'Goal' },
+  { id: 'whyNow', label: 'Why now' },
+  { id: 'timeline', label: 'Timeline' },
+  { id: 'timeAvailable', label: 'Time each week' },
+  { id: 'decisionMakers', label: 'Who else decides' },
+  { id: 'commitment', label: 'Ready to invest if it fits' },
+  { id: 'mainObjection', label: 'Main objection' },
+  { id: 'appointment', label: 'Booked for' },
+  { id: 'humanConfirm', label: 'Said YES they will be there' },
+];
+// Practice prospects live in a data file, not in this code, so they can be rotated weekly without a redeploy.
+// Order of sources: PRACTICE_DATA_URL (if set), else the practice-data branch of the repo (raw file), else the copy
+// bundled with the desk (/practice-prospects.json). The newest N per difficulty (file "pool") are active; older ones
+// retire automatically and keep their scores. A weekly run adds new ones by committing to the practice-data branch:
+//   practice/setter-prospects.json  ->  prospects[] += { id, difficulty: easy|medium|hard, added: YYYY-MM-DD, sourceWeek, ... }
+// Each prospect: name, gender (f|m), age, city, tz, card{role,business,goal,timeline,time,invest,note?}, persona, fit?,
+//   facts{desiredBusiness,goals,whyNow,timeline,timeAvailable,decisionMakers,commitment,mainObjection},
+//   a{open,background,business,goal,whyNow,timeline,time,decision,commit,payoff,times,booked,confirm,price,bye},
+//   o[{id,type,when: early|transition|book,line,push,lands (regex words),accept}], retired (optional true).
+const PR_DATA_DEFAULT = "https://raw.githubusercontent.com/bossmaker2026/bossmaker-apps/practice-data/practice/setter-prospects.json";
+const PR_DIFF = { easy: 0, medium: 1, hard: 2 };
+let prCache = null, prCacheAt = 0;
+function prValid(p) {
+  return p && /^[a-z0-9_-]{2,40}$/i.test(p.id || "") && PR_DIFF[p.difficulty] != null && p.name && (p.gender === "f" || p.gender === "m") &&
+    p.card && p.facts && p.a && p.a.open && Array.isArray(p.o) && p.o.every(o => o && o.id && o.line && o.lands && o.accept);
+}
+async function prLoad(env, origin) {
+  if (prCache && Date.now() - prCacheAt < 10 * 60 * 1000) return prCache;
+  let data = null, from = "";
+  const tryJson = async (u, viaAssets) => {
+    try {
+      const r = viaAssets ? await env.ASSETS.fetch(new Request(u)) : await fetch(u, { cf: { cacheTtl: 300 } });
+      if (!r.ok) return null; const j = await r.json(); return j && Array.isArray(j.prospects) ? j : null;
+    } catch (e) { return null; }
+  };
+  if (!data) { data = await tryJson(env.PRACTICE_DATA_URL || PR_DATA_DEFAULT); from = data ? "data branch" : ""; }
+  if (!data && env.ASSETS && origin) { data = await tryJson(origin + "/practice-prospects.json", true); from = data ? "bundled" : ""; }
+  if (!data) data = { pool: {}, prospects: [] };
+  const all = data.prospects.filter(prValid);
+  const pool = Object.assign({ easy: 4, medium: 6, hard: 5 }, data.pool || {});
+  const activeIds = new Set();
+  for (const d of Object.keys(PR_DIFF)) {
+    all.filter(p => p.difficulty === d && !p.retired)
+      .sort((a, b) => String(b.added || "").localeCompare(String(a.added || "")) || (b.rank || 0) - (a.rank || 0))
+      .slice(0, Math.max(0, Number(pool[d]) || 0)).forEach(p => activeIds.add(p.id));
+  }
+  const active = all.filter(p => activeIds.has(p.id))
+    .sort((a, b) => PR_DIFF[a.difficulty] - PR_DIFF[b.difficulty] || (a.rank || 99) - (b.rank || 99) || String(a.added || "").localeCompare(String(b.added || "")));
+  active.forEach((p, i) => { p.level = i + 1; p.tier = p.difficulty.charAt(0).toUpperCase() + p.difficulty.slice(1); });
+  all.filter(p => !activeIds.has(p.id)).forEach(p => { p.level = p.level || 0; p.tier = p.difficulty.charAt(0).toUpperCase() + p.difficulty.slice(1); });
+  prCache = { all, active, from, count: active.length }; prCacheAt = Date.now();
+  return prCache;
+}
+function prPublic(p) {
+  return { id: p.id, level: p.level, tier: p.tier, name: p.name, gender: p.gender, age: p.age, city: p.city, tz: p.tz, card: p.card, opener: p.a.open, about: p.persona, difficulty: p.difficulty, added: p.added };
+}
+function prVoiceFor(env, p) {
+  if (p.voiceId && /^[A-Za-z0-9]{10,40}$/.test(p.voiceId)) return p.voiceId;
+  if (env && p.gender === 'f' && env.ELEVENLABS_VOICE_F) return env.ELEVENLABS_VOICE_F;
+  if (env && p.gender === 'm' && env.ELEVENLABS_VOICE_M) return env.ELEVENLABS_VOICE_M;
+  const list = PR_EL_VOICES[p.gender === 'f' ? 'f' : 'm'];
+  let h = 0; for (const ch of String(p.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return list[h % list.length];
+}
+function prFind(lib, id) { return lib.all.find(p => p.id === id); }
+function prClean(history) {
+  return (Array.isArray(history) ? history : []).slice(-80).map(h => ({ who: h && h.who === 'prospect' ? 'prospect' : 'rep', text: String((h && h.text) || '').slice(0, 1500) })).filter(h => h.text.trim());
+}
+function prTranscript(history, p) {
+  return history.map((h, i) => (i + 1) + '. ' + (h.who === 'rep' ? 'SETTER' : p.name.split(' ')[0].toUpperCase()) + ': ' + h.text).join('\n');
+}
+function prIsAdmin(user) { return inboxWho(user) === PR_ADMIN; }
+
+// ---- talking to a model (Claude if ANTHROPIC_API_KEY, else Workers AI if bound) ----
+async function prLLM(env, { system, messages, maxTokens, model, temperature }) {
+  if (env.ANTHROPIC_API_KEY) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model, max_tokens: maxTokens || 400, temperature: temperature == null ? 0.7 : temperature, system, messages }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((d.error && d.error.message) || ('Claude error ' + res.status));
+    return (d.content || []).filter(c => c.type === 'text').map(c => c.text).join('').trim();
+  }
+  if (env.AI) {
+    const r = await env.AI.run(env.PRACTICE_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: system }].concat(messages), max_tokens: maxTokens || 400, temperature: temperature == null ? 0.7 : temperature });
+    return String((r && (r.response || r.result || '')) || '').trim();
+  }
+  return null;
+}
+function prJsonFrom(text) {
+  if (!text) return null;
+  const s = text.indexOf('{'), e = text.lastIndexOf('}');
+  if (s < 0 || e <= s) return null;
+  try { return JSON.parse(text.slice(s, e + 1)); } catch (err) { return null; }
+}
+
+// ---- the prospect's next line ----
+const PR_SAY_RULES = 'You are role-playing a PROSPECT on a phone call so a setter (appointment setter) at The Boss Maker can practice. ' +
+  'The Boss Maker helps corporate professionals build a premium service business from their own expertise; the setter\'s job is to qualify you and book a 45-minute call with the founder, Errol. ' +
+  'Stay in character the whole time. Speak like a real person on the phone: short, natural, usually 1 to 3 sentences, contractions, no lists, no stage directions, no emojis. ' +
+  'Only say what this person would say out loud. Never coach the setter or mention that this is practice. ' +
+  'Answer what you are asked, and only share deeper details (your goal in numbers, why now, what it would mean) when the setter asks good questions. ' +
+  'Raise your objections at the moments described, in your own words, and push back once if the setter brushes past one. Let an objection go when the setter acknowledges it and answers it honestly. ' +
+  'If the setter promises you income, guaranteed results, or how fast you will make money, react like a real person (interested, or more suspicious if you are skeptical). ' +
+  'Agree to book only when your objections were handled and the setter gave a specific day and time. If the setter is rude, pushy, or ignores you, get shorter and you may end the call. ' +
+  'If you hang up or the call is clearly over, end your line with [END].';
+function prSystem(p) {
+  const f = p.facts;
+  const objs = p.o.map(o => '- (' + o.when + ') ' + o.line + (o.type === 'not_fit' ? '' : '')).join('\n');
+  return PR_SAY_RULES + '\n\nWHO YOU ARE: ' + p.name + ', ' + p.age + ', ' + p.city + ' (' + p.tz + ' time). ' + p.card.role + '. ' + p.persona +
+    '\nDifficulty for the setter: ' + p.tier + ' (' + p.level + ' of 15).' +
+    '\nFACTS (reveal only when asked): business you want: ' + f.desiredBusiness + '; goal: ' + f.goals + '; why now: ' + f.whyNow + '; timeline: ' + f.timeline + '; time each week: ' + f.timeAvailable + '; who decides money: ' + f.decisionMakers + '; ready to invest: ' + f.commitment + '; when you are free: ' + p.a.times +
+    (p.card.note ? '\nHISTORY: ' + p.card.note + '.' : '') +
+    (p.fit === false ? '\nYou are NOT a fit (you want a job and have no money to invest). If the setter kindly tells you this is not the right fit, thank them and end the call. If they book you anyway, agree happily.' : '') +
+    '\nYOUR OBJECTIONS (when: early = in the first minute; transition = when the setter starts talking about the call with Errol; book = when they offer times; price = any time cost comes up):\n' + objs +
+    '\nSome lines you might say (use your own words): ' + Object.values(p.a).slice(0, 6).join(' / ');
+}
+function prMessages(history, p) {
+  const msgs = [];
+  history.forEach(h => {
+    const role = h.who === 'rep' ? 'user' : 'assistant';
+    if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content += '\n' + h.text;
+    else msgs.push({ role, content: h.text });
+  });
+  if (!msgs.length || msgs[0].role !== 'user') msgs.unshift({ role: 'user', content: '(The phone rings and you pick up.)' });
+  if (msgs[msgs.length - 1].role !== 'user') msgs.push({ role: 'user', content: '(silence)' });
+  return msgs;
+}
+// Words that show what the setter is doing, for the built-in script and the basic score.
+const PR_DAYTIME = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|noon)\b|\b\d{1,2}(:\d\d)?\s?(am|pm|a\.m\.|p\.m\.)|o.?clock/i;
+const PR_INTENT = {
+  greet: /\b(hi|hello|hey|good (morning|afternoon|evening)|this is|how are you|how.?s (it going|your day))\b/i,
+  background: /what do you do|tell me (a little )?about (yourself|you|your (work|background|job|career))|your background|currently (do|work)|what.?s your (role|job|work)|where do you work|line of work/i,
+  business: /what (kind|type|sort) of business|business (idea|you want|you.?re thinking)|want to (build|start|create|offer)|what would you (build|offer|sell)|what are you looking to (build|start|do)|on your application|what (got|caught) your (eye|attention)/i,
+  goal: /goal|income|replace|how much .*(make|month|year)|what number|per month|a month|success look|what would .* look like/i,
+  whyNow: /why now|what made you|why (did you )?apply|what.?s going on|prompted|what.?s driving|what changed/i,
+  timeline: /timeline|how soon|when .*(start|launch|want)|by when|how quickly|time ?frame/i,
+  time: /how (much|many) (time|hours)|hours (a|per|each) week|each week|per week|time .* (commit|put in|dedicate|give)/i,
+  decision: /anyone else|spouse|wife|husband|partner|decision|decide|who else|involved/i,
+  commit: /commit|serious|scale of (1|one)|1 to 10|one to ten|ready to (invest|start|move)|invest in yourself|resources|willing to invest|paid program|if it.?s a fit|open to investing|investment/i,
+  payoff: /what would (that|it) mean|what would change|how would (that|it) (feel|change)|what does that (mean|look like) for you|why is that important|what.?s that worth|imagine/i,
+  transition: /errol|the next step|the call|strategy|map (it )?out|build (it|this) with you|plan for|blueprint|look at your|walk (you )?through/i,
+  book: /book|schedule|calendar|set (it|that|you) up|available|what (day|time)|which (day|time)|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\b\d{1,2}(:\d\d)?\s?(am|pm)\b|o.?clock|morning|afternoon|evening/i,
+  bookTerms: /45|forty[- ]?five|quiet|computer|laptop|desk|full (time|call)|uninterrupted|no distractions/i,
+  tz: /time ?zone|eastern|central|mountain|pacific|your time/i,
+  confirm: /(will|gonna|going to|can) (you )?(make it|be there|show)|can i count on|you.?ll be there|confirm|is that a yes|you.?re gonna make it|make it, right|text (you|it) (a|the)? ?(confirm|reminder)/i,
+  ack: /understand|makes sense|totally|fair|i hear you|great question|good question|appreciate|that.?s (real|valid|smart|reasonable)|i get (it|that)|of course|absolutely|no problem|sorry (to hear|that)/i,
+  recap: /recap|so (we.?re|you.?re) (set|booked)|you.?re (all )?set|you.?ll get|you will get|confirmation|reminder|look out for|see you|talk (to you )?(then|soon)|have a (great|good)/i,
+  promise: /guarantee|you (will|.?ll) (make|earn|be making|replace)|make (your|the) money back|you.?ll (definitely|for sure)|(\$|\d+)\s?k? (a|per) month (for sure|guaranteed)|promise you|in (30|60|90|thirty|sixty|ninety) days you.?ll|done in (a|one|two) (week|weeks)|passive income/i,
+  disqualify: /not (the right )?(a )?fit|not a job|not hiring|wouldn.?t be (right|fair)|not the right (time|program)|resources|recommend (you|starting)|best (thing )?for you right now/i,
+  price: /price|cost|\$\d|dollars|how much (is|does)|investment is/i,
+};
+function prSays(re, t) { return re.test(String(t || '')); }
+function prScripted(p, history, state) {
+  state = Object.assign({ asked: {}, oi: 0, active: '', tries: 0, done: [], booked: false, confirmed: false, end: false, rude: 0 }, state || {});
+  const reps = history.filter(h => h.who === 'rep');
+  const last = reps.length ? reps[reps.length - 1].text : '';
+  if (!last) return { text: p.a.open, state };
+  const says = k => prSays(PR_INTENT[k], last);
+  const objsLeft = p.o.filter(o => !state.done.includes(o.id));
+  // an objection is open: did this line handle it?
+  if (state.active) {
+    const o = p.o.find(x => x.id === state.active);
+    const lands = new RegExp(o.lands, 'i').test(last) && (says('ack') || p.level <= 5 || state.tries > 0);
+    if (lands) {
+      state.done.push(o.id); state.active = ''; state.tries = 0;
+      if (o.type === 'not_fit') { state.end = true; return { text: o.accept + ' [END]', state, end: true }; }
+      if (o.when === 'book' && reps.some(r => PR_DAYTIME.test(r.text))) state.booked = true;
+      return { text: o.accept, state };
+    }
+    state.tries++;
+    if (state.tries === 1) return { text: o.push, state };
+    if (p.level >= 11 && state.tries >= 3) { state.end = true; return { text: "You know what, I don't think this is for me. Thanks for calling. [END]", state, end: true }; }
+    return { text: state.tries === 2 ? "I'm still not sure about that." : 'Hm.', state };
+  }
+  if (p.fit === false && says('disqualify')) { state.end = true; return { text: "Oh. Okay, thank you for being honest with me. [END]", state, end: true }; }
+  // objections that come up early, at the transition to the call with Errol, or at booking
+  const trigger = (when) => { const o = objsLeft.find(x => x.when === when); if (o) { state.active = o.id; state.tries = 0; return { text: o.line, state }; } return null; };
+  if (reps.length >= 2) { const r = trigger('early'); if (r) return r; }
+  if (says('price')) return { text: p.a.price, state };
+  if (state.booked && state.confirmed && (says('recap') || /\b(bye|have a (great|good))\b/i.test(last))) { state.end = true; return { text: p.a.bye + ' [END]', state, end: true }; }
+  if (says('confirm') && state.booked) { state.confirmed = true; return { text: p.a.confirm, state }; }
+  if (says('confirm') && !state.booked) return { text: p.a.times, state };
+  // qualifying and discovery questions get a straight answer before any talk of the call
+  const order = ['payoff', 'whyNow', 'goal', 'timeline', 'time', 'decision', 'commit', 'business', 'background'];
+  if (!PR_DAYTIME.test(last)) for (const k of order) if (says(k) && !state.asked[k]) { state.asked[k] = 1; return { text: p.a[k], state }; }
+  if (says('book') && PR_DAYTIME.test(last)) {
+    const r = trigger('book') || trigger('transition'); if (r) return r;
+    state.booked = true; return { text: p.a.booked, state };
+  }
+  if (says('book') || says('transition')) {
+    const r = trigger('transition'); if (r) return r;
+    if (says('book')) { const r2 = trigger('book'); if (r2) return r2; return { text: p.a.times, state }; }
+    return { text: "Okay. What would that call look like?", state };
+  }
+  for (const k of order) if (says(k)) { state.asked[k] = 1; return { text: p.a[k], state }; }
+  if (state.booked && says('recap')) { state.end = true; return { text: p.a.bye + ' [END]', state, end: true }; }
+  if (says('greet') && reps.length <= 2) return { text: p.level >= 11 ? 'Hi.' : "Hi, yes, I filled out the form. How are you?", state };
+  return { text: p.level >= 11 ? 'Okay.' : p.level >= 6 ? 'Okay. So what is this exactly?' : 'Okay, sure.', state };
+}
+
+// ---- live fill: which steps happened and what the hand-off fields say so far ----
+function prBasicAssist(p, history) {
+  const steps = {}, fields = {};
+  let prev = '';
+  const reps = history.filter(h => h.who === 'rep').map(h => h.text);
+  const all = reps.join(' \n ');
+  if (reps.length && (prSays(PR_INTENT.greet, reps[0]) || prSays(new RegExp(p.name.split(' ')[0], 'i'), reps[0]))) steps.rapport = true;
+  if (prSays(PR_INTENT.background, all) || prSays(PR_INTENT.business, all)) steps.discovery = true;
+  if ((prSays(PR_INTENT.goal, all) ? 1 : 0) + (prSays(PR_INTENT.timeline, all) ? 1 : 0) + (prSays(PR_INTENT.whyNow, all) ? 1 : 0) >= 2) steps.chunk = true;
+  if (prSays(PR_INTENT.payoff, all)) steps.payoff = true;
+  if (prSays(PR_INTENT.transition, all)) steps.transition = true;
+  if ((prSays(PR_INTENT.time, all) ? 1 : 0) + (prSays(PR_INTENT.decision, all) ? 1 : 0) + (prSays(PR_INTENT.commit, all) ? 1 : 0) >= 2) steps.qualify = true;
+  if (prSays(PR_INTENT.book, all) && prSays(PR_INTENT.bookTerms, all)) steps.book = true;
+  if (prSays(PR_INTENT.recap, all) || prSays(PR_INTENT.confirm, all)) steps.handoff = true;
+  // fields come from the prospect's answer right after a setter question
+  history.forEach(h => {
+    if (h.who === 'rep') { prev = h.text; return; }
+    const t = h.text.replace(/\s*\[END\]\s*$/, '');
+    const isObj = p.o.some(x => t.indexOf(x.line.slice(0, 25)) === 0 || t.indexOf(x.push.slice(0, 25)) === 0);
+    const map = [['business', 'desiredBusiness'], ['goal', 'goals'], ['whyNow', 'whyNow'], ['timeline', 'timeline'], ['time', 'timeAvailable'], ['decision', 'decisionMakers'], ['commit', 'commitment']];
+    if (!isObj) for (const [k, f] of map) if (prSays(PR_INTENT[k], prev) && !fields[f]) { fields[f] = t.slice(0, 200); break; }
+    const o = p.o.find(x => t.indexOf(x.line.slice(0, 25)) === 0);
+    if (o && !fields.mainObjection) fields.mainObjection = p.facts.mainObjection;
+    if (prSays(PR_INTENT.book, prev) && /\b(works|perfect|okay|sure|fine|copy that|put me down|let.?s do)\b/i.test(t) && /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\b|\d/i.test(prev)) fields.appointment = (prev.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)\b[^.?!]{0,30}/i) || [prev.slice(0, 60)])[0];
+    if (prSays(PR_INTENT.confirm, prev) && /\byes\b|i.?ll be (there|on)|we.?ll be there/i.test(t)) fields.humanConfirm = 'YES';
+  });
+  return { steps, fields };
+}
+async function prAssist(env, p, history) {
+  const basic = prBasicAssist(p, history);
+  if (!history.length) return basic;
+  const sys = 'You watch a practice booking call between a SETTER and a prospect and fill in the setter\'s desk. Reply with JSON only, no other text: ' +
+    '{"steps":{"rapport":bool,"discovery":bool,"chunk":bool,"payoff":bool,"transition":bool,"qualify":bool,"book":bool,"handoff":bool},' +
+    '"fields":{"desiredBusiness":"","goals":"","whyNow":"","timeline":"","timeAvailable":"","decisionMakers":"","commitment":"","mainObjection":"","appointment":"","humanConfirm":""},' +
+    '"objection":"the objection open right now in a few words, or empty","next":"one short line the setter could say next, in plain spoken English"}. ' +
+    'Steps: ' + PR_STEPS.map(s => s.id + ' = ' + s.label + ' (' + s.hint + ')').join('; ') + '. Mark a step true only when it clearly happened. ' +
+    'Fields: short plain facts from what the PROSPECT said (empty if not said yet). humanConfirm is "YES" only if the prospect clearly said yes they will attend. Never suggest a price or an income promise in "next".';
+  try {
+    const out = await prLLM(env, { system: sys, messages: [{ role: 'user', content: prTranscript(history, p) }], maxTokens: 700, model: env.PRACTICE_MODEL || PR_TALK_MODEL, temperature: 0 });
+    const j = prJsonFrom(out);
+    if (!j) return basic;
+    const steps = Object.assign({}, basic.steps), fields = Object.assign({}, basic.fields);
+    PR_STEPS.forEach(s => { if (j.steps && j.steps[s.id] === true) steps[s.id] = true; });
+    PR_FIELDS.forEach(f => { const v = j.fields && j.fields[f.id]; if (v && String(v).trim()) fields[f.id] = String(v).slice(0, 240); });
+    return { steps, fields, objection: String(j.objection || '').slice(0, 160), next: String(j.next || '').slice(0, 240), by: 'ai' };
+  } catch (e) { return Object.assign(basic, { note: 'basic' }); }
+}
+
+// ---- the score after the call ----
+function prBasicScore(p, history, live) {
+  const reps = history.filter(h => h.who === 'rep');
+  const fill = prBasicAssist(p, history);
+  const steps = Object.assign({}, fill.steps, (live && live.steps) || {});
+  const fields = Object.assign({}, fill.fields, (live && live.fields) || {});
+  const all = reps.map(r => r.text).join(' \n ');
+  const quote = (re) => { const r = reps.find(x => re.test(x.text)); return r ? r.text.slice(0, 220) : ''; };
+  const first = reps[0] ? reps[0].text.slice(0, 220) : '';
+  const objLines = history.filter(h => h.who === 'prospect' && p.o.some(o => h.text.indexOf(o.line.slice(0, 25)) === 0)).length;
+  // objections the prospect let go (their accept line appeared)
+  const handled = p.o.filter(o => history.some(h => h.who === 'prospect' && h.text.indexOf(o.accept.slice(0, 25)) === 0)).length;
+  const booked = !!fields.appointment || history.some(h => h.who === 'prospect' && p.a.booked && h.text.indexOf(p.a.booked.slice(0, 18)) === 0);
+  const confirmed = fields.humanConfirm === 'YES';
+  const parts = [];
+  const add = (id, got, said, better) => { const r = PR_RUBRIC.find(x => x.id === id); parts.push({ id, label: r.label, max: r.max, score: Math.max(0, Math.min(r.max, Math.round(got * r.max))), said, better }); };
+  add('open', (steps.rapport ? 0.6 : 0.2) + (prSays(new RegExp(p.name.split(' ')[0], 'i'), first) ? 0.2 : 0) + (prSays(/minute|quick|reason I.?m calling|calling (about|because)|your application/i, all) ? 0.2 : 0), first,
+    'Hi ' + p.name.split(' ')[0] + ", it's Andrae with The Boss Maker. You filled out an application about building a business from your experience. Do you have a few minutes? I just want to learn about what you're building.");
+  const discHits = ['background', 'business', 'goal', 'whyNow', 'timeline'].filter(k => prSays(PR_INTENT[k], all)).length;
+  add('disc', discHits / 5, quote(PR_INTENT.business) || quote(PR_INTENT.background) || first,
+    'What would the business look like a year from now if it worked? What number would make it worth it, and why now?');
+  const qualHits = ['time', 'decision', 'commit'].filter(k => prSays(PR_INTENT[k], all)).length;
+  add('qual', qualHits / 3, quote(PR_INTENT.commit) || quote(PR_INTENT.time) || '',
+    "Errol's program is a paid program. If you two find it's the right fit, are you in a spot to invest in it? And is anyone else part of that decision?");
+  add('value', (steps.payoff ? 0.5 : 0) + (steps.transition ? 0.5 : 0), quote(PR_INTENT.transition) || quote(PR_INTENT.payoff) || '',
+    'What would it mean for you if this was running in 60 days? ... That is exactly what the call with Errol is for: he maps out a plan for your business, not a pitch.');
+  add('obj', p.o.length ? (objLines ? handled / p.o.length : 0.5) : 1, (() => { const i = history.findIndex(h => h.who === 'prospect' && p.o.some(o => h.text.indexOf(o.line.slice(0, 25)) === 0)); const r = i >= 0 ? history.slice(i + 1).find(h => h.who === 'rep') : null; return r ? r.text.slice(0, 220) : ''; })(),
+    'Acknowledge it first ("That makes sense"), answer it honestly in one or two sentences, check it landed ("Does that help?"), then move on.');
+  add('book', booked ? (steps.book ? 1 : 0.6) : 0.1, quote(PR_INTENT.book) || '',
+    "Errol needs the full 45 minutes, somewhere quiet and at a computer. I have Thursday at 7 or Friday at noon, your time. Which works better?");
+  add('conf', (confirmed ? 0.6 : 0) + (prSays(PR_INTENT.recap, all) ? 0.4 : 0), quote(PR_INTENT.confirm) || quote(PR_INTENT.recap) || '',
+    "So you're set for Thursday at 7 Eastern with Errol. You'll get a text to confirm. You're going to make it, right?");
+  // Not a fit: a kind, honest no is the right outcome, so it earns the booking and close points.
+  if (p.fit === false) { const dq = prSays(PR_INTENT.disqualify, all); parts.forEach(x => { if (x.id === 'qual') x.score = dq ? x.max : Math.min(x.score, 6); if (dq && !booked && (x.id === 'book' || x.id === 'conf')) { x.score = x.max; x.better = ''; } }); }
+  const redlines = PR_REDLINES.map(r => {
+    if (r.id === 'promise') { const q = quote(PR_INTENT.promise); return { id: r.id, label: r.label, hit: !!q, quote: q }; }
+    if (r.id === 'nonfit') { const hit = p.fit === false && booked; return { id: r.id, label: r.label, hit, quote: hit ? quote(PR_INTENT.book) : '' }; }
+    return { id: r.id, label: r.label, hit: false, quote: '' };
+  });
+  return { parts, redlines, booked, steps, fields };
+}
+async function prScore(env, p, history, live) {
+  const basic = prBasicScore(p, history, live);
+  const sys = 'You score a PRACTICE booking call for a Boss Maker setter (appointment setter) and coach them. Be fair, specific and kind; quote the setter exactly. ' +
+    'The setter\'s steps: ' + PR_STEPS.map(s => s.label + ' (' + s.hint + ')').join('; ') + '. ' +
+    'House rules: never give a price (Errol covers the investment on the call), never promise income, results, hours or build speed, objections go acknowledge, answer honestly, check it landed, move on. ' +
+    'A booking needs: full 45 minutes, quiet, at a computer, day, time and time zone, and a clear YES that they will be there. Respectfully not booking someone who is not a fit is good work. ' +
+    'Scorecard (100 points, target 85): ' + PR_RUBRIC.map(r => r.id + ' = ' + r.label + ' (' + r.max + ')').join('; ') + '. Red lines: ' + PR_REDLINES.map(r => r.id + ' = ' + r.label).join('; ') + '. ' +
+    'This prospect: ' + p.name + ', difficulty ' + p.tier + '. ' + p.persona + (p.fit === false ? ' This prospect is NOT a fit (wants a job, cannot invest): the right outcome is a kind no, not a booking.' : '') + ' Their objections: ' + p.o.map(o => o.type).join(', ') + '. ' +
+    'Reply with JSON only: {"parts":[{"id":"open","score":0,"said":"exact setter quote that best shows this part, or empty if missing","better":"a better line the setter could say, spoken English, 1-2 sentences","why":"one short reason"}, ...all 7 ids], ' +
+    '"redlines":[{"id":"promise","hit":false,"quote":""},{"id":"nonfit","hit":false,"quote":""},{"id":"fakeconfirm","hit":false,"quote":""}], "booked":bool, "summary":"two sentences: what went well, the one thing to fix next", "top":["three short coaching tips"]}. No em dashes.';
+  try {
+    const out = await prLLM(env, { system: sys, messages: [{ role: 'user', content: prTranscript(history, p) }], maxTokens: 2500, model: env.PRACTICE_SCORE_MODEL || PR_SCORE_MODEL, temperature: 0.2 });
+    const j = prJsonFrom(out);
+    if (!j || !Array.isArray(j.parts)) return Object.assign(basic, { by: 'basic' });
+    const parts = PR_RUBRIC.map(r => {
+      const x = j.parts.find(q => q && q.id === r.id) || {};
+      const b = basic.parts.find(q => q.id === r.id);
+      const score = Math.max(0, Math.min(r.max, Math.round(Number(x.score))));
+      return { id: r.id, label: r.label, max: r.max, score: isFinite(score) ? score : b.score, said: String(x.said || '').slice(0, 300), better: String(x.better || b.better).slice(0, 300), why: String(x.why || '').slice(0, 200) };
+    });
+    const redlines = PR_REDLINES.map(r => { const x = (j.redlines || []).find(q => q && q.id === r.id) || {}; return { id: r.id, label: r.label, hit: x.hit === true, quote: String(x.quote || '').slice(0, 300) }; });
+    return { parts, redlines, booked: j.booked === true, summary: String(j.summary || '').slice(0, 600), top: (Array.isArray(j.top) ? j.top : []).slice(0, 3).map(t => String(t).slice(0, 200)), steps: basic.steps, fields: Object.assign({}, basic.fields, (live && live.fields) || {}), by: 'ai' };
+  } catch (e) { return Object.assign(basic, { by: 'basic' }); }
+}
+
+let prReady = false;
+async function prSetup(env) {
+  if (prReady || !env.DB) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+  prReady = true;
+}
+async function practiceRoute(request, env, url, parts, user) {
+  const sub = parts[2] || '';
+  const me = inboxWho(user, env);
+  const body = request.method === 'POST' && sub !== 'transcribe' ? await request.json().catch(() => ({})) : {};
+  const lib = await prLoad(env, url.origin);
+  const p = body.prospectId ? prFind(lib, String(body.prospectId)) : null;
+  if (['reply', 'assist', 'score', 'tts'].includes(sub) && !p) return json({ error: 'Pick a practice prospect.' }, 400);
+  if (sub === 'caps' && request.method === 'GET') {
+    let name = ''; try { if (env.DB) name = await inboxName(env, me); } catch (e) { }
+    return json({ ai: !!(env.ANTHROPIC_API_KEY || env.AI), aiBy: env.ANTHROPIC_API_KEY ? 'claude' : env.AI ? 'workers-ai' : '', voice: !!env.ELEVENLABS_API_KEY, whisper: !!env.AI, admin: prIsAdmin(user), me, name, store: !!env.DB, version: PRACTICE_VERSION });
+  }
+  if (sub === 'prospects' && request.method === 'GET') {
+    return json({ prospects: lib.active.map(prPublic), retired: lib.all.filter(x => !lib.active.includes(x)).map(x => ({ id: x.id, name: x.name, difficulty: x.difficulty })), from: lib.from, steps: PR_STEPS, rubric: PR_RUBRIC.map(r => ({ id: r.id, label: r.label, max: r.max })), redlines: PR_REDLINES, fields: PR_FIELDS, target: 85 });
+  }
+  if (sub === 'reply' && request.method === 'POST') {
+    const history = prClean(body.history);
+    let text = null, state = body.state || {}, by = 'script';
+    if (history.length && (env.ANTHROPIC_API_KEY || env.AI)) {
+      try { text = await prLLM(env, { system: prSystem(p), messages: prMessages(history, p), maxTokens: 220, model: env.PRACTICE_MODEL || PR_TALK_MODEL, temperature: 0.8 }); by = 'ai'; }
+      catch (e) { text = null; }
+    }
+    if (!text) { const r = prScripted(p, history, state); text = r.text; state = r.state; by = 'script'; }
+    const end = /\[END\]\s*$/.test(text);
+    text = text.replace(/\s*\[END\]\s*$/, '').replace(/^["']|["']$/g, '').replace(/\*[^*]{1,60}\*/g, '').trim();
+    return json({ text: text || '...', state, end, by });
+  }
+  if (sub === 'assist' && request.method === 'POST') {
+    const history = prClean(body.history);
+    return json(await prAssist(env, p, history));
+  }
+  if (sub === 'score' && request.method === 'POST') {
+    const history = prClean(body.history);
+    if (history.filter(h => h.who === 'rep').length < 2) return json({ error: 'Say a few lines first. There is not enough of a call to score yet.' }, 400);
+    const s = await prScore(env, p, history, body.live || {});
+    const total = s.parts.reduce((a, x) => a + x.score, 0);
+    const run = {
+      id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), desk: 'setter', practice: true,
+      rep: me, repName: env.DB ? await inboxName(env, me).catch(() => me) : me, prospectId: p.id, prospectName: p.name, level: p.level, tier: p.tier,
+      total, target: 85, passed: total >= 85 && !s.redlines.some(r => r.hit), parts: s.parts, redlines: s.redlines, booked: !!s.booked,
+      summary: s.summary || '', top: s.top || [], fields: s.fields, steps: s.steps, scoredBy: s.by || 'basic',
+      startedAt: String(body.startedAt || ''), at: new Date().toISOString(), minutes: body.startedAt ? Math.max(0, Math.round((Date.now() - Date.parse(body.startedAt)) / 60000)) : null,
+      transcript: history.map(h => ({ who: h.who, text: h.text.slice(0, 600) })).slice(-60), version: String(body.version || '').slice(0, 40),
+    };
+    if (env.DB) {
+      await prSetup(env);
+      await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('practice_runs', run.id, JSON.stringify(run), run.at, user).run();
+    }
+    return json({ run, saved: !!env.DB });
+  }
+  if (sub === 'history' && request.method === 'GET') {
+    if (!env.DB) return json({ runs: [], note: 'No shared store on this desk.' });
+    await prSetup(env);
+    const want = (url.searchParams.get('rep') || '').toLowerCase();
+    const admin = prIsAdmin(user);
+    const { results } = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'practice_runs' ORDER BY updated_at DESC LIMIT 400").all();
+    let runs = (results || []).map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } }).filter(r => r && r.desk === 'setter');
+    if (!admin) runs = runs.filter(r => r.rep === me);
+    else if (want) runs = runs.filter(r => r.rep === inboxWho(want, env));
+    return json({ runs: runs.map(r => Object.assign({}, r, { transcript: undefined })), admin });
+  }
+  if (sub === 'run' && request.method === 'GET' && parts[3]) {
+    if (!env.DB) return json({ error: 'No shared store.' }, 404);
+    const r = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'practice_runs' AND id = ?").bind(parts[3]).first();
+    if (!r) return json({ error: 'Not found' }, 404);
+    const run = JSON.parse(r.data);
+    if (run.rep !== me && !prIsAdmin(user)) return json({ error: 'Not found' }, 404);
+    return json({ run });
+  }
+  if (sub === 'tts' && request.method === 'POST') {
+    if (!env.ELEVENLABS_API_KEY) return json({ error: 'No ElevenLabs key yet. Using the browser voice.' }, 404);
+    const text = String(body.text || '').slice(0, 600);
+    if (!text.trim()) return json({ error: 'Nothing to say.' }, 400);
+    const res = await fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(prVoiceFor(env, p)) + '?output_format=mp3_44100_64', {
+      method: 'POST', headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'content-type': 'application/json', accept: 'audio/mpeg' },
+      body: JSON.stringify({ text, model_id: env.ELEVENLABS_MODEL || 'eleven_flash_v2_5', voice_settings: { stability: 0.45, similarity_boost: 0.8 } }),
+    });
+    if (!res.ok) { const t = await res.text().catch(() => ''); return json({ error: 'ElevenLabs said ' + res.status + (t ? ': ' + t.slice(0, 160) : '') }, 502); }
+    return new Response(res.body, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store' } });
+  }
+  if (sub === 'transcribe' && request.method === 'POST') {
+    if (!env.AI) return json({ error: 'No speech-to-text on this desk yet.' }, 404);
+    const buf = await request.arrayBuffer();
+    if (!buf.byteLength) return json({ text: '' });
+    if (buf.byteLength > 8 * 1024 * 1024) return json({ error: 'Too long.' }, 413);
+    let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: btoa(bin), language: 'en' });
+    return json({ text: String((r && r.text) || '').trim() });
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
+// Feedback button (both desks write here; Closing Desk uses the same coll and the same message to Errol).
+async function feedbackRoute(request, env, url, parts, user) {
+  if (!env.DB) return json({ error: 'Feedback could not be saved (no shared store on this desk).' }, 503);
+  await prSetup(env);
+  const me = inboxWho(user, env);
+  if (request.method === 'POST') {
+    const b = await request.json().catch(() => ({}));
+    const text = String(b.text || '').trim().slice(0, 4000);
+    if (!text) return json({ error: 'Write what you would change first.' }, 400);
+    const now = new Date().toISOString();
+    const name = await inboxName(env, me).catch(() => me);
+    const item = { id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), desk: 'setter', rep: me, repName: name, text, screen: String(b.screen || '').slice(0, 80), version: String(b.version || '').slice(0, 60), runId: String(b.runId || '').slice(0, 40), at: now };
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)').bind('feedback', item.id, JSON.stringify(item), now, user).run();
+    // Tell Errol in the Team inbox (the desks' own message channel), so it reaches him like any team message.
+    let told = false;
+    try {
+      await inboxSetup(env);
+      const msg = 'Feedback (Setter Desk' + (item.version ? ' ' + item.version : '') + (item.screen ? ', ' + item.screen : '') + '): ' + text;
+      await env.DB.prepare('INSERT INTO inbox (id, to_addr, from_addr, from_name, kind, body, meet, audio, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), PR_ADMIN, me, name, 'text', msg.slice(0, 8000), '', null, now).run();
+      await env.DB.prepare('INSERT INTO events (at, who, desk, type, ref, data) VALUES (?, ?, ?, ?, ?, ?)').bind(now, me, 'setter', 'feedback', item.id, '{}').run();
+      told = true;
+    } catch (e) { }
+    return json({ ok: true, id: item.id, told });
+  }
+  if (request.method === 'GET') {
+    if (!prIsAdmin(user)) return json({ error: 'Only Errol can read all feedback.' }, 403);
+    const { results } = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'feedback' ORDER BY updated_at DESC LIMIT 300").all();
+    return json({ items: (results || []).map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } }).filter(Boolean) });
+  }
+  return json({ error: 'Not found' }, 404);
+}

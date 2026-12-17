@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice calls · Setter Desk</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=DM+Sans:opsz,wght@9..40,400..800&display=swap">
+<style>
+:root{
+  --bg:#f6f1e6; --surface:#fdfbf4; --ink:#241e12; --body:#5a4e33; --muted:#8c7f60;
+  --accent:#8a6d1f; --line:#ded2b4; --crit:#a43c2a; --ok:#3f6b4f; --chip:#efe7d2;
+  --prac:#2f4f7a; --pracbg:#e7eef8;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#171309; --surface:#201a0e; --ink:#f1ead6; --body:#c9bd9f; --muted:#978a69;
+  --accent:#c79b33; --line:#3b3320; --crit:#d2654f; --ok:#7fa98c; --chip:#2b2414;
+  --prac:#9cc0ee; --pracbg:#1b2638; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 'DM Sans',Verdana,sans-serif}
+h1,h2,h3{font-family:'Libre Baskerville',Georgia,serif;margin:0}
+h1{font-size:26px} h2{font-size:18px} h3{font-size:15px}
+button{font:inherit;cursor:pointer}
+a{color:var(--accent)}
+.banner{background:var(--prac);color:#fff;padding:8px 18px;font-weight:700;letter-spacing:.06em;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.banner small{font-weight:500;letter-spacing:0;opacity:.9}
+.banner .sp{flex:1}
+.banner a{color:#fff}
+.wrap{max-width:1240px;margin:0 auto;padding:18px}
+.top{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.top .sp{flex:1}
+.tabs{display:flex;gap:6px}
+.tab{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 14px;border-radius:20px}
+.tab[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip{display:inline-block;font-size:12px;padding:2px 9px;border-radius:12px;background:var(--chip);color:var(--body)}
+.chip.ok{background:#e3f1e7;color:#24583a} .chip.warn{background:#fbeedd;color:#7a4b10}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:16px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.list h3{margin:12px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);font-family:'DM Sans',sans-serif}
+.pros{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid transparent;background:none;color:var(--ink);padding:8px;border-radius:9px}
+.pros:hover{background:var(--chip)}
+.pros[aria-current="true"]{border-color:var(--accent);background:var(--chip)}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.av.f{background:#f3dfe6;color:#7d2e4a} .av.m{background:#dde7f3;color:#24406b}
+.pros .nm{font-weight:600}
+.pros .sub{font-size:12px;color:var(--muted)}
+.pros .best{margin-left:auto;font-size:12px;font-weight:700}
+.best.pass{color:var(--ok)} .best.low{color:var(--crit)}
+.appl{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 16px;margin:10px 0}
+.appl dt{font-size:12px;color:var(--muted)} .appl dd{margin:0;font-weight:600}
+.btn{border:0;border-radius:9px;padding:10px 18px;font-weight:700}
+.btn.go{background:var(--ok);color:#fff} .btn.stop{background:var(--crit);color:#fff}
+.btn.plain{background:var(--chip);color:var(--ink)}
+.btn:disabled{opacity:.5;cursor:default}
+.tip{font-size:13px;color:var(--muted)}
+.call{display:grid;grid-template-columns:1fr 320px;gap:14px;margin-top:12px}
+@media (max-width:1050px){.call{grid-template-columns:1fr}}
+.feed{height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg)}
+.ln{margin:6px 0;max-width:85%;padding:8px 11px;border-radius:12px}
+.ln.rep{margin-left:auto;background:var(--ink);color:var(--bg);border-bottom-right-radius:3px}
+.ln.prospect{background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:3px}
+.ln .who{font-size:11px;opacity:.7;display:block}
+.ln.interim{opacity:.55;font-style:italic}
+.mic{display:flex;align-items:center;gap:10px;margin:10px 0;flex-wrap:wrap}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--muted)}
+.dot.on{background:#d33;animation:pulse 1.2s infinite} .dot.talk{background:var(--prac)}
+@keyframes pulse{50%{opacity:.35}}
+.type{display:flex;gap:8px} .type input{flex:1;padding:9px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit}
+.steps li{list-style:none;padding:5px 0 5px 26px;position:relative;color:var(--muted)}
+.steps{padding:0;margin:6px 0}
+.steps li::before{content:"";position:absolute;left:2px;top:8px;width:14px;height:14px;border-radius:50%;border:2px solid var(--line)}
+.steps li.done{color:var(--ink);font-weight:600}
+.steps li.done::before{background:var(--ok);border-color:var(--ok)}
+.fields dt{font-size:12px;color:var(--muted);margin-top:6px} .fields dd{margin:0;min-height:1.2em}
+.fields dd.new{animation:flash 1.4s} @keyframes flash{0%{background:#fff3c4}100%{background:transparent}}
+.hint{background:var(--pracbg);color:var(--prac);border-radius:9px;padding:8px 10px;font-size:13px;margin-top:8px}
+.score .big{font-size:44px;font-weight:800;font-family:'Libre Baskerville',serif}
+.score .row{border-top:1px solid var(--line);padding:10px 0}
+.score .row .h{display:flex;justify-content:space-between;font-weight:700}
+.bar{height:6px;background:var(--chip);border-radius:3px;margin:5px 0}
+.bar i{display:block;height:100%;border-radius:3px;background:var(--ok)}
+.said{font-size:14px;color:var(--body);margin:4px 0} .better{font-size:14px;color:var(--ok);margin:4px 0}
+.red{background:#fbe6e1;color:#7a2416;border-radius:8px;padding:8px 10px;margin:6px 0}
+@media (prefers-color-scheme: dark){.red{background:#3a1a14;color:#f1b8aa}}
+table{width:100%;border-collapse:collapse;font-size:14px} th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="banner">PRACTICE MODE <small>Made-up prospects. Nothing here touches HighLevel, sends a text or makes a call.</small><span class="sp"></span><a href="/">Back to the desk</a></div>
+<div class="wrap">
+  <div class="top">
+    <div><p class="muted" style="margin:0;font-size:12px;letter-spacing:.16em;text-transform:uppercase">Setter Desk</p><h1>Practice calls</h1>
+      <p class="tip" id="who" style="margin:4px 0 0">Talk out loud with a practice prospect. The desk listens, fills in as you go, and scores the call.</p></div>
+    <span class="sp"></span>
+    <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true" data-tab="practice">Practice</button><button class="tab" role="tab" aria-selected="false" data-tab="history">My scores</button></div>
+  </div>
+  <div id="caps" class="tip" style="margin-bottom:10px"></div>
+
+  <section id="tab-practice">
+    <div class="grid">
+      <aside class="card list" id="list"><p class="muted">Loading prospects...</p></aside>
+      <main>
+        <div class="card" id="pick"><h2>Pick a prospect to start</h2><p class="tip">Start with an easy one. Aim for 85 or better, then move up. Use headphones so the prospect's voice doesn't feed back into your mic.</p></div>
+        <div class="card hidden" id="stage">
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <div class="av" id="st-av"></div>
+            <div><h2 id="st-name"></h2><div class="tip" id="st-sub"></div></div>
+            <span class="sp" style="flex:1"></span>
+            <span class="chip" id="st-tier"></span>
+          </div>
+          <dl class="appl" id="st-app"></dl>
+          <div id="st-start"><button class="btn go" id="start">Start the call</button> <label class="tip" style="margin-left:10px"><input type="checkbox" id="hints" checked> Show tips while I talk</label>
+            <p class="tip" style="margin-top:8px">They pick up when you start. Talk the way you would on a real call. You can also type a line if the mic isn't working.</p></div>
+          <div id="st-call" class="hidden">
+            <div class="call">
+              <div>
+                <div class="feed" id="feed" aria-live="polite"></div>
+                <div class="mic"><span class="dot" id="dot"></span><span id="micstate" class="tip">Mic off</span><span style="flex:1"></span>
+                  <button class="btn plain hidden" id="ptt">Hold to talk</button><button class="btn plain" id="pause">Pause mic</button><button class="btn stop" id="end">End call and score it</button></div>
+                <form class="type" id="typeform"><input id="typein" placeholder="Or type what you'd say, then Enter" autocomplete="off"><button class="btn plain">Say it</button></form>
+              </div>
+              <aside class="card" style="padding:12px">
+                <h3>Call steps</h3><ul class="steps" id="steps"></ul>
+                <h3 style="margin-top:10px">Hand-off notes (practice only)</h3><dl class="fields" id="fields"></dl>
+                <div class="hint hidden" id="hint"></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+        <div class="card score hidden" id="score"></div>
+      </main>
+    </div>
+  </section>
+
+  <section id="tab-history" class="hidden">
+    <div class="card">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2>Scores over time</h2><span style="flex:1"></span><select id="repsel" class="hidden"></select></div>
+      <div id="trend" style="margin:12px 0"></div>
+      <div id="runs"><p class="muted">Loading...</p></div>
+    </div>
+  </section>
+</div>
+<script>window.BM_SCREEN = 'Practice';</script>
+<script src="/practice.js" defer></script>
+<script src="/feedback.js" defer></script>
+</body>
+</html>
