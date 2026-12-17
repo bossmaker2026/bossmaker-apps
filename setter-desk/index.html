@@ -34,7 +34,7 @@
 .bmlane:hover{border-color:var(--accent);color:var(--accent)}
 .bmlane.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .bmtabbed #qrows{max-height:calc(100vh - 300px);min-height:220px;overflow-y:auto;padding:2px 6px 2px 2px;scrollbar-gutter:stable}
-.bmtabbed #qrows[data-f="now"] .qrow:not([data-g="now"]),.bmtabbed #qrows[data-f="reply"] .qrow:not([data-g="reply"]),.bmtabbed #qrows[data-f="confirm"] .qrow:not([data-g="confirm"]),.bmtabbed #qrows[data-f="recovery"] .qrow:not([data-g="recovery"]),.bmtabbed #qrows[data-f="other"] .qrow:not([data-g="other"]){display:none}
+.bmtabbed #qrows[data-f="calls"] .qrow:not([data-g="calls"]),.bmtabbed #qrows[data-f="errol"] .qrow:not([data-g="errol"]),.bmtabbed #qrows[data-f="now"] .qrow:not([data-g="now"]),.bmtabbed #qrows[data-f="reply"] .qrow:not([data-g="reply"]),.bmtabbed #qrows[data-f="confirm"] .qrow:not([data-g="confirm"]),.bmtabbed #qrows[data-f="recovery"] .qrow:not([data-g="recovery"]),.bmtabbed #qrows[data-f="other"] .qrow:not([data-g="other"]){display:none}
 .bmtabbed .qrow .do{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 .bmtabbed .qrow .do.full{display:block;overflow:visible}
 .bmobj-all{margin:0 0 8px}
@@ -453,14 +453,14 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <p class="eyebrow">The Boss Maker</p>
     <h1>Setter Desk</h1>
     <p class="sub" style="margin:4px 0 0">One screen for the shift: speed to lead, confirmations, saves, and the scorecard.</p>
-    <p class="truth">HighLevel is the source of truth. This desk does NOT update GHL — log every action in the contact record too.</p>
+    <p class="truth">HighLevel is the source of truth. The desk saves your hand-off fields, priority flags and the messages you send to the HighLevel contact; log anything else in the contact record too.</p>
   </div>
   <div class="clockbox">
     <button type="button" class="howbtn" id="howbtn" aria-haspopup="dialog" aria-controls="howto"><span class="q" aria-hidden="true">?</span>How to use</button>
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.15.0— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v3.0.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -665,6 +665,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     </ul>
   </div>
   <p class="truth" style="margin:8px 0 12px">In a <b>Sendblue iMessage</b> thread (new /apply leads), use these scripts freely: no SMS Optin needed. <b>HighLevel SMS</b> (backlog and recovery leads) goes only to contacts with <b>SMS consent</b>. No consent: send the same words by email, all parts in one email with the link included (subject: "Your Boss Maker application"). Replying to someone who texted you first is fine, inside that conversation only. A STOP or "stop contacting me" ends that channel for good.</p>
+  <p class="truth" style="margin:0 0 12px"><b>New in 3.0:</b> the top bar has Queue, Playbook (scripts, rules and your shift checklists), Team and Sean's calls. Open a lead and it shows beside the queue. Every change you make shows a 10-second <b>Undo</b>, and the open lead lists what you did today with an Undo button on each line. <b>Short webinar</b> in Send a message fills in the 13-minute training link for someone who has replied.</p>
   <p class="truth" style="margin:0 0 12px"><b>Sending from the desk (v2.15.0):</b> open the lead, go to <b>Send a message</b>, leave <b>Text</b> picked, write it, press <b>Send text</b>. It goes by <b>iMessage</b> when their Sendblue thread allows it, and if Sendblue refuses it, the same words go as a text from <b>(347) 801-0920</b>. The green line says which way it went. Red lines say why it can't send yet (STOP, DND, their local time, no consent, a link before they replied, a price). Every text lands in their HighLevel conversation.</p>
   <div class="script"><div class="shead"><h3>First touch (only for leads WF4 isn't messaging)</h3><span class="when">2 short texts, no link</span></div>
   <div class="stext"><div class="msg"><div class="mhead"><span class="mlabel">Message 1</span><span class="cc"></span><button class="copy" data-copy>Copy</button></div><p class="mtext">Hey [Name], it's [Your name] from The Boss Maker. Just tried calling about your application.</p></div><div class="wait">wait about 6 seconds</div><div class="msg"><div class="mhead"><span class="mlabel">Message 2</span><span class="cc"></span><button class="copy" data-copy>Copy</button></div><p class="mtext">You qualify for a call with our team. Got 2 minutes today so I can get you booked?</p></div><div class="after-note">Only after they reply:</div><div class="msg"><div class="mhead"><span class="mlabel">Link message</span><span class="cc"></span><button class="copy" data-copy>Copy</button></div><p class="mtext">Here's the link: [Booking link]</p></div></div></div>
@@ -1134,6 +1135,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
+  v3.0.0 (Dec 17, 2026): Setter Desk 3.0, on Errol's yes ("Yeah, update setter to 3.0."). Built on 2.15.0, so the Text button and everything else stays. One top bar: Queue, Playbook (On a call, Text scripts, Rules, My shift in one menu, with a Back to the queue bar), Team and Sean's calls (both were floating buttons). On a wide screen the open lead sits beside the queue. Plainer lanes: Priority, Replies, Calls, Confirms, Ask Errol. Undo on every change to a lead for 10 seconds, plus a "What you did today" list on each open lead where any change can be undone or redone later (texts, marked calls and HighLevel notes can't be taken back, and the list says so). A Short webinar button in Send a message fills in the link to the 13-minute training (https://expendable.thebossmaker.com/watch-s), only for someone who has replied. The header line no longer says the desk doesn't update HighLevel. Rollback branch: rollback-setter-desk-2.15.0.
   v2.15.0 (Dec 17, 2026): the Text button (Errol: iMessage as much as possible, through Sendblue in HighLevel). In the lead's Send a message box, "Text" is now the first choice: it goes by iMessage when the Sendblue rules allow it (their Sendblue thread, they replied), and the desk reads it back after ~6 seconds; if iMessage can't go or Sendblue refuses it, the same words go as a HighLevel text from (347) 801-0920 (SMS consent still needed). HighLevel SMS from the desk is switched on for people sending by hand (tested Dec 17: delivered and logged); Sean's automatic texts still need ENABLE_HL_SMS. Every other rule stays (120 characters, no link before a reply, no price, STOP, DND, 8 AM to 9 PM). Rollback: branch rollback-setter-desk-2.14.5.
   v2.14.5 (Dec 17, 2026): Errol's limit on v2.14.4: the video should feel important, never like a gate to the call. "Required" and "you need to" are gone; every line says please watch it because Errol builds the call around it. Rollback: v2.14.4 is commit 4d0ee42.
   v2.14.4 (Dec 17, 2026): Errol's ask: the 6-minute video is framed as required before the call, not optional. Confirm script, voicemail, backup text, and the Send what to expect email (new subject "Watch this before your call (6 minutes)") and text all say so. Rollback: v2.14.3 is commit f6d55cd.
@@ -2707,8 +2709,10 @@ if(window.claude&&window.claude.use){
   }
   if(secQ){fold(secQ.querySelector("p.sub"),"How the queue works","bmdet-how");fold(secQ.querySelector(".qform"),"Add a lead by hand","bmdet-add")}
 
-  var GROUPS=[["all","All"],["pri","Priority"],["now","Act now"],["reply","Replies"],["confirm","Calls to confirm"],["recovery","Recovery calls"],["other","Other"]];
-  var GMAP={linkreq:"reply",reply:"reply",neww:"now",qnb:"now",partial:"now",today:"now",noshow:"now",justbooked:"confirm",confirm:"confirm",confirmnow:"confirm",unmarked:"confirm",recov:"recovery",recovc:"recovery",triage:"now",triagebk:"confirm"};
+  var GROUPS=[["all","All"],["pri","Priority"],["reply","Replies"],["calls","Calls"],["confirm","Confirms"],["errol","Ask Errol"],["other","Other"]];
+  /* v3.0.0: plainer lanes. Replies, Calls, Confirms, Ask Errol. NOW keeps the old "Act now" set for the waiting red edge. */
+  var GMAP={linkreq:"reply",reply:"reply",today:"reply",neww:"calls",qnb:"calls",partial:"calls",noshow:"calls",recov:"calls",recovc:"calls",triage:"calls",justbooked:"confirm",confirm:"confirm",confirmnow:"confirm",unmarked:"confirm",triagebk:"confirm",review:"errol",stop2:"errol",paid:"errol"};
+  var NOW={neww:1,qnb:1,partial:1,today:1,noshow:1,triage:1,quickcall:1,seanpromise:1};
   var filt="all",chips={},chipbar=null;
   if(rows){
     chipbar=document.createElement("div");chipbar.className="bmlanes";
@@ -2722,7 +2726,7 @@ if(window.claude&&window.claude.use){
     rows.addEventListener("click",function(e){var t=e.target;if(t&&t.classList&&t.classList.contains("do"))t.classList.toggle("full")});
   }
   var dec0=bmDecorate;
-  bmDecorate=function(l,row,det){row.setAttribute("data-g",GMAP[l.status]||"other");return dec0(l,row,det)};
+  bmDecorate=function(l,row,det){row.setAttribute("data-g",GMAP[l.status]||"other");if(NOW[l.status])row.setAttribute("data-now","1");return dec0(l,row,det)};
 
   /* counts on the menu and the lane filters; a flashing new lead lights up the Queue item and its lane */
   function count(){
@@ -2732,13 +2736,13 @@ if(window.claude&&window.claude.use){
       g=rs[i].getAttribute("data-g")||"other";n[g]=(n[g]||0)+1;if(rs[i].hasAttribute("data-pri"))n.pri=(n.pri||0)+1;
       if(rs[i].classList.contains("bmflash")){hot[g]=1;hot.all=1}
       /* an Act now lead keeps pulsing until it is acted on: "logged" ticked, moved to another lane, or removed */
-      ck=rs[i].querySelector(".lg input");wait=g==="now"&&!(ck&&ck.checked);
+      ck=rs[i].querySelector(".lg input");wait=rs[i].hasAttribute("data-now")&&!(ck&&ck.checked);
       rs[i].classList.toggle("bmwait",wait);if(wait)waiting++;
     }
     GROUPS.forEach(function(x){var c=chips[x[0]];if(!c)return;var k=n[x[0]]||0;
       c.textContent=x[1]+" ("+k+")";c.hidden=x[0]!=="all"&&!k&&filt!==x[0];
       c.classList.toggle("on",filt===x[0]);
-      c.classList.toggle("alert",x[0]==="now"?waiting>0:(!!hot[x[0]]&&filt!==x[0]&&filt!=="all"))});
+      c.classList.toggle("alert",x[0]==="calls"?waiting>0:(!!hot[x[0]]&&filt!==x[0]&&filt!=="all"))});
     var qb=btns.queue;if(qb){qb.querySelector(".bmtab-n").textContent=rs.length?String(rs.length):"";qb.classList.toggle("alert",(!!hot.all||waiting>0)&&cur!=="queue")}
     closeDue();
     var em=$("qempty");if(em&&filt!=="all"&&!(n[filt]||0)&&rs.length){em.hidden=false;em.textContent="Nothing in this lane right now. Press All to see the whole queue."}
@@ -3212,7 +3216,7 @@ if(window.claude&&window.claude.use){
   STATUSES.quickcall={label:"Quick call booked — you call them",pr:1.2,sla:"AT THE TIME",act:"They booked a 10-minute phone call with you. Call them at the booked time from (347) 801-0920. Use the commitment step on the On a call tab. You never discuss price. Could make it happen in 30 days: book Errol's 45 minutes. Further out: not-yet close and the free training.",script:-1};
   (function(){
     var at=SORDER.indexOf("partial");SORDER.splice(at<0?SORDER.length:at+1,0,"quickcall");
-    try{GMAP.quickcall="now"}catch(e){}
+    try{GMAP.quickcall="calls"}catch(e){}
     var sel=$("q-status");if(!sel)return;
     var o=document.createElement("option");o.value="quickcall";o.textContent=STATUSES.quickcall.label;sel.appendChild(o);
   })();
@@ -3222,7 +3226,7 @@ if(window.claude&&window.claude.use){
   STATUSES.seanpromise={label:"Sean promised you'd reach out",pr:-2,sla:"NOW",act:"Sean told this lead you'd get back to them. Read his summary on the row, then call them now from (347) 801-0920. No answer: text once in their thread. Log what happened, and book Errol's call if they're ready.",script:-1};
   (function(){
     SORDER.unshift("seanpromise");
-    try{GMAP.seanpromise="now"}catch(e){}
+    try{GMAP.seanpromise="calls"}catch(e){}
     var sel=$("q-status");if(!sel)return;
     var o=document.createElement("option");o.value="seanpromise";o.textContent=STATUSES.seanpromise.label;sel.insertBefore(o,sel.firstChild);
   })();
@@ -3739,6 +3743,211 @@ window.bmSyncHL=bmSyncHL;
   show(cur,false);
 })();
 
+/* ---- v3.0.0: Setter Desk 3.0 layer (top bar, side-by-side lead, undo and history, short webinar) ---- */
+(function(){
+  "use strict";
+  if(window.BM3)return;
+  var B=window.BM3={hist:[],snap:{},mute:false,user:0};
+  var WEBINAR="Here's Errol's short training, about 13 minutes: https://expendable.thebossmaker.com/watch-s";
+  var LS="bm3-hist";
+  function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
+  function warn(w,e){try{if(window.console)console.warn("3.0 "+w+":",e&&e.message)}catch(x){}}
+
+  /* ---------- 1. top bar: Queue, Playbook, Team, Sean's calls ---------- */
+  var PB=[["call","On a call","Phone script, triggers, triage"],["scripts","Text scripts","Every text, one at a time"],["rules","Rules","The loop, never-list, when to ask Errol"],["shift","My shift","Open, close, scorecard, coaching"]];
+  var nav=null,pbBtn=null,menu=null,teamBtn=null,seanBtn=null,back=null;
+  function tabBtn(t){return document.querySelector('.bmtabs .bmtab[data-t="'+t+'"]')}
+  function curTab(){var b=document.querySelector(".bmtabs .bmtab.on");return b?b.getAttribute("data-t"):"queue"}
+  function bar(){
+    nav=document.querySelector("nav.bmtabs");if(!nav||nav.getAttribute("data-bm3"))return !!nav;
+    nav.setAttribute("data-bm3","1");document.body.classList.add("bm3-on");
+    PB.forEach(function(p){var b=tabBtn(p[0]);if(b)b.classList.add("bm3-hide")});
+    var w=el("span","bm3-pbwrap");
+    pbBtn=el("button","bm3-x");pbBtn.type="button";pbBtn.setAttribute("aria-haspopup","menu");
+    pbBtn.appendChild(el("span","","Playbook ▾"));
+    menu=el("div","bm3-menu");menu.hidden=true;menu.setAttribute("role","menu");
+    PB.forEach(function(p){
+      var b=el("button","");b.type="button";b.setAttribute("role","menuitem");b.setAttribute("data-t",p[0]);
+      b.appendChild(document.createTextNode(p[1]));b.appendChild(el("small","",p[2]));
+      b.addEventListener("click",function(){menu.hidden=true;var t=tabBtn(p[0]);if(t)t.click();sync()});
+      menu.appendChild(b);
+    });
+    pbBtn.addEventListener("click",function(e){e.stopPropagation();menu.hidden=!menu.hidden});
+    document.addEventListener("click",function(e){if(menu&&!menu.hidden&&!w.contains(e.target))menu.hidden=true});
+    document.addEventListener("keydown",function(e){if(e.key==="Escape"&&menu)menu.hidden=true});
+    w.appendChild(pbBtn);w.appendChild(menu);nav.appendChild(w);
+    teamBtn=el("button","bm3-x");teamBtn.type="button";teamBtn.title="Team: messages, voice notes and calls";
+    teamBtn.appendChild(el("span","","Team"));teamBtn.appendChild(el("span","bm3-n",""));
+    teamBtn.addEventListener("click",function(){var t=document.querySelector(".bmt-tab");if(t)t.click()});
+    nav.appendChild(teamBtn);
+    seanBtn=el("button","bm3-x");seanBtn.type="button";seanBtn.title="Every call Sean (the AI caller) made or took in the last 3 days";
+    seanBtn.appendChild(el("span","","Sean's calls"));seanBtn.appendChild(el("span","bm3-n",""));
+    seanBtn.addEventListener("click",function(){var s=document.getElementById("sean-btn");if(s)s.click();sync()});
+    nav.appendChild(seanBtn);
+    back=el("div","bm3-back");back.hidden=true;
+    var bb=el("button","","← Back to the queue");bb.type="button";
+    bb.addEventListener("click",function(){var q=tabBtn("queue");if(q)q.click();sync()});
+    back.appendChild(bb);back.appendChild(el("span","bm3-where",""));
+    nav.parentNode.insertBefore(back,nav.nextSibling);
+    var q=tabBtn("queue");if(q)q.addEventListener("click",function(){setTimeout(sync,0)});
+    return true;
+  }
+  function sync(){
+    try{
+      if(!bar())return;
+      var t=curTab(),onPb=false,alert=false;
+      PB.forEach(function(p){
+        var tb=tabBtn(p[0]),mi=menu.querySelector('button[data-t="'+p[0]+'"]'),a=!!(tb&&tb.classList.contains("alert"));
+        if(mi)mi.classList.toggle("alert",a);if(a)alert=true;if(t===p[0])onPb=p[1];
+      });
+      pbBtn.classList.toggle("on",!!onPb);pbBtn.classList.toggle("alert",alert&&!onPb);
+      pbBtn.firstChild.textContent=onPb?"Playbook: "+onPb+" ▾":"Playbook ▾";
+      back.hidden=!onPb;if(onPb)back.querySelector(".bm3-where").textContent="You're in the Playbook: "+onPb;
+      var tt=document.querySelector(".bmt-tab");
+      if(tt){var n=tt.querySelector("b");teamBtn.querySelector(".bm3-n").textContent=n?n.textContent:"";teamBtn.classList.toggle("alert",tt.classList.contains("pulse"));teamBtn.firstChild.textContent=/BUSY/.test(tt.textContent)?"Team · busy":"Team"}
+      var sb=document.getElementById("sean-btn"),sp=document.getElementById("sean-pane");
+      if(sb){var sn=sb.querySelector(".n");seanBtn.querySelector(".bm3-n").textContent=sn?sn.textContent:""}
+      seanBtn.classList.toggle("on",!!(sp&&sp.classList.contains("open")));
+      split();
+    }catch(e){warn("bar",e)}
+  }
+
+  /* ---------- 2. the open lead beside the queue (wide screens only) ---------- */
+  function split(){
+    var q=document.getElementById("qrows"),op=q&&q.querySelector(":scope>.qrow.bmf-open");
+    var on=!!(op&&op.offsetParent!==null&&window.innerWidth>=1100&&curTab()==="queue"&&!q.classList.contains("bmsearching"));
+    document.body.classList.toggle("bm3split",on);
+  }
+  window.addEventListener("resize",split);
+
+  /* ---------- 3. undo: every change to a lead, with a per-lead history ---------- */
+  var SKIP={hl:1,hlSent:1,hlFieldMsg:1,dingDone:1,priorityErr:1,bmDraft:1,bmSubj:1,bmCh:1,updatedAt:1,sean:1};
+  var NAMES={desiredBusiness:"desired business",whyNow:"why now",timeAvailable:"time available",commitment:"commitment answer",decisionMakers:"decision-makers",canJoin:"can they join",dmSupport:"decision-maker feeling",restrictions:"restrictions",proofConcern:"main objection",humanConfirm:"human confirmation",callNotes:"call notes",proSituation:"professional situation",obstacle:"primary obstacle",bookingState:"booking state",leadSource:"lead source",whatChanged:"what changed",goals:"goals",timeline:"timeline",nextAction:"next action",triage:"triage",confirmAppt:"confirmed appointment",name:"name",phone:"phone",eventAt:"time"};
+  function plain(l){var o={},k;for(k in l){if(Object.prototype.hasOwnProperty.call(l,k)&&!SKIP[k]&&k.charAt(0)!=="_")o[k]=l[k]}return o}
+  function snapOf(l){try{return JSON.stringify(plain(l))}catch(e){return ""}}
+  function same(a,b){return JSON.stringify(a===undefined?null:a)===JSON.stringify(b===undefined?null:b)}
+  function copy(v){return v===undefined?undefined:JSON.parse(JSON.stringify(v))}
+  function stLabel(s){try{return (STATUSES[s]||{}).label||s}catch(e){return s}}
+  function label(before,after){
+    if("done" in after)return after.done?"Removed from the queue":"Put back in the queue";
+    if("status" in after)return "Moved to: "+stLabel(after.status);
+    if("priority" in after)return after.priority?"Flagged as priority":"Cleared priority";
+    if("logged" in after)return after.logged?"Ticked logged":"Unticked logged";
+    if("priceAsked" in after)return "Logged a price question";
+    var ks=Object.keys(after).filter(function(k){return k!=="doneAt"&&k!=="priorityAt"});
+    if(ks.length===1&&NAMES[ks[0]])return "Changed "+NAMES[ks[0]];
+    return ks.length?"Changed "+ks.length+" detail"+(ks.length>1?"s":""):"Changed the lead";
+  }
+  function first(n){n=String(n||"").trim();return n?n.split(/\s+/)[0]:"this lead"}
+  function save(){try{var day=new Date().toDateString();localStorage.setItem(LS,JSON.stringify({day:day,h:B.hist.slice(-200)}))}catch(e){}}
+  try{var sv=JSON.parse(localStorage.getItem(LS)||"null");if(sv&&sv.day===new Date().toDateString()&&Array.isArray(sv.h))B.hist=sv.h}catch(e){}
+  ["click","change","input","keydown"].forEach(function(ev){document.addEventListener(ev,function(){B.user=Date.now()},true)});
+  function find(id){for(var i=0;i<leads.length;i++){if(leads[i].id===id)return leads[i]}return null}
+  function prioritySync(ids,on){
+    var seen={};ids.forEach(function(id){var l=find(id);if(!l||!l.ghlId||seen[l.ghlId])return;seen[l.ghlId]=1;
+      try{bmApi("/api/contact/"+encodeURIComponent(l.ghlId)+"/priority",{method:"POST",body:JSON.stringify({on:!!on})}).then(function(){},function(e){warn("priority",e)})}catch(e){warn("priority",e)}});
+  }
+  var q0=qPush;
+  qPush=function(l){
+    var r=q0(l);
+    if(B.mute||!l||!l.id)return r;
+    try{
+      var was=B.snap[l.id],now=plain(l);B.snap[l.id]=JSON.stringify(now);
+      if(!was||Date.now()-B.user>1500)return r;
+      var prev=JSON.parse(was),before={},after={},n=0,k;
+      for(k in now){if(Object.prototype.hasOwnProperty.call(now,k)&&!same(prev[k],now[k])){before[k]=copy(prev[k]);after[k]=copy(now[k]);n++}}
+      for(k in prev){if(Object.prototype.hasOwnProperty.call(prev,k)&&!(k in now)){before[k]=copy(prev[k]);after[k]=undefined;n++}}
+      if(!n)return r;
+      var lab=label(before,after),last=B.hist[B.hist.length-1],t=Date.now();
+      if(last&&!last.undone&&last.label===lab&&t-last.at<800&&last.ghl&&last.ghl===l.ghlId){last.items.push({id:l.id,b:before,a:after})}
+      else B.hist.push({at:t,label:lab,name:l.name||"",id:l.id,ghl:l.ghlId||"",items:[{id:l.id,b:before,a:after}],undone:false});
+      save();toast(B.hist[B.hist.length-1]);
+    }catch(e){warn("undo",e)}
+    return r;
+  };
+  function apply(h,back){
+    var ids=[],pr=null;
+    h.items.forEach(function(it){
+      var l=find(it.id);if(!l)return;var v=back?it.b:it.a,k;
+      for(k in v){if(Object.prototype.hasOwnProperty.call(v,k)){if(v[k]===undefined)delete l[k];else l[k]=copy(v[k])}}
+      if("priority" in v)pr=!!l.priority;
+      if("done" in v&&!l.done&&l.priority)pr=true;
+      B.mute=true;try{qPush(l)}finally{B.mute=false}
+      B.snap[l.id]=snapOf(l);ids.push(l.id);
+    });
+    if(pr!==null)prioritySync(ids,pr);
+    h.undone=!!back;save();
+    try{qRender()}catch(e){warn("render",e)}
+  }
+  B.undo=function(h){if(h&&!h.undone)apply(h,true)};
+  B.redo=function(h){if(h&&h.undone)apply(h,false)};
+
+  var tbox=null,ttimer=null;
+  function toast(h){
+    if(!tbox){
+      tbox=el("div","");tbox.id="bm3-toast";tbox.hidden=true;tbox.setAttribute("role","status");
+      tbox.appendChild(el("span",""));
+      var u=el("button","","Undo");u.type="button";u.addEventListener("click",function(){var x=tbox._h;tbox.hidden=true;if(x)B.undo(x)});
+      var c=el("button","bm3-tx","×");c.type="button";c.title="Close";c.addEventListener("click",function(){tbox.hidden=true});
+      tbox.appendChild(u);tbox.appendChild(c);document.body.appendChild(tbox);
+    }
+    tbox._h=h;tbox.firstChild.textContent=h.label+" · "+(h.name||"lead");tbox.hidden=false;
+    clearTimeout(ttimer);ttimer=setTimeout(function(){tbox.hidden=true},10000);
+  }
+  function hm(t){try{return new Date(t).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}catch(e){return ""}}
+  function histBox(l){
+    var mine=B.hist.filter(function(h){return h.id===l.id||(l.ghlId&&h.ghl===l.ghlId)}).slice(-8).reverse();
+    var box=el("div","bm3-hist");box.appendChild(el("h4","","What you did with "+first(l.name)+" today"));
+    if(!mine.length)box.appendChild(el("p","","Nothing yet. Each change you make here shows up in this list with an Undo button."));
+    mine.forEach(function(h){
+      var r=el("div","bm3-h"+(h.undone?" undone":""));r.appendChild(el("span","t",hm(h.at)));r.appendChild(el("span","w",h.label));
+      var b=el("button","",h.undone?"Redo":"Undo");b.type="button";
+      b.addEventListener("click",function(e){e.stopPropagation();if(h.undone)B.redo(h);else B.undo(h)});
+      r.appendChild(b);box.appendChild(r);
+    });
+    box.appendChild(el("p","","Undo puts the lead back the way it was on this desk. Texts and emails you sent, calls you marked, and notes saved to HighLevel can't be taken back here."));
+    return box;
+  }
+  var d0=bmDecorate;
+  bmDecorate=function(l,row,det){
+    var r=d0(l,row,det);
+    try{if(qOpenDetails[l.id]&&det)det.appendChild(histBox(l))}catch(e){warn("history",e)}
+    return r;
+  };
+  var r0=qRender;
+  qRender=function(){
+    var r=r0.apply(this,arguments);
+    try{for(var i=0;i<leads.length;i++){var l=leads[i];if(l&&l.id&&!B.snap[l.id])B.snap[l.id]=snapOf(l)}}catch(e){warn("snap",e)}
+    try{split()}catch(e){}
+    return r;
+  };
+  /* leads pulled from the shared store or HighLevel are the new starting point for undo */
+  function resnap(){try{var s={};for(var i=0;i<leads.length;i++){var l=leads[i];if(l&&l.id)s[l.id]=snapOf(l)}if(Date.now()-B.user>1500)B.snap=s}catch(e){}}
+
+  /* ---------- 4. one-click short webinar text in the Send a message box ---------- */
+  var c0=bmCompose;
+  bmCompose=function(l,box,d){
+    var r=c0(l,box,d);
+    try{
+      var ws=box.querySelectorAll(".bmcomp"),w=ws[ws.length-1],ta=w&&w.querySelector("textarea.bmmsgin");
+      if(ta&&!w.querySelector(".bm3-quick")){
+        var row=el("div","bm3-quick"),b=el("button","minibtn","Short webinar");b.type="button";
+        b.title="Fills in a text with the link to Errol's short training (about 13 minutes). Send it only to someone who has replied.";
+        b.addEventListener("click",function(){ta.value=WEBINAR;try{ta.dispatchEvent(new Event("input",{bubbles:true}))}catch(e){l.bmDraft=ta.value}ta.focus()});
+        row.appendChild(b);row.appendChild(el("small","","Fills in the link to Errol's 13-minute training. Only for someone who has replied."));
+        w.insertBefore(row,ta);
+      }
+    }catch(e){warn("webinar",e)}
+    return r;
+  };
+
+  function boot(){
+    for(var i=0;i<leads.length;i++){var l=leads[i];if(l&&l.id)B.snap[l.id]=snapOf(l)}
+    sync();setInterval(sync,1000);setInterval(resnap,20000);
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot);else boot();
+})();
+
 })();
 </script>
 
@@ -3917,5 +4126,55 @@ window.bmSyncHL=bmSyncHL;
 .bmcf-t{flex:1 1 300px;white-space:pre-wrap}
 .bmcf-sub{font-size:12.5px;color:var(--muted)}
 </style>
+<!-- v3.0.0 (Dec 17, 2026): Setter Desk 3.0, on Errol's yes ("Yeah, update setter to 3.0.").
+     One clear top bar (Queue, Playbook, Team, Sean's calls), the open lead side by side with the queue on a wide
+     screen, plainer lanes, Undo on every change with a per-lead history, and a one-click short webinar text.
+     Everything from 2.15.0 still works the same way, including the Text button. -->
+<style id="bm3-css">
+.bmtabs .bmtab.bm3-hide{display:none!important}
+.bm3-x{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:14.5px;font-weight:700;color:var(--body);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
+.bm3-x:hover{border-color:var(--accent);color:var(--accent)}
+.bm3-x.on{background:var(--accent);border-color:var(--accent);color:#fdfbf4}
+.bm3-x.alert{border-color:var(--crit);color:var(--crit)}
+.bm3-x .bm3-n{font-size:12px;font-weight:700;min-width:20px;text-align:center;border-radius:999px;padding:1px 6px;background:var(--chipbg);color:var(--body)}
+.bm3-x .bm3-n:empty{display:none}
+.bm3-pbwrap{position:relative;display:inline-block}
+.bm3-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:70;min-width:230px;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px;display:flex;flex-direction:column;gap:2px}
+.bm3-menu[hidden]{display:none!important}
+.bm3-menu button{font:inherit;text-align:left;background:none;border:0;border-radius:7px;padding:8px 10px;cursor:pointer;color:var(--ink)}
+.bm3-menu button:hover{background:var(--chipbg)}
+.bm3-menu button small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+.bm3-menu button.alert{color:var(--crit)}
+.bm3-back{display:flex;align-items:center;gap:10px;margin:-6px 0 12px;font-size:13px;color:var(--muted)}
+.bm3-back[hidden]{display:none!important}
+.bm3-back button{font:inherit;font-weight:700;color:var(--accent);background:none;border:1px solid var(--accent);border-radius:7px;padding:4px 10px;cursor:pointer}
+.bm3-on #sean-btn,.bm3-on .bmt-tab{display:none!important}
+.bm3-on #sean-pane{left:auto;right:14px;top:70px;bottom:auto}
+/* the open lead sits beside the queue on a wide screen */
+@media (min-width:1100px){
+  .bm3split #qrows{display:block}
+  .bm3split #qrows>.qrow{margin:0 0 8px;box-sizing:border-box}
+  .bm3split #qrows>.qrow:not(.bmf-open){width:41%}
+  .bm3split #qrows>.qrow.bmf-open{float:right;width:57%;position:sticky;top:0;max-height:calc(100vh - var(--bmf-top,0px) - 230px);min-height:0;overflow-y:auto;overscroll-behavior:contain;z-index:2}
+}
+/* undo */
+#bm3-toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9995;display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 28px));background:#1f2a3a;color:#fff;border-radius:10px;padding:10px 12px 10px 16px;box-shadow:0 6px 22px rgba(0,0,0,.28);font-size:14px}
+#bm3-toast[hidden]{display:none!important}
+#bm3-toast span{flex:1;min-width:0}
+#bm3-toast button{font:inherit;font-weight:700;border-radius:7px;padding:5px 12px;cursor:pointer;border:0;background:#f0d28a;color:#1f2a3a}
+#bm3-toast button.bm3-tx{background:none;color:#cfd6e0;padding:5px 6px}
+.bm3-hist{flex:1 1 100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:4px 0 0;background:var(--surface);font-size:13px}
+.bm3-hist h4{margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.bm3-h{display:flex;align-items:center;gap:8px;padding:3px 0;border-top:1px solid var(--line)}
+.bm3-h:first-of-type{border-top:0}
+.bm3-h .t{color:var(--muted);font-size:12px;min-width:62px}
+.bm3-h .w{flex:1;color:var(--ink)}
+.bm3-h.undone .w{text-decoration:line-through;color:var(--muted)}
+.bm3-h button{font:inherit;font-size:12px;font-weight:700;border-radius:6px;padding:2px 9px;cursor:pointer;border:1px solid var(--accent);color:var(--accent);background:none}
+.bm3-hist p{margin:6px 0 0;font-size:12px;color:var(--muted)}
+.bm3-quick{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bm3-quick small{color:var(--muted);font-size:12px}
+</style>
+
 <script src="team-inbox.js?v=2.6.0" data-desk="setter"></script>
 </body></html>
