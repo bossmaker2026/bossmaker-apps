@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v2.14.4— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
+    <div class="ver">SETTER DESK v2.14.5— SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; NOV 4, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1133,6 +1133,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
+  v2.14.5 (Dec 17, 2026): Errol's limit on v2.14.4: the video should feel important, never like a gate to the call. "Required" and "you need to" are gone; every line says please watch it because Errol builds the call around it. Rollback: v2.14.4 is commit 4d0ee42.
   v2.14.4 (Dec 17, 2026): Errol's ask: the 6-minute video is framed as required before the call, not optional. Confirm script, voicemail, backup text, and the Send what to expect email (new subject "Watch this before your call (6 minutes)") and text all say so. Rollback: v2.14.3 is commit f6d55cd.
   v2.14.3 (Dec 17, 2026): the pre-call video is now the 6-minute cut (v3), on Errol's yes. The confirm script, voicemail, backup text, Send what to expect email and text all say 6 minutes instead of 11. Rollback branch: rollback-setter-desk-2.14.2.
   v2.14.1 (Dec 16, 2026): new call-to-confirm script built for show rate: confirm the time and that it is a 45-minute Google Meet video call with Errol, get a clear yes, ask them to watch the 11-minute video and bring questions, ask what they most want from the call, book a new time on the spot if they need to move it, plus a voicemail and one backup text in the same words.
@@ -2408,7 +2409,7 @@ function bmTakeover(l,box,d){
   var wrap=bmEl("div","bmcomp");box.appendChild(wrap);
   var state=bmEl("p","bmres "+(paused?"ok":""),paused?"Automations are paused for this lead. You are handling them.":"Automations are running for this lead. They pause by themselves when you send a message from here.");
   var bar=bmEl("div","bmchans");
-  var ex=bmEl("button","primary","Send what to expect");ex.type="button";ex.title="Sends the required 6-minute pre-call video and the booking page: email, plus a text where the texting rules allow it.";
+  var ex=bmEl("button","primary","Send what to expect");ex.type="button";ex.title="Sends the 6-minute pre-call video and the booking page: email, plus a text where the texting rules allow it.";
   var pz=bmEl("button","minibtn",paused?"Resume automations":"Pause automations");pz.type="button";
   var res=bmEl("p","bmres");
   bar.appendChild(ex);bar.appendChild(pz);
@@ -3705,11 +3706,11 @@ window.bmSyncHL=bmSyncHL;
       box.appendChild(bmEl("div","bmcf-must","Make sure you call this person to confirm."));
       var when=dw+" at "+tt;
       box.appendChild(line("Call","Hey "+nm+", it's Andrae from the Boss Maker team. How's your day going?\n\nI'm calling about your call with Errol "+when+". It's a 45-minute Google Meet video call, and the link is in your calendar invite. Does that time still work for you?"));
-      box.appendChild(line("They say yes","Perfect. One thing you have to do before the meeting: watch the 6-minute video on your confirmation page. It's required, because Errol builds the call around it. Write down any questions as you watch so he can go through them with you. Can you watch it before the call "+dw+"?\n\n[Wait for a clear yes. If they're unsure: \"When do you think you'll get to it?\"] And what's the one thing you most want to get out of the call?\n\n[Note their answer.] Great, we'll see you "+when+". Join from a computer somewhere quiet if you can."));
+      box.appendChild(line("They say yes","Perfect. One important thing before the meeting: please watch the 6-minute video on your confirmation page. Errol builds the call around it, so you'll get a lot more out of the 45 minutes. Write down any questions as you watch so he can go through them with you. Can you watch it before the call "+dw+"?\n\n[Wait for a clear yes. If they're unsure: \"When do you think you'll get to it?\"] And what's the one thing you most want to get out of the call?\n\n[Note their answer.] Great, we'll see you "+when+". Join from a computer somewhere quiet if you can."));
       box.appendChild(line("Need to move it","No problem at all. What works better for you this week? [Book the new time in HighLevel while you're on the phone, then read it back.] You're set for [new day and time]. The calendar invite updates on its own."));
-      box.appendChild(line("Voicemail","Hi "+nm+", it's Andrae from the Boss Maker team, calling about your call with Errol "+when+". Just making sure you're still good for it. Before the meeting, you need to watch the 6-minute video on your confirmation page. It's required. I'll send you a quick text too. Talk soon."));
+      box.appendChild(line("Voicemail","Hi "+nm+", it's Andrae from the Boss Maker team, calling about your call with Errol "+when+". Just making sure you're still good for it. Before the meeting, please watch the 6-minute video on your confirmation page. Errol builds the call around it. I'll send you a quick text too. Talk soon."));
       box.appendChild(bmEl("div","bmcf-sub","No answer: leave the voicemail, send this text (Sendblue thread, or SMS only with consent, else email), then press Mark called."));
-      box.appendChild(line("Text","Hi "+nm+", it's Andrae from the Boss Maker team. You're set with Errol "+when+", a 45-minute Google Meet video call (link in your calendar invite). Before the meeting, you need to watch the 6-minute video on your confirmation page. It's required, so jot down your questions as you watch. Reply YES if you're set and will watch it before then, or send me a better time and I'll move it."));
+      box.appendChild(line("Text","Hi "+nm+", it's Andrae from the Boss Maker team. You're set with Errol "+when+", a 45-minute Google Meet video call (link in your calendar invite). Before the meeting, please watch the 6-minute video on your confirmation page. Errol builds the call around it, so jot down your questions as you watch. Reply YES if you're set and will watch it before then, or send me a better time and I'll move it."));
       var ok=bmEl("button","bmf-btn go","They confirmed");ok.type="button";
       ok.title="They said yes on the call or by text. Records the YES for this appointment and takes the row off the queue.";
       ok.addEventListener("click",function(e){
