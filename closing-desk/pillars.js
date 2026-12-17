@@ -12,7 +12,7 @@
   'use strict';
   var CD = window.CD, BM = CD.BM, h = CD.h;
   var P = CD.P = { on: false, mode: '', callId: null, err: '', note: '', busy: false, lastLen: 0, lastAt: 0, caps: null, parts: [] };
-  var CHUNK_MS = 12000;
+  var CHUNK_MS = 8000 /* v6.0.0: 8 s pieces (was 12 s), so the desk catches up sooner */;
   // v5.7.0 (Errol, Dec 15): the desk fields fill themselves as the answers are heard, so everything is in by the pitch.
   // A field is only filled while it is blank, or while it still holds what the desk filled earlier (a better answer
   // can replace it). Anything the closer typed or edited is never overwritten.
@@ -127,7 +127,7 @@
       P.streams.push(mic); ctx.createMediaStreamSource(mic).connect(dest); return { dest: dest, tabAudio: any };
     }, function () { return { dest: dest, tabAudio: any, noMic: true }; }).then(function (o) {
       if (!o.tabAudio && o.noMic) { stop(viaAddon ? 'No audio came from the Meet tab.' : 'No audio came through. Share the Meet tab with "Also share tab audio" turned on.'); var er = new Error('No audio came from the Meet tab.'); er.handled = true; throw er; }
-      // Both voices are mixed and cut into ~12-second WAV pieces (16 kHz mono), which every speech model reads.
+      // Both voices are mixed and cut into ~8-second WAV pieces (16 kHz mono), which every speech model reads.
       var src = o.dest.stream, node = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(), buf = [], n = 0, rate = ctx.sampleRate;
       mute.gain.value = 0; ctx.createMediaStreamSource(src).connect(node); node.connect(mute); mute.connect(ctx.destination);
       node.onaudioprocess = function (e) { if (!P.on) return; var d = e.inputBuffer.getChannelData(0); buf.push(new Float32Array(d)); n += d.length; if (n >= rate * CHUNK_MS / 1000) { var all = buf; buf = []; n = 0; flush(all, rate); } };
@@ -141,7 +141,7 @@
     var len = parts.reduce(function (a, p) { return a + p.length; }, 0), step = rate / 16000, outLen = Math.floor(len / step), pcm = new Int16Array(outLen), flat = new Float32Array(len), o = 0, loud = 0;
     parts.forEach(function (p) { flat.set(p, o); o += p.length; });
     for (var i = 0; i < outLen; i++) { var v = flat[Math.floor(i * step)]; v = v < -1 ? -1 : v > 1 ? 1 : v; if (Math.abs(v) > 0.02) loud++; pcm[i] = v * 0x7fff; }
-    if (loud < 1600) return; // about 0.1 s of sound in 12 s: silence, nothing to send
+    if (loud < 1600) return; // about 0.1 s of sound in 8 s: silence, nothing to send
     var b = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(b), w = function (off, str) { for (var k = 0; k < str.length; k++) dv.setUint8(off + k, str.charCodeAt(k)); };
     w(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
     dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
@@ -205,9 +205,20 @@
     var a = document.activeElement; // don't pull a field out from under the closer mid-typing; redraw when they leave it
     if (old && a && old.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'SELECT')) { P.pending = true; return; }
     P.pending = false;
-    if (old && CD.S.screen === 'live' && CD.cur() && CD.cur().id === c.id) old.replaceWith(build(c));
+    if (old && CD.S.screen === 'live' && CD.cur() && CD.cur().id === c.id) old.replaceWith(c.type === 'first' ? build(c) : CD.listenCard(c));
   }
   CD.pillarsCard = build;
+  // v6.0.0: follow-up and payment calls show the same listening row (they had none), without the pillars.
+  CD.listenCard = function (c) {
+    var caps = P.caps || {}, lines = String(c.transcript || '').split('\n').filter(Boolean).slice(-3);
+    return h('div', { class: 'card', id: 'cd-pillars' }, h('div', { class: 'label', text: 'Hearing the call' }),
+      P.on ? h('div', { class: 'row', style: 'margin-top:8px' }, h('span', { class: 'pulse' }), h('b', { class: 'small', text: P.mode === 'addon' ? 'Listening (add-on)' : P.mode === 'call' ? 'Listening to the call' : 'Listening to your mic' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { stop('Stopped.'); } }, 'Stop'))
+        : h('div', { class: 'row', style: 'margin-top:8px' }, caps.call ? h('button', { class: 'btn sm primary', onclick: function () { startCall(c); } }, 'Listen to the call') : null, h('button', { class: 'btn sm', onclick: function () { startMic(c); } }, 'Listen to my mic'),
+          addonVersion() ? h('span', { class: 'small muted', style: 'margin-left:6px', text: 'or click the Listener add-on on the Meet tab' }) : null),
+      P.note ? h('div', { class: 'small muted', style: 'margin-top:6px', text: P.note }) : null,
+      P.err ? h('div', { class: 'small', style: 'margin-top:6px;color:var(--red)', text: P.err }) : null,
+      lines.length ? h('div', { class: 'heard-lines' }, lines.map(function (l) { return h('div', { text: l }); })) : null);
+  };
   function addonVersion() { return document.documentElement.getAttribute('data-bmcd-listener') || ''; }
   // Messages from the Closing Desk Listener add-on (its content script on this page).
   window.addEventListener('message', function (e) {
@@ -217,12 +228,13 @@
     if (d.type === 'status') return answer({ ok: true });
     if (d.type === 'stop') { if (P.on) stop('Stopped from the add-on.'); return answer({ ok: true, msg: 'Stopped listening.' }); }
     if (d.type !== 'start' || !d.streamId) return answer({ ok: false, msg: 'Unknown request.' });
-    var c = CD.cur();
-    if (!c || CD.S.screen !== 'live') return answer({ ok: false, msg: 'Open the call in Closing Desk first (the live call screen), then click again.' });
     if (P.caps && !P.caps.call) return answer({ ok: false, msg: 'Call listening is not switched on for this desk.' });
-    startFromAddon(c, d.streamId).then(function (o) {
+    // v6.0.0: no "open the call first" error any more. With no call on screen the desk opens the call that matches
+    // the Meet room (or the booked call nearest now, or a new one) and starts listening to it.
+    var c = CD.cur(), pick = c && CD.S.screen === 'live' ? Promise.resolve(c) : CD.callForListen ? CD.callForListen(d.meet || '') : Promise.reject(new Error('Open the call in Closing Desk first (the live call screen), then click again.'));
+    pick.then(function (cc) { c = cc; return startFromAddon(c, d.streamId); }).then(function (o) {
       answer({ ok: true, msg: o.noMic ? 'Listening to their side (your mic was blocked).' : 'Listening to both sides.' });
-    }, function (err) { P.err = 'Add-on: ' + (err && err.message || err); refresh(c); answer({ ok: false, msg: P.err }); });
+    }, function (err) { P.err = 'Add-on: ' + (err && err.message || err); if (c) refresh(c); answer({ ok: false, msg: P.err }); });
   });
   window.addEventListener('beforeunload', function () { if (P.on) stop(); });
 })();

@@ -1,5 +1,44 @@
 # Closing Desk changelog
 
+## 6.0.0 (Dec 17, 2026)
+A simpler desk for a first-time closer, and a listener that no longer errors. Built on 5.11.3 (live) with 5.12.0 and 5.13.0 merged in. Not live: 5.11.3 stays live and is the rollback. Nothing was taken out.
+- Home is now "Today": one "Do this now" line at the top (resume an open call, get ready for the next call, finish a wrap-up, or the most overdue follow-up), with its button.
+- "+ Start a call now" sits next to the title (it was at the bottom of the page). The bottom button stays too.
+- Follow-ups show one row per person: only their newest call counts, so the same person no longer shows two or three times, and a person whose newest call closed them out drops off. Older calls stay in search and results. First 6 rows, then "Show all". Long notes are cut to one line (full text on hover).
+- Empty calls opened by mistake (no name, nothing typed, nothing heard) leave "Finish these" and get one Clear link.
+- "How a call works": a 4-step guide card for a first call, until "Got it". It comes back from More.
+- Header: Inbox, Private, the old desks (Simple and Classic view), the guide and listener help moved into one "More" menu.
+- Listener: clicking the add-on on the Meet tab with no call open no longer errors. The desk opens the call that matches the Meet room (else the booked call nearest now, else the call open on Prepare, else a new call) and starts listening.
+- Follow-up and payment calls get the listening card too (before, only first calls had it).
+- The desk hears in 8-second pieces (was 12), so lines and ticks show sooner.
+- After the call the desk finds the call's Fathom recording by itself (Fathom API: Meet room, then the prospect's email, then the name) and fills from it, looking every minute for 20 minutes. Needs the FATHOM_API_KEY secret; without it the Recording box works exactly as before (paste the link).
+- Fix: "Write my follow-up" (5.12.0/5.13.0) asked the model for a forced tool call, which this model refuses (the 5.11.2 error). It now uses the same fix as 5.11.3.
+- Closing Desk Listener add-on 1.1.0: with no desk tab open, one click opens Closing Desk next to Meet, waits for it, and starts. It sends the Meet room so the right call opens.
+
+## 5.13.0 (Dec 17, 2026)
+Post-call communications follow Errol's standard for every prospect communication. Built on top of 5.12.0; neither is live yet, and 5.11.0 stays the live rollback.
+- "Write my follow-up" on Complete appointment now reads the whole call and gives two parts.
+- For the closer only: how the prospect communicates and decides; what drives them; their objections (open or resolved); what they need to trust you; buying readiness out of 10 with what is still in the way; and a follow-up strategy (timing, tone, next steps). Every point carries the prospect's own words or what they did on the call. No diagnoses or guesses about health, money or family.
+- Also for the closer: every promise made on the call (refund, price, timeline, what is included), quoted word for word with its timestamp, so the email states it on exactly the same terms; and a list of the facts the email states, each with the line from the call it rests on. A refund or guarantee in the email that was never promised on the call is flagged.
+- For the prospect: an email in the closer's voice from the actual conversation (their situation in their terms, the value of their experience, a Construct, Build, Acquire plan shaped to them, the open objection answered, a clear next step), two or three client stories picked for their situation (TDUES, Clarence Long real estate, the Dr. Dannie video, the Success Stories page), and a short conversational text that ends in an easy question.
+- Payment link: only the plan the closer picked on the call, at its normal price, and only if the prospect agreed to enroll or asked for it. Any other payment link is removed.
+- Writing rules enforced after the draft comes back: no em or en dashes, no bold or headings, short "- " lines allowed in the email, stock AI phrases taken out or flagged, and links limited to the approved plain addresses (https://thebossmaker.com, https://thebossmaker.com/success-stories, https://www.tdues.com, https://www.cjl4realestate.com, the Dr. Dannie video). Any other link is removed and flagged.
+- Optional phone number for the email signature, saved on the closer's computer.
+- Nothing is sent from the desk. Open in Gmail and Open in Messages only open a draft. Nothing else changed.
+
+## 5.12.0 (Dec 16, 2026)
+Each closer gets a coaching board, a smart follow-up after every call, and a name prompt on first use. 5.11.0 stays on main for rollback until this is approved.
+- My numbers tab (next to Team): the closer's own calls held, show rate, close rate, cash collected and average call score by call type, with follow-ups pending and no-shows. Each number shows four marks: You, Your goal, Top closer pace and Team average. Top closer pace is a labeled target set a little above the closer's own numbers, not a person. Team average shows only once two or more closers have calls.
+- Your goals: each closer sets their own targets (close rate, calls held per week, show rate, cash per month, call score) and why it matters to them. Saved per closer and editable. Only the closer can change their goals.
+- What to improve: overdue follow-ups first, then the two biggest gaps against goal or pace with a tip for each, then the weakest part of the call from the scores.
+- Today's list: follow-ups due, no-shows to rebook, Qualified didn't book leads not called today (from HighLevel, read only), recordings to add, and one practice drill. Items tick themselves off when the desk sees them done, and the closer can tick them by hand. Kept per day so Errol can see completion.
+- Privacy: a closer sees only their own board and results. The owner (hello@ and errol.henry@, or OWNER_EMAILS) sees every closer, with a table of close rate vs goal, held per week, cash and today's list done. The server refuses a closer reading or changing another closer's goals or list.
+- A thin strip on the home, prepare and results screens shows close rate (30 days) against goal and pace, and the next item on today's list. Never shown on a live call.
+- Inbox button: opens the closer's Boss Maker Gmail in a new browser tab (Gmail can't load inside the desk). Uses the sign-in when it is a company address, otherwise asks once and remembers it on that computer.
+- Your follow-up, written from this call: on Complete appointment, "Write my follow-up" reads the whole call (the Fathom link, a pasted transcript, or what the desk heard live) and writes a text and an email to that one person: what they said, their open objection, the cost of waiting they described and the agreed next step, in the closer's voice. No em dashes, no lists or bold, none of the stock phrases people spot as AI (those are taken out, and anything left is flagged). Links only the exact plain https://thebossmaker.com and https://thebossmaker.com/success-stories; any other link is removed. The closer edits it in place. Open in Gmail and Open in Messages only open a draft; nothing is sent from the desk. The old templates stay under "Standard follow-up templates".
+- Name first: with no name set, a pulsing "First, your name" card is the first thing on every screen but a live call, and the name box in the top bar pulses. The name stays in the browser and follows the sign-in, and tags calls, scores, My numbers, follow-ups, the Text Meet link and today's list.
+- whoami now says whether the person is the owner. Nothing else changed.
+
 ## 5.11.3 (2026-12-16)
 - Fix: Fill from recording failed with "Claude 400: tool_choice ... not supported for this model". The scorer is asked to use the fill tool instead of being forced to, and an empty score is still asked for again (up to 3 tries) and never saved as 0.
 

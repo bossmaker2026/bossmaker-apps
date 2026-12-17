@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Boss Maker Closing Desk Listener",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "One click on the Google Meet tab sends the call's audio to Closing Desk. No screen or tab sharing.",
   "permissions": ["tabCapture", "activeTab"],
   "host_permissions": [

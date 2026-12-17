@@ -1,4 +1,4 @@
-/* Closing Desk V5 — home, prepare, wrap-up, results, boot. */
+/* Closing Desk V6 — home, prepare, wrap-up, results, boot. v6.0.0 (Errol, Dec 17): one "Do this now" line, follow-ups one per person, a first-call guide, Start a call at the top, a More menu, the Fathom recording found by itself after the call, and the add-on opens the right call by itself. v5.12.0: My numbers (coach.js), Inbox button, closers see only their own results. v5.13.0: post-call follow-ups follow the 7-point prospect standard (coach.js). */
 (function () {
   'use strict';
   var CD = window.CD, BM = CD.BM, h = CD.h, S = CD.S, P = CD.plans, L = CD.live;
@@ -16,9 +16,29 @@
   }
   function callForAppt(a) { return calls().find(function (c) { return c.apptId === a.id; }); }
   function apptName(a) { return String(a.title || '').replace(/^.*?:\s*/, '') || 'Unnamed'; }
+  // v6.0.0: one row per person. Only the newest finished call counts: an older follow-up for the same person (or one
+  // whose newest call closed them out) no longer shows. Nothing is deleted; the older calls stay in search and results.
+  function personKey(c) {
+    var p = c.prospect || {};
+    if (c.contactId) return 'id:' + c.contactId;
+    var n = String(p.name || '').toLowerCase().replace(/\b(follow[- ]?up|payment|call|re-?book(ed)?)\b/g, ' ').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return n ? 'n:' + n : (p.phone ? 'p:' + String(p.phone).replace(/\D+/g, '').slice(-10) : 'c:' + c.id);
+  }
+  function when(c) { return String(c.updatedAt || c.createdAt || ''); }
   function queue() {
-    return calls().filter(function (c) { return c.status === 'done' && !c.closed && CD.OPEN_OUTCOMES.indexOf(c.outcome) >= 0; })
+    var newest = {}, older = {};
+    calls().filter(function (c) { return c.status === 'done'; }).forEach(function (c) {
+      var k = personKey(c);
+      if (!newest[k] || when(c) > when(newest[k])) { if (newest[k]) older[k] = (older[k] || 0) + 1; newest[k] = c; } else older[k] = (older[k] || 0) + 1;
+    });
+    return Object.keys(newest).map(function (k) { var c = newest[k]; c._older = older[k] || 0; return c; })
+      .filter(function (c) { return !c.closed && CD.OPEN_OUTCOMES.indexOf(c.outcome) >= 0; })
       .sort(function (a, b) { return String(a.followUp.date || '9').localeCompare(String(b.followUp.date || '9')); });
+  }
+  CD.queue = queue;
+  function isEmptyCall(c) { // v6.0.0: a call opened by mistake: no name, nothing typed, nothing heard
+    var w = c.w || {};
+    return !String((c.prospect || {}).name || '').trim() && !String(c.notes || '').trim() && !String(c.transcript || '').trim() && !Object.keys(w).some(function (k) { return String(w[k] || '').trim(); }) && !c.enrolled;
   }
   function dueState(c) {
     if (!c.followUp.date) return ['No date', 'amber'];
@@ -106,8 +126,21 @@
         return h('button', { class: o[0] === 'new' ? 'cur' : '', onclick: function () { setView(o[0]); } }, h('b', { text: (o[0] === 'new' ? '✓ ' : '') + o[1] }), h('span', { text: o[2] }));
       })) : null);
   }
+  // v6.0.0: the buttons used now and then (Inbox, Private, the old desks, the guide) sit under one More menu.
+  function moreMenu() {
+    var close = function () { S.moreMenu = false; };
+    var item = function (label, sub, fn, cur) { return h('button', { class: cur ? 'cur' : '', onclick: function () { close(); fn(); } }, h('b', { text: label }), sub ? h('span', { text: sub }) : null); };
+    return h('div', { class: 'vsw' }, h('button', { class: 'btn sm' + (S.moreMenu ? ' on' : ''), onclick: function () { S.moreMenu = !S.moreMenu; R(); } }, 'More ▾'),
+      S.moreMenu ? h('div', { class: 'vmenu' },
+        item('Inbox', 'Your Boss Maker Gmail in a new tab', function () { if (CD.openInbox) CD.openInbox(); R(); }),
+        item(S.private ? 'Private: on (turn off)' : 'Private call', 'Calls started while on are not saved anywhere', function () { CD.setPrivate(!S.private); R(); }, S.private),
+        item('How a call works', 'The 4-step guide for a first call', function () { try { localStorage.removeItem('bmcd6.guide'); } catch (e) { } go('home', null); }),
+        item('Hearing the call', 'Set up the listener add-on', function () { S.helpListen = true; go('home', null); }),
+        item('Simple view (old desk)', 'The previous desk, one section at a time', function () { setView('simple'); }),
+        item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
+  }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V5.11.3</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.0.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -116,10 +149,11 @@
     } else clearInterval(CD._tick);
     kids.push(h('span', { class: 'spacer' }));
     if (S.screen !== 'home') kids.push(h('button', { class: 'btn sm', onclick: function () { go('home', null); } }, 'Today'));
-    if (S.screen === 'home' || S.screen === 'results') kids.push(viewSwitch());
     kids.push(h('button', { class: 'btn sm' + (S.screen === 'results' ? ' on' : ''), onclick: function () { go('results', null); loadScores(); } }, 'My results'));
+    // v5.12.0: the coaching board (coach.js) and a one-click Boss Maker inbox
+    kids.push(h('button', { id: 'cb-btn', class: 'btn sm' + (S.screen === 'coach' ? ' on' : ''), onclick: function () { go('coach', null); if (CD.coachLoad) CD.coachLoad(); } }, 'My numbers'));
     kids.push(h('input', { class: 'who' + (S.closer ? '' : ' need'), style: 'width:160px;padding:5px 9px', placeholder: 'Your name', title: (S.me && S.me.email ? 'Signed in as ' + S.me.email + '. ' : '') + BM.q.closer.why, value: S.closer, onchange: function (e) { CD.setCloser(e.target.value); var cc = CD.cur(); if (cc && !cc.enrolled) { cc.closer = S.closer; if (S.me && S.me.email) cc.closerEmail = S.me.email; CD.save(cc); } R(); } }));
-    kids.push(h('button', { class: 'btn sm' + (S.private ? ' on' : ''), title: 'Private: calls you start while this is on are not saved anywhere. They are gone when you close or reload the desk.', onclick: function () { CD.setPrivate(!S.private); R(); } }, S.private ? 'Private: on' : 'Private'));
+    kids.push(moreMenu());
     if (S.private) kids.push(h('span', { class: 'badge red', text: 'Not saving' })); else
     kids.push(h('span', { class: 'badge ' + (S.sync === 'shared' ? 'green' : 'amber'), title: S.sync === 'shared' ? 'Calls are saved to the shared store.' : 'Shared store not reachable. Calls are saved on this device only.', text: S.sync === 'shared' ? 'Saved · shared' : 'Saved · this device' }));
     return h('header', { class: 'top' }, kids);
@@ -156,22 +190,93 @@
     if (S.screen !== 'home') return; var i = document.getElementById('cd-q'); if (i) { e.preventDefault(); i.focus(); i.select(); }
   });
 
+  // ---------- v6.0.0: the one thing to do now, the first-call guide, the listener help ----------
+  function doNow(unfinished, next, overdue, isToday) {
+    var t, btn, fn, now = Date.now();
+    var live = unfinished.filter(function (c) { return c.status === 'live'; })[0], wr = unfinished.filter(function (c) { return c.status === 'wrap'; })[0];
+    var soon = next && isToday && new Date(next.startTime).getTime() - now < 90 * 60000;
+    if (live) { t = 'Your call with ' + (live.prospect.name || 'someone') + ' is still open.'; btn = 'Resume call'; fn = function () { go('live', live.id); }; }
+    else if (soon) { var mins = Math.round((new Date(next.startTime).getTime() - now) / 60000); t = 'Get ready for ' + apptName(next) + (mins > 1 ? ' in ' + mins + ' min (' + CD.fmtTime(next.startTime) + ').' : mins >= -45 ? ', starting now.' : '.'); btn = 'Prepare for this call'; fn = function () { openCall(next); }; }
+    else if (wr) { t = 'Finish the wrap-up for ' + (wr.prospect.name || 'your last call') + ' so the follow-up goes out.'; btn = 'Finish wrap-up'; fn = function () { go('wrap', wr.id); }; }
+    else if (overdue.length) { var o = overdue[0]; t = 'Follow up with ' + (o.prospect.name || 'a prospect') + (o.followUp.date ? ' (was due ' + CD.fmtDay(o.followUp.date) + ').' : ' (no date was set).'); btn = o.outcome === 'Follow-up required' ? 'Start follow-up' : 'Start payment call'; fn = function () { startFollowUp(o); }; }
+    else if (next) { t = 'Next call: ' + apptName(next) + ' at ' + CD.fmtTime(next.startTime) + '.'; btn = 'Prepare for this call'; fn = function () { openCall(next); }; }
+    else return h('div', { class: 'card donow' }, h('span', { class: 'label', text: 'Do this now' }), h('div', { class: 'dn-t', text: 'Nothing is waiting on you. Work the Qualified, didn\'t book list below.' }));
+    return h('div', { class: 'card donow' }, h('span', { class: 'label', text: 'Do this now' }), h('div', { class: 'row', style: 'margin-top:4px' }, h('div', { class: 'dn-t', text: t }), h('span', { class: 'spacer' }), h('button', { class: 'btn primary', onclick: fn }, btn)));
+  }
+  function guideCard() {
+    var seen = false; try { seen = localStorage.getItem('bmcd6.guide') === 'done'; } catch (e) { }
+    if (seen) return null;
+    var hasAddon = !!document.documentElement.getAttribute('data-bmcd-listener');
+    var step = function (n, t, d) { return h('div', { class: 'g-step' }, h('span', { class: 'g-n', text: String(n) }), h('div', null, h('b', { text: t }), h('div', { class: 'small muted', text: d }))); };
+    return h('div', { class: 'card guide' }, h('div', { class: 'row' }, h('h2', { text: 'How a call works' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { try { localStorage.setItem('bmcd6.guide', 'done'); } catch (e) { } R(); } }, 'Got it, hide this')),
+      h('div', { class: 'g-steps' },
+        step(1, 'Prepare', 'Open the call from Do this now. Read the brief and the setter notes, check the name, then send the Meet link if they need it.'),
+        step(2, 'Start and listen', hasAddon ? 'Join the Meet. On the Meet tab, click the Closing Desk Listener button. The desk opens the right call and starts hearing both sides.' : 'Press Start the call. To have the desk hear the call, set up the listener once: More, then Hearing the call.'),
+        step(3, 'Follow the line', 'Read the Say next line out loud, press Said it for the next one. The pillars tick and the fields fill as they talk. Objections and Pricing are in the bar at the bottom.'),
+        step(4, 'Wrap up', 'Press End call, pick what happened, check the lines the recording filled, then Complete. The follow-up email and text are written for you to send.')),
+      h('div', { class: 'small faint', style: 'margin-top:8px', text: 'You can bring this back any time: More, then How a call works.' }));
+  }
+  function listenHelp() {
+    if (!S.helpListen) return null;
+    var v = document.documentElement.getAttribute('data-bmcd-listener');
+    return h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { text: 'Hearing the call' }), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', onclick: function () { S.helpListen = false; R(); } }, 'Close')),
+      v ? h('div', { class: 'banner green', style: 'margin-top:8px', text: 'The listener add-on ' + v + ' is installed on this browser.' }) : h('div', { class: 'banner amber', style: 'margin-top:8px', text: 'The listener add-on is not on this browser yet.' }),
+      h('ol', { class: 'small', style: 'margin:10px 0 0 18px;line-height:1.6' },
+        h('li', { text: 'Install the Closing Desk Listener in Chrome once (Errol sends the install link).' }),
+        h('li', { text: 'Pin it: click the puzzle piece next to the address bar, then the pin next to Closing Desk Listener.' }),
+        h('li', { text: 'On a call, go to the Google Meet tab and click the Listener button. You do not need the desk open first: it opens the call that matches the Meet room.' }),
+        h('li', { text: 'Wear headphones. The prospect\'s voice plays through the desk tab while it listens.' }),
+        h('li', { text: 'Click the button again, or press Stop on the desk, to stop.' })),
+      h('div', { class: 'small muted', style: 'margin-top:8px', text: 'No add-on? On the call screen use Listen to the call (share the Meet tab with its audio) or Listen to my mic. After the call the Fathom recording fills what was missed.' }));
+  }
+
+  // ---------- v6.0.0: the add-on can start listening from the Meet tab with no call open ----------
+  // Picks the call that matches the Meet room, else the booked call nearest now, else the call open on Prepare,
+  // else a new unscheduled call. Moves it to the live screen and returns it.
+  function meetCode(u) { var m = String(u || '').toLowerCase().match(/[a-z]{3}-[a-z]{4}-[a-z]{3}/); return m ? m[0] : ''; }
+  CD.callForListen = function (meetUrl) {
+    var ready = S.appts && S.day === CD.today() ? Promise.resolve() : (S.day = CD.today(), loadAppts());
+    return ready.then(function () {
+      var code = meetCode(meetUrl), now = Date.now(), appts = (S.appts || []).filter(function (a) { return a.status !== 'cancelled'; }), a = null, c = null;
+      if (code) a = appts.filter(function (x) { return meetCode(x.meetLink) === code; })[0] || null;
+      if (!a) a = appts.filter(function (x) { var t = new Date(x.startTime).getTime(), cc = callForAppt(x); return t - now < 20 * 60000 && now - t < 60 * 60000 && !(cc && cc.status === 'done'); })
+        .sort(function (x, y) { return Math.abs(new Date(x.startTime) - now) - Math.abs(new Date(y.startTime) - now); })[0] || null;
+      if (!a && code) c = calls().filter(function (x) { return x.status !== 'done' && meetCode(x.meetLink) === code; })[0] || null;
+      if (!a && !c && S.screen === 'prep' && CD.cur() && CD.cur().status === 'prep') c = CD.cur();
+      if (a) {
+        c = callForAppt(a);
+        if (!c) { c = CD.newCall({ apptId: a.id, apptTime: a.startTime, contactId: a.contactId }); c.prospect.name = apptName(a); }
+        if (a.meetLink) c.meetLink = a.meetLink;
+        if (c.contactId && !c.loaded) importContact(c);
+      }
+      if (!c) { c = CD.newCall({ typeSet: true, loaded: true }); if (meetUrl) c.meetLink = String(meetUrl).split('?')[0]; }
+      if (c.status !== 'live') { c.status = 'live'; c.timer.running = true; c.timer.since = Date.now(); }
+      c.closer = c.closer || S.closer; if (!c.closerEmail && S.me && S.me.email) c.closerEmail = S.me.email;
+      CD.save(c); go('live', c.id);
+      if (!c.prospect.name) CD.toast('Listening. Put their name in the Prospect tab when you can.');
+      return c;
+    });
+  };
+
   // ---------- home ----------
   function home() {
     var q = queue(), appts = S.appts || [], now = Date.now(), isToday = S.day === CD.today();
     var upcoming = appts.filter(function (a) { var c = callForAppt(a); return !(c && c.status === 'done') && a.status !== 'cancelled' && a.status !== 'noshow'; });
     var next = upcoming.find(function (a) { return !isToday || new Date(a.startTime).getTime() > now - 45 * 60000; }) || upcoming[0];
-    var unfinished = calls().filter(function (c) { return c.status === 'wrap' || c.status === 'live'; });
+    var openOnes = calls().filter(function (c) { return c.status === 'wrap' || c.status === 'live'; });
+    var empty = openOnes.filter(isEmptyCall), unfinished = openOnes.filter(function (c) { return !isEmptyCall(c); });
     var overdue = q.filter(function (c) { return dueState(c)[0] === 'Overdue' || dueState(c)[0] === 'No date'; });
     var nameIn = h('input', { style: 'max-width:260px', placeholder: 'e.g. Errol', value: '' });
     var who = S.closer ? null : h('div', { class: 'card need-card' }, h('h2', { text: 'Who is on the desk?' }),
       h('div', { class: 'small muted', style: 'margin-top:4px', text: 'Your calls, closes and results are saved under this name' + (S.me && S.me.email ? ' and your sign-in (' + S.me.email + ')' : '') + ', so they follow you to any computer.' }),
       h('div', { class: 'row', style: 'margin-top:10px' }, nameIn, h('button', { class: 'btn primary', onclick: function () { if (nameIn.value.trim().length < 2) { CD.toast('Type your name'); return; } CD.setCloser(nameIn.value); R(); } }, 'Save')));
-    var k = [who, h('div', { class: 'row' }, h('h1', { text: 'My workspace' }), h('span', { class: 'spacer' }), searchBox(), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
+    var startNow = function () { var c = CD.newCall({ typeSet: true, loaded: true }); CD.save(c); go('prep', c.id); };
+    var k = [who, guideCard(), listenHelp(), doNow(unfinished, next, overdue, isToday), h('div', { class: 'row' }, h('h1', { text: 'Today' }), h('button', { class: 'btn sm', title: 'A call that is not on the calendar', onclick: startNow }, '+ Start a call now'), h('span', { class: 'spacer' }), searchBox(), h('input', { type: 'date', style: 'width:170px', value: S.day, onchange: function (e) { S.day = e.target.value || CD.today(); loadAppts(); } }), h('button', { class: 'btn', onclick: loadAppts }, 'Refresh')),
       h('div', { class: 'tiles' }, h('div', { class: 'tile' }, h('span', { class: 'label', text: isToday ? 'Calls today' : 'Calls ' + CD.fmtDay(S.day + 'T12:00') }), h('b', { text: S.appts ? String(appts.length) : '…' })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Follow-ups open' }), h('b', { text: String(q.length) })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Action needed' }), h('b', { text: String(unfinished.length + overdue.length) }))), searchResults()];
     if (S.apptErr) k.push(h('div', { class: 'banner red', text: 'Could not load the calendar: ' + S.apptErr }));
+    if (empty.length) k.push(h('div', { class: 'row small muted', style: 'margin:0 0 10px' }, h('span', { text: empty.length + ' empty call' + (empty.length === 1 ? '' : 's') + ' opened by mistake (no name, nothing typed).' }), armed('Clear', 'Click again to clear', '', function () { empty.forEach(function (c) { delete S.calls[c.id]; if (CD.fin) delete CD.fin[c.id]; CD.forget(c.id); }); R(); })));
     if (unfinished.length) k.push(h('div', { class: 'card' }, h('h2', { text: 'Finish these' }), h('div', { class: 'list', style: 'margin-top:6px' }, unfinished.map(function (c) {
       return h('div', { class: 'item' }, h('div', { class: 'n' }, h('b', { text: c.prospect.name || 'Unnamed' }), h('div', { class: 'small muted', text: c.status === 'live' ? 'Call in progress' : 'Wrap-up not completed' })), h('button', { class: 'btn primary sm', onclick: function () { go(c.status, c.id); } }, c.status === 'live' ? 'Resume call' : 'Finish wrap-up'), armed('Reset', 'Click again', '', function () { CD.resetCall(c); }), armed('Cancel', 'Click again', 'danger', function () { CD.deleteCall(c); }));
     }))));
@@ -186,14 +291,17 @@
       var c = callForAppt(a);
       return h('div', { class: 'item' }, h('div', { class: 't', text: CD.fmtTime(a.startTime) }), h('div', { class: 'n' }, h('b', { text: apptName(a) }), h('div', { class: 'small muted', text: c && c.status === 'done' ? (c.outcomeLabel || c.outcome) : c ? TYPES[c.type] : (a.status || '') })), h('button', { class: 'btn sm', onclick: function () { openCall(a); } }, c && c.status === 'done' ? 'View' : 'Open'));
     }))));
-    k.push(h('div', { class: 'card' }, h('h2', { text: 'Follow-ups' }), q.length ? h('div', { class: 'list', style: 'margin-top:6px' }, q.map(function (c) {
+    var shown = S.fuAll ? q : q.slice(0, 6);
+    k.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { text: 'Follow-ups' }), h('span', { class: 'small muted', text: q.length ? q.length + ' people, soonest first' : '' })), q.length ? h('div', { class: 'list', style: 'margin-top:6px' }, shown.map(function (c) {
       var d = dueState(c), reason = h('input', { placeholder: 'Why no further action?', style: 'display:none;margin-top:6px' });
+      var line = (c.objection ? c.objection + ' · ' : '') + (c.followUp.what || 'No next action written') + (c.followUp.owner ? ' · ' + c.followUp.owner : '');
       return h('div', { class: 'item', style: 'flex-wrap:wrap' }, h('div', { class: 'n' }, h('div', { class: 'row' }, h('b', { text: c.prospect.name || 'Unnamed' }), h('span', { class: 'badge ' + d[1], text: d[0] }), h('span', { class: 'badge', text: c.outcome })),
-        h('div', { class: 'small muted', text: (c.objection ? c.objection + ' · ' : '') + (c.followUp.what || 'No next action written') + (c.followUp.owner ? ' · ' + c.followUp.owner : '') }), reason),
+        h('div', { class: 'small muted fu-line', title: line, text: line.length > 130 ? line.slice(0, 127) + '…' : line }), c._older ? h('div', { class: 'small faint', text: c._older + ' earlier call' + (c._older === 1 ? '' : 's') + ' with them (in search)' }) : null, reason),
         h('button', { class: 'btn primary sm', onclick: function () { startFollowUp(c); } }, c.outcome === 'Follow-up required' ? 'Start follow-up' : 'Start payment call'),
         h('button', { class: 'btn sm', onclick: function () { if (reason.style.display === 'none') { reason.style.display = 'block'; reason.focus(); return; } if (reason.value.trim().length < 4) { CD.toast('Write the reason first'); return; } c.closed = reason.value.trim(); CD.save(c); R(); } }, 'No further action'));
-    })) : h('p', { class: 'muted', text: 'Nobody is waiting on you.' })));
-    k.push(h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: function () { var c = CD.newCall({ typeSet: true, loaded: true }); CD.save(c); go('prep', c.id); } }, 'Start a call that is not on the calendar')));
+    })) : h('p', { class: 'muted', text: 'Nobody is waiting on you.' }),
+      q.length > 6 ? h('button', { class: 'btn sm', style: 'margin-top:8px', onclick: function () { S.fuAll = !S.fuAll; R(); } }, S.fuAll ? 'Show fewer' : 'Show all ' + q.length) : null));
+    k.push(h('div', { class: 'row', style: 'margin-top:14px' }, h('button', { class: 'btn', onclick: startNow }, 'Start a call that is not on the calendar')));
     return h('div', { class: 'wrap' }, k);
   }
 
@@ -373,13 +481,14 @@
     return ln.join('\n');
   }
   var REC_FIELDS = [['whyNow'], ['outcome'], ['problem'], ['tried'], ['cost'], ['trustNeeds'], ['money'], ['decision'], ['leverage']];
-  function runRecording(c, transcript) {
+  function runRecording(c, transcript, found) {
     var fields = REC_FIELDS.map(function (r) { var d = BM.ml.find(function (m) { return m.id === r[0]; }); return { key: 'w.' + r[0], label: d.label, kind: 'text' }; }).filter(function (f) { return !c.w[f.key.slice(2)]; });
     if (!c.objection) fields.push({ key: 'objection', label: 'The real outstanding objection, if any', kind: 'text' });
     if (!c.followUp.what) fields.push({ key: 'followUp.what', label: 'Agreed next step', kind: 'text' });
     if (!c.followUp.date) fields.push({ key: 'followUp.date', label: 'Follow-up call date and time', kind: 'datetime' });
     var body = { fields: fields, known: { Name: c.prospect.name, Background: c.prospect.background }, closer: c.closer, callType: c.type };
     if (transcript) body.transcript = transcript; else body.url = c.recording.url;
+    if (found) { body.url = found.url; body.title = found.title; body.date = found.date; }
     c.recBusy = true; c.recErr = ''; c.recNote = ''; R();
     return CD.api('/api/recording', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
       c.sug = j.fields || {}; c.recording.score = j.score || null; c.recording.filledAt = new Date().toISOString();
@@ -389,9 +498,32 @@
   }
   function setPath(c, key, val) { if (key.slice(0, 2) === 'w.') c.w[key.slice(2)] = val; else if (key === 'objection') c.objection = val; else if (key === 'followUp.what') c.followUp.what = val; else if (key === 'followUp.date') c.followUp.date = val; }
   function sugLabel(key) { if (key.slice(0, 2) === 'w.') { var d = BM.ml.find(function (m) { return m.id === key.slice(2); }); return d ? d.label : key; } return { objection: 'Outstanding objection', 'followUp.what': 'Next action', 'followUp.date': 'Follow-up date' }[key] || key; }
+  // v6.0.0: after the call the desk looks for the call's Fathom recording itself (Fathom API) and fills from it.
+  // Fathom needs a few minutes after the call ends, so it looks again every minute for 20 minutes while this screen is open.
+  function fathomFind(c, manual) {
+    if (c.recBusy || c.fathom && c.fathom.busy) return;
+    c.fathom = c.fathom || { tries: 0 }; c.fathom.busy = true; c.fathom.tries++; if (manual) c.fathom.note = 'Looking for the recording…'; R();
+    var q = '?meet=' + encodeURIComponent(c.meetLink || '') + '&email=' + encodeURIComponent(c.prospect.email || '') + '&name=' + encodeURIComponent(c.prospect.name || '') + '&since=' + encodeURIComponent(c.apptTime || c.createdAt || '');
+    CD.api('/api/fathom/find' + q).then(function (j) {
+      c.fathom.busy = false;
+      if (j.configured === false) { c.fathom.off = true; c.fathom.note = ''; return; }
+      if (!j.found || !j.ready) { c.fathom.note = j.found ? 'Fathom found the call but the transcript is not ready yet. Looking again in a minute.' : 'No Fathom recording for this call yet. Looking again in a minute.'; return; }
+      c.fathom.done = true; c.fathom.note = 'Found the Fathom recording (' + (j.title || 'this call') + ').';
+      c.recording.url = j.url || c.recording.url; CD.save(c);
+      runRecording(c, j.transcript, j);
+    }, function (e) { c.fathom.busy = false; c.fathom.note = 'Could not ask Fathom: ' + e.message; }).then(function () { CD.save(c); R(); });
+  }
+  setInterval(function () {
+    var c = CD.cur(); if (!c || S.screen !== 'wrap' || c.status === 'done') return;
+    var f = c.fathom || {}; if (f.off || f.done || f.busy || c.recBusy || (c.recording.score && c.recording.url) || (f.tries || 0) >= 20) return;
+    fathomFind(c);
+  }, 60000);
+  CD.fathomFind = fathomFind;
   CD.recBox = function (c) {
       var ta = h('textarea', { placeholder: 'No Fathom link? Paste the transcript here.' });
-      var rec = h('div', { class: 'card' }, h('div', { class: 'label', text: 'Recording' }), h('div', { class: 'small faint', text: 'Paste the Fathom share link. The recording fills what is still blank and scores the call. You check each line before it is kept.' }),
+      var f = c.fathom || {};
+      var rec = h('div', { class: 'card' }, h('div', { class: 'label', text: 'Recording' }), h('div', { class: 'small faint', text: f.off ? 'Paste the Fathom share link. The recording fills what is still blank and scores the call. You check each line before it is kept.' : 'The desk finds this call\'s Fathom recording by itself a few minutes after the call and fills what is still blank. You check each line before it is kept. You can also paste the share link.' }),
+        !f.off && !f.done && !(c.recording.score) ? h('div', { class: 'row small', style: 'margin-top:6px' }, h('span', { class: 'muted', text: f.note || 'Not looked yet.' }), h('button', { class: 'btn sm', disabled: f.busy || c.recBusy, onclick: function () { fathomFind(c, true); } }, f.busy ? 'Looking…' : 'Find it now')) : f.done && f.note ? h('div', { class: 'small', style: 'margin-top:6px;color:var(--green)', text: f.note }) : null,
         h('div', { class: 'row', style: 'margin-top:8px' }, h('input', { style: 'flex:1;min-width:220px', value: c.recording.url || '', placeholder: 'https://fathom.video/share/…', oninput: function (e) { c.recording.url = e.target.value.trim(); CD.save(c); } }),
           h('button', { class: 'btn primary', disabled: c.recBusy, onclick: function () { if (!c.recording.url && ta.value.trim().length < 200) { CD.toast('Add the link or paste the transcript'); return; } runRecording(c, c.recording.url ? '' : ta.value); } }, c.recBusy ? 'Reading…' : 'Fill from recording')),
         h('details', null, h('summary', { text: 'Paste a transcript instead' }), h('div', { class: 'in' }, ta)),
@@ -419,8 +551,9 @@
       var sc = c.recording.score;
       if (sc) k.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'label', text: 'One thing for your next call' }), h('span', { class: 'spacer' }), h('b', { text: sc.total + ' / 100' })), h('p', { style: 'margin:8px 0 0', text: sc.note || '' }), sc.redLine ? h('div', { class: 'banner red', style: 'margin-top:8px', text: sc.redLine }) : null,
         h('div', { class: 'small faint', style: 'margin-top:6px', text: CD.scoreBasis(sc) })));
+      if (c.outcome && CD.fuDraftBox) k.push(CD.fuDraftBox(c)); // v5.12.0: follow-up written from this call
       var dk = draftKey(c), txt = CD.fillText(BM.Zb[dk], c), em = BM.Jb[dk];
-      if (c.outcome) k.push(h('details', null, h('summary', { text: 'Follow-up text, email and HighLevel note' }), h('div', { class: 'in' },
+      if (c.outcome) k.push(h('details', null, h('summary', { text: 'Standard follow-up templates and HighLevel note' }), h('div', { class: 'in' },
         h('div', { class: 'row' }, h('div', { class: 'label', text: 'Text' }), h('button', { class: 'btn sm', onclick: function () { CD.copy(txt); } }, 'Copy')), h('pre', { class: 'copy', text: txt }),
         h('div', { class: 'row', style: 'margin-top:12px' }, h('div', { class: 'label', text: 'Email · ' + em.subject }), h('button', { class: 'btn sm', onclick: function () { CD.copy(CD.fillText(em.body, c)); } }, 'Copy')), h('pre', { class: 'copy', text: CD.fillText(em.body, c) }),
         h('div', { class: 'row', style: 'margin-top:12px' }, h('div', { class: 'label', text: 'HighLevel note' }), h('button', { class: 'btn sm', onclick: function () { CD.copy(crmNote(c)); } }, 'Copy')), h('pre', { class: 'copy', text: crmNote(c) }),
@@ -473,11 +606,12 @@
     return { booked: list.length, held: held.length, noShow: list.length - held.length, enrolled: en, reserved: rs, rate: held.length ? Math.round(100 * (en + rs) / held.length) : null };
   }
   function results() {
+    var isOwner = !!(S.me && S.me.owner); if (!isOwner) S.who = 'me'; // v5.12.0: a closer sees only their own results
     var allDone = calls().filter(function (c) { return c.status === 'done' && c.outcome !== 'Cancelled' && c.outcome !== 'Rescheduled'; });
     var names = []; allDone.forEach(function (c) { var n = closerOf(c); if (names.indexOf(n) < 0) names.push(n); });
     var mine = function (c) { return CD.isMine(c); };
     var done = S.who === 'all' ? allDone : S.who === 'me' ? allDone.filter(mine) : allDone.filter(function (c) { return closerOf(c) === S.who; }), held = done.filter(function (c) { return c.outcome !== 'No-show'; });
-    var who = h('div', { class: 'chips', style: 'margin:10px 0 0' }, [['me', 'Me' + (S.closer ? ' (' + S.closer + ')' : '')], ['all', 'Everyone']].concat(names.filter(function (n) { return n.toLowerCase() !== String(S.closer).toLowerCase(); }).map(function (n) { return [n, n]; })).map(function (o) {
+    var who = !isOwner ? null : h('div', { class: 'chips', style: 'margin:10px 0 0' }, [['me', 'Me' + (S.closer ? ' (' + S.closer + ')' : '')], ['all', 'Everyone']].concat(names.filter(function (n) { return n.toLowerCase() !== String(S.closer).toLowerCase(); }).map(function (n) { return [n, n]; })).map(function (o) {
       return h('button', { class: 'chip' + (S.who === o[0] ? ' on' : ''), onclick: function () { S.who = o[0]; R(); } }, o[1]);
     }));
     var team = S.who === 'all' && names.length ? h('div', { class: 'card' }, h('h2', { text: 'By closer' }), h('table', { class: 'tbl' }, h('tr', null, ['Closer', 'Calls', 'Held', 'No-shows', 'Enrolled', 'Reserved', 'Close rate'].map(function (t) { return h('th', { text: t }); })),
@@ -506,6 +640,7 @@
     else if (S.screen === 'prep' && c) body = prep(c);
     else if (S.screen === 'wrap' && c) body = wrap(c);
     else if (S.screen === 'results') body = results();
+    else if (S.screen === 'coach' && CD.coachView) body = CD.coachView();
     else { S.screen = 'home'; body = home(); }
     root.innerHTML = ''; root.appendChild(header());
     (Array.isArray(body) ? body : [body]).forEach(function (b) { if (b) (Array.isArray(b) ? b : [b]).forEach(function (x) { if (x) root.appendChild(x); }); });
