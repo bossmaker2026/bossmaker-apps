@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.4.2 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
+    <div class="ver">SETTER DESK v3.5.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1118,7 +1118,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
 <button type="button" class="backpill" id="ht-back" hidden>&larr; Back to How to use</button>
 
 <!-- v3.4.0: PostHog tracking (shared/desk-analytics.js). Loads before the desk so lead names are masked before anything is drawn. -->
-<script src="desk-analytics.js?v=1.0.2" data-app="setter-desk" data-version="3.4.2"></script>
+<script src="desk-analytics.js?v=1.0.2" data-app="setter-desk" data-version="3.5.0"></script>
 <script>
 (function(){
 "use strict";
@@ -1137,6 +1137,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.1 (Nov 6, 2026): Text scripts sub-menu, one script at a time.
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
+  v3.5.0 (Dec 17, 2026): far fewer database reads. Cloudflare blocked the shared database on Dec 17 after it passed the free 5,000,000 rows read a day: every open desk re-read the whole leads list each minute, day and night. The once-a-minute check now asks only for leads saved since the last check; the queue and the called-log read only what changed (server memory), through a new index on save time. A save of a lead that has not changed no longer counts as a change. Nothing looks different on the desk. Rollback branch: rollback-setter-desk-3.4.2.
   v3.4.2 (Dec 17, 2026): the PostHog lead_opened event now fires when a lead's row is opened, not every time the queue loads (desk-analytics.js 1.0.2, Setter-only).
   v3.4.1 (Dec 17, 2026): on the Practice page, the PostHog recording and the call_started event now begin when Start the call is pressed, not when the practice prospect is opened (desk-analytics.js 1.0.1; the Closing Desk and Command Center copies stay 1.0.0 until their next build, the change is Setter-only).
   v3.4.0 (Dec 17, 2026): Errol on a call: "put post hog on closing desk so we could use real data to enhance it... Setter too." PostHog tracking through the shared file desk-analytics.js (same PostHog project as the ad funnel; every event carries app = setter-desk). Sends which tab is open, lead_opened, lead_work_started, practice call_started / call_ended and ordinary clicks. The Setter Desk has no Start button, so a session recording starts with the first action on a lead (or a practice call) and stops after 15 minutes with no work on a lead. Typed fields are always masked; phone numbers, emails and the names, notes and messages of leads the desk has loaded are starred out before anything is sent. /api/whoami now also returns the signed-in email so PostHog can tell team members apart. Off on one browser with ?bma=off. v3.3.1 stays on branch rollback-setter-desk-3.3.1.
@@ -1801,7 +1802,8 @@ $("q-add").addEventListener("click",function(){
 });
 function qLoadRemote(){
   if(!db)return;
-  db.collection("leads").orderBy("addedAt","desc").limit(200).get().then(function(snap){
+  var qCol=db.collection("leads").orderBy("addedAt","desc").limit(200);if(qCol.changed)qCol=qCol.changed(); /* v3.5.0: only what changed since the last check */
+  qCol.get().then(function(snap){
     var remote=[];snap.docs.forEach(function(ds){var d=ds.data();if(d&&d.id){remote.push(d)}});
     var byId={};
     for(var i=0;i<leads.length;i++){byId[leads[i].id]=leads[i]}
@@ -2592,7 +2594,7 @@ qPush=function(l){bmQPushOrig(l);bmQueueFields(l)};
 (function(){
   if(window.claude&&window.claude.use)return;
   if(location.protocol==="file:"&&!window.BM_TEST)return;
-  var recent={},seeded={};
+  var recent={},seeded={},sinceAt={},fullAt={};
   function fresh(p){var r=recent[p];return r&&Date.now()-r.t<20000?r:null}
   function snap(d){return {exists:!!d,data:function(){return d}}}
   function api(p,o){return bmApi("/api/store/"+p,o)}
@@ -2611,12 +2613,17 @@ qPush=function(l){bmQPushOrig(l);bmQueueFields(l)};
           return snap(x.exists?x.data:null)})},
       set:function(obj){return put(path,obj)}
     }},
-    collection:function(name){var q={order:"",dir:"desc",limit:200},o={
+    collection:function(name){var q={order:"",dir:"desc",limit:200,delta:0},o={
       orderBy:function(f,d){q.order=f;q.dir=d==="asc"?"asc":"desc";return o},
       limit:function(n){q.limit=n;return o},
-      get:function(){return api(name+"?order="+encodeURIComponent(q.order)+"&dir="+q.dir+"&limit="+q.limit).then(function(x){
+      /* v3.5.0: changed() = after the first full read, ask only for rows saved since the last answer (30 s of overlap);
+         a full read again every 6 hours, or when a whole page of changes came back at once. */
+      changed:function(){q.delta=1;return o},
+      get:function(){var s=q.delta&&sinceAt[name]&&Date.now()-(fullAt[name]||0)<6*3600000?sinceAt[name]:"";
+        return api(name+"?order="+encodeURIComponent(q.order)+"&dir="+q.dir+"&limit="+q.limit+(s?"&since="+encodeURIComponent(s):"")).then(function(x){
         var ids={},docs=(x.docs||[]).map(function(d){ids[d.id]=1;var r=fresh(name+"/"+d.id),v=r?r.data:d.data;return {id:d.id,data:function(){return v}}});
-        seed(name,ids);
+        if(!s){seed(name,ids);fullAt[name]=Date.now()}
+        if(q.delta){var t=Date.parse(x.at||"");sinceAt[name]=(isNaN(t)||(s&&docs.length>=q.limit))?"":new Date(t-30000).toISOString()}
         return {docs:docs}})}
     };return o}
   };

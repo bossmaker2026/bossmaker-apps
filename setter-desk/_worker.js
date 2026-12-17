@@ -213,6 +213,49 @@ export default {
 //   PUT /api/store/<coll>/<id>   body: JSON object   -> {ok}
 //   GET /api/store/<coll>?order=<field>&dir=desc&limit=200 -> {docs:[{id,data}]}
 const STORE_COLLS = new Set(['config', 'leads', 'shifts', 'scorecards', 'roleplays']);
+
+// v3.5.0 (Dec 17, 2026): fewer D1 row reads. On Dec 17 Cloudflare blocked reads after the account passed the free
+// 5,000,000 rows a day: every open desk re-read the whole leads list each minute (about 850 rows a time), the queue
+// scanned every Closing Desk call record up to 10 times a build, and the called-log was read whole every 45 seconds.
+// Now: an index on (coll, updated_at) so "what changed since" reads only the changed rows, a list by ?since=,
+// and a small in-memory copy of two collections that asks D1 only for rows changed since its last look.
+let docsIdxReady = false, docsIdxTriedAt = 0;
+async function docsIndex(env) {
+  // Never throws: without the indexes every query here still answers, it only reads more rows. Tries again after 5 minutes.
+  if (docsIdxReady || Date.now() - docsIdxTriedAt < 5 * 60 * 1000) return;
+  docsIdxTriedAt = Date.now();
+  try {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
+    await env.DB.prepare('CREATE INDEX IF NOT EXISTS docs_coll_updated ON docs (coll, updated_at)').run();
+    docsIdxReady = true;
+  } catch (e) { /* tried; the queries below work without them */ }
+}
+// A collection kept in this worker's memory. First use (and every 30 minutes, so deleted rows drop out) reads it
+// whole; in between it reads only rows changed since the newest one it holds, with 15 seconds of overlap for a save
+// that was stamped just before another but landed just after. Returns rows newest first: [{ id, data, updated_at }].
+const COLL_CACHE = new Map();
+const COLL_FULL_MS = 30 * 60 * 1000, COLL_OVERLAP_MS = 15 * 1000, COLL_MAX = 1000;
+async function collRows(env, coll, sinceIso) {
+  await docsIndex(env);
+  const now = Date.now(), from = sinceIso || '';
+  let c = COLL_CACHE.get(coll);
+  if (!c || now - c.fullAt > COLL_FULL_MS || c.from > from) {
+    const { results } = await env.DB.prepare('SELECT id, data, updated_at FROM docs WHERE coll = ? AND updated_at >= ? ORDER BY updated_at DESC LIMIT ?').bind(coll, from, COLL_MAX).all();
+    c = { rows: new Map(), hi: '', fullAt: now, from };
+    for (const r of results || []) { c.rows.set(r.id, r); if (r.updated_at > c.hi) c.hi = r.updated_at; }
+    COLL_CACHE.set(coll, c);
+  } else {
+    const t = Date.parse(c.hi);
+    const after = isNaN(t) ? from : new Date(t - COLL_OVERLAP_MS).toISOString();
+    const { results } = await env.DB.prepare('SELECT id, data, updated_at FROM docs WHERE coll = ? AND updated_at > ? ORDER BY updated_at ASC LIMIT ?').bind(coll, after, COLL_MAX).all();
+    for (const r of results || []) { c.rows.set(r.id, r); if (r.updated_at > c.hi) c.hi = r.updated_at; }
+    if ((results || []).length >= COLL_MAX) c.fullAt = 0; // too much changed at once: read it whole next time
+  }
+  const out = [];
+  for (const r of c.rows.values()) if (r.updated_at >= from) out.push(r);
+  out.sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
+  return out;
+}
 const STORE_ID = /^[A-Za-z0-9._:@+-]{1,200}$/;
 const STORE_MAX = 100000;
 let storeReady = false;
@@ -235,7 +278,8 @@ async function store(request, env, url, parts, user) {
     if (text.length > STORE_MAX) return json({ error: 'Too large' }, 413);
     let obj; try { obj = JSON.parse(text); } catch (e) { return json({ error: 'Not JSON' }, 400); }
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return json({ error: 'Not an object' }, 400);
-    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+    // v3.5.0: a save of exactly what is already stored changes nothing (the desk re-sends old leads on every page load)
+    await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE docs.data IS NOT excluded.data')
       .bind(coll, id, JSON.stringify(obj), new Date().toISOString(), user).run();
     return json({ ok: true });
   }
@@ -243,14 +287,20 @@ async function store(request, env, url, parts, user) {
     const order = url.searchParams.get('order') || '';
     const dir = url.searchParams.get('dir') === 'asc' ? 'ASC' : 'DESC';
     const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '200', 10) || 200));
+    // v3.5.0: ?since=<time> answers only the rows saved after it (the desk's once-a-minute check); "at" is the time to ask from next.
+    const since = url.searchParams.get('since') || '';
+    const at = new Date().toISOString();
+    await docsIndex(env);
     let stmt;
-    if (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(order)) {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(since)) {
+      stmt = env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? AND updated_at > ? ORDER BY updated_at DESC LIMIT ?').bind(coll, since, limit);
+    } else if (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(order)) {
       stmt = env.DB.prepare(`SELECT id, data FROM docs WHERE coll = ? ORDER BY json_extract(data, ?) ${dir} LIMIT ?`).bind(coll, '$.' + order, limit);
     } else {
       stmt = env.DB.prepare(`SELECT id, data FROM docs WHERE coll = ? ORDER BY updated_at ${dir} LIMIT ?`).bind(coll, limit);
     }
     const { results } = await stmt.all();
-    return json({ docs: (results || []).map(r => ({ id: r.id, data: JSON.parse(r.data) })) });
+    return json({ at, docs: (results || []).map(r => ({ id: r.id, data: JSON.parse(r.data) })) });
   }
   return json({ error: 'Method not allowed' }, 405);
 }
@@ -459,15 +509,18 @@ async function markFollowUps(env, items) {
   // the closer's record of the earlier call (Closing Desk, same D1 store): outcome, objection, agreed next step
   if (!env.DB || !fuIds.size) return;
   const desk = new Map();
-  await Promise.all([...fuIds].slice(0, 10).map(id =>
-    env.DB.prepare("SELECT data FROM docs WHERE coll = 'closercalls' AND data LIKE ? ORDER BY updated_at DESC LIMIT 3")
-      .bind('%"contactId":"' + id.replace(/[%_"]/g, '') + '"%').all()
-      .then(res => {
-        for (const x of (res.results || [])) {
-          let d = null; try { d = JSON.parse(x.data); } catch { continue; }
-          if (d && d.contactId === id && (d.outcome || d.objection || (d.followUp && d.followUp.what) || d.notes)) { desk.set(id, d); break; }
-        }
-      }).catch(() => null)));
+  // v3.5.0: one in-memory copy of the call records (collRows) instead of up to 10 scans of all of them per queue build
+  const calls = await collRows(env, 'closercalls', '').catch(() => []);
+  for (const id of [...fuIds].slice(0, 10)) {
+    const needle = '"contactId":"' + id.replace(/[%_"]/g, '') + '"';
+    let n = 0;
+    for (const x of calls) { // newest first; the latest 3 for this person, as before
+      if (String(x.data).indexOf(needle) < 0) continue;
+      if (++n > 3) break;
+      let d = null; try { d = JSON.parse(x.data); } catch { continue; }
+      if (d && d.contactId === id && (d.outcome || d.objection || (d.followUp && d.followUp.what) || d.notes)) { desk.set(id, d); break; }
+    }
+  }
   for (const r of rows) {
     const d = r.followUp && desk.get(r.contactId);
     if (!d) continue;
@@ -2389,7 +2442,8 @@ async function touches(request, env, parts, user) {
   }
   if (request.method === 'GET' && parts.length === 2) {
     const since = new Date(Date.now() - TOUCH_KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    const { results } = await env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? AND updated_at >= ? ORDER BY updated_at DESC LIMIT 500').bind('touches', since).all();
+    // v3.5.0: the in-memory copy (collRows) asks D1 only for rows changed since its last look
+    const results = (await collRows(env, 'touches', since)).slice(0, 500);
     const out = {};
     for (const r of results || []) { try { out[r.id] = touchView(JSON.parse(r.data)); } catch (e) { /* skip a bad row */ } }
     return json({ at: new Date().toISOString(), touches: out });
