@@ -460,11 +460,11 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.7.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
+    <div class="ver">SETTER DESK v3.8.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
-<div class="qualify"><b>Qualify first. Sell the call second. Get a real commitment third.</b> Your job isn't to fill the calendar. Five qualified, confirmed calls beat ten maybes, and respectfully disqualifying someone who doesn't fit is good work.</div>
+<div class="qualify"><b>Qualify first. Sell the call second. Get their agreement third.</b> Your job isn't to fill the calendar. Five qualified, confirmed calls beat ten maybes, and respectfully disqualifying someone who doesn't fit is good work.</div>
 
 <nav class="shift" id="shift" aria-label="Your shift, step by step">
   <button type="button" class="sstep" id="ss-1" data-go="sec-open"><span class="sn">1</span><span class="st"><b>Open shift</b><small>9 AM ET huddle, overnight leads, today's calls</small></span></button>
@@ -601,7 +601,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
         <li><b>Confidence:</b> "What would you need to see to feel confident moving forward?"</li>
         <li><b>Replay:</b> "So the biggest thing is [X], and the goal is [Y]. Did I get that right?"</li>
       </ul></span></div>
-    <div class="step"><span><b>Book or confirm.</b> Before you reserve it: "Can you give this call the full 45 minutes, somewhere quiet, at a computer?" If they hesitate, ask what might get in the way; if they can't commit, don't book. Book through the booking link (or confirm their existing time) and say the day, time and zone: "Friday at 12:00 PM Eastern." Then the <b>Human Touch</b>: a light, personal line in your own words, with a smile, never pressure ("Are you 100% going to make it? I'll be in trouble if you don't!"). Listen to the answer. The formal YES still follows: the details go out and they reply YES to that appointment. Log the booking as Tentative, Committed or Confirmed, honestly. Don't make the YES wait on their research.</span></div>
+    <div class="step"><span><b>Book or confirm.</b> Before you reserve it: "Can you give this call the full 45 minutes, somewhere quiet, at a computer?" If they hesitate, ask what might get in the way; if they can't commit, don't book. Book through the booking link (or confirm their existing time) and say the day, time and zone: "Friday at 12:00 PM Eastern." Then, before you hang up, get their <b>agreement, twice</b> (v3.8.0): "Before we hang up, I need your 100% agreement that you'll be on this call. We're blocking this time off just for you. In my experience, when someone isn't fully on board, they don't show up. So do I have your 100% agreement?" Wait for a clear yes, then: "Great. So we'll see you Friday at 12:00 PM Eastern, yes?" Say <b>agreement</b>, never commitment. The Just booked row shows these lines with their day and time. The formal YES still follows: the details go out and they reply YES to that appointment. Log the booking as Tentative, Committed or Confirmed, honestly. Don't make the YES wait on their research.</span></div>
     <div class="step"><span><b>Hand off.</b> Right after the call, fill the row's <b>Hand-off fields</b> with their exact words and paste the hand-off note into HighLevel. Count it on your scorecard: completed, declined, deferred (callback booked) or routed.</span></div>
   </div>
   <p class="sub" style="margin:12px 0 0"><b>Never on triage:</b> never say a number first, no payment talk, no questions about income, savings or credit, no gap math, no pitching. (The Crash Course's optional 1&ndash;10 financial scale is off unless Errol turns it on.) Price comes up: Payment question script. <b>Route instead of booking:</b> they want a job, placement or funding; they say they can't invest; the decision-maker is against it. Note it, end politely, flag it to Errol the same day. Already booked and a disqualifier comes up? Don't cancel: keep the appointment, flag it to Errol right away, and he decides. Can't join but supportive is not a reason to route.</p>
@@ -1138,6 +1138,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
   v3.5.1 (Dec 17, 2026): the full leads list is answered from the server's memory too, so a desk tab left open on an older version no longer reads every lead each minute. Nothing looks different on the desk.
+  v3.8.0 (Dec 18, 2026): agreement close (Errol, Dec 17: "I need your 100% commitment that you're going to be on this next call because I'm going to block it off... 100% agreement and I get a twice... instead of commitment, say agreement. Agreement's more powerful." and, on putting it in the desk, "Some semblance of it... Yes."). A Just booked row now shows two lines to say before hanging up: the ask for their 100% agreement, then a second yes on the exact day and time, filled in. Got both yeses or Hide takes the box off. The On the phone Book step and the reschedule line say the same. The desk sends nothing. v3.7.0 stays on branch rollback-setter-desk-3.7.0.
   v3.7.0 (Dec 18, 2026): call log (Errol, Dec 17: "Exactly what you're suggesting", "It should be the same for Setter then", and on a one-line note after each call: "I think that'd be a good practice. But it shouldn't be a barrier to progress if they don't want to do it."). The phone number on each row is now a Call link (dials from your own phone or computer). Pressing it, Called, Mark called or Log no answer writes a note on the HighLevel contact: who called, whom, the number and when. An outcome within 20 minutes goes into the same note. A small box asks for one line; it is optional, Skip or Escape closes it, and the call is logged either way. HighLevel's own record for outside calls needs a marketplace app's conversation provider, so this is a contact note. Internal only: the desk places no call and sends nothing to the lead. v3.6.0 stays on branch rollback-setter-desk-3.6.0.
   v3.6.0 (Dec 18, 2026): afternoon call plus text (Errol: "Andre does one call plus a text in the afternoon... pulse to say, okay, you have to do this... For this particular person"). Every booked call for today or tomorrow shows "1 call + 1 text" on its row with Called and Texted buttons. From 12 PM Eastern until 9 PM (and up to 15 minutes before their call) the row pulses until both are pressed. Mark called after 12 PM counts as the call. They confirmed takes the row off. People on DND or tagged stop bot show "Opted out: don't call or text" and never pulse. The desk only prompts; it sends nothing.
   v3.5.2 (Dec 17, 2026): server only. A read-only relay lets the Command Center show HighLevel numbers and the live DM chat list through this desk's HighLevel connection (reads only, key-checked, this location only). Nothing looks different on the desk.
@@ -3758,6 +3759,27 @@ window.bmSyncHL=bmSyncHL;
   var cd0=bmDecorate;
   bmDecorate=function(l,row,det){
     var r=cd0(l,row,det);
+    /* v3.8.0: agreement close (Errol, Dec 17, call). Right after a call is booked, before Andrae hangs up: ask for
+       their 100% agreement, then a second yes on the exact day and time. "Agreement", never "commitment". The desk
+       only prompts Andrae; it sends nothing to the lead. */
+    try{
+      if(l&&!l.done&&l.eventAt&&l.status==="justbooked"&&!l.agreeAt){
+        var adw=dayWord(l.eventAt),att=theirTime(l);
+        var ab=bmEl("div","bmcf-box bmag-box");
+        ab.appendChild(bmEl("div","bmcf-must","Before you hang up: get their agreement, twice."));
+        ab.appendChild(line("1. Ask","Before we hang up, I need your 100% agreement that you'll be on this call. We're blocking this time off just for you. In my experience, when someone isn't fully on board, they don't show up. So do I have your 100% agreement?"));
+        ab.appendChild(line("2. Lock the time","Great. So we'll see you "+adw+" at "+att+", yes?"));
+        ab.appendChild(bmEl("div","bmcf-sub","Say agreement, not commitment. Wait for a clear yes both times."));
+        var aw=bmEl("div","bmag-b");
+        [["yes","Got both yeses","go"],["hidden","Hide",""]].forEach(function(o){
+          var b=bmEl("button","bmf-btn"+(o[2]?" "+o[2]:""),o[1]);b.type="button";
+          b.addEventListener("click",function(e){e.stopPropagation();l.agreeAt=new Date().toISOString();l.agree=o[0];qPush(l);qRender()});
+          aw.appendChild(b);
+        });
+        ab.appendChild(aw);
+        var adb=row.querySelector(".qdbtn");row.insertBefore(ab,adb||null);
+      }
+    }catch(e){if(window.console)console.warn("agreement:",e&&e.message)}
     try{
       if(!l||l.done||!l.eventAt||!(l.status==="confirmnow"||l.status==="confirm"))return r;
       var dw=dayWord(l.eventAt),et=tm(l.eventAt,"America/New_York"),now=l.status==="confirmnow";
@@ -3795,7 +3817,7 @@ window.bmSyncHL=bmSyncHL;
       var when=dw+" at "+tt;
       box.appendChild(line("Call","Hey "+nm+", it's Andrae from the Boss Maker team. How's your day going?\n\nI'm calling about your call with Errol "+when+". It's a 45-minute Google Meet video call, and the link is in your calendar invite. Does that time still work for you?"));
       box.appendChild(line("They say yes","Perfect. One important thing before the meeting: please watch the 6-minute video on your confirmation page. Errol builds the call around it, so you'll get a lot more out of the 45 minutes. Write down any questions as you watch so he can go through them with you. Can you watch it before the call "+dw+"?\n\n[Wait for a clear yes. If they're unsure: \"When do you think you'll get to it?\"] And what's the one thing you most want to get out of the call?\n\n[Note their answer.] Great, we'll see you "+when+". Join from a computer somewhere quiet if you can."));
-      box.appendChild(line("Need to move it","No problem at all. What works better for you this week? [Book the new time in HighLevel while you're on the phone, then read it back.] You're set for [new day and time]. The calendar invite updates on its own."));
+      box.appendChild(line("Need to move it","No problem at all. What works better for you this week? [Book the new time in HighLevel while you're on the phone, then read it back.] You're set for [new day and time]. I need your 100% agreement that you'll be on this one. Do I have it? [Wait for the yes.] Great. So we'll see you [new day] at [new time], yes? The calendar invite updates on its own."));
       box.appendChild(line("Voicemail","Hi "+nm+", it's Andrae from the Boss Maker team, calling about your call with Errol "+when+". Just making sure you're still good for it. Before the meeting, please watch the 6-minute video on your confirmation page. Errol builds the call around it. I'll send you a quick text too. Talk soon."));
       box.appendChild(bmEl("div","bmcf-sub","No answer: leave the voicemail, send this text (Sendblue thread, or SMS only with consent, else email), then press Mark called."));
       box.appendChild(line("Text","Hi "+nm+", it's Andrae from the Boss Maker team. You're set with Errol "+when+", a 45-minute Google Meet video call (link in your calendar invite). Before the meeting, please watch the 6-minute video on your confirmation page. Errol builds the call around it, so jot down your questions as you watch. Reply YES if you're set and will watch it before then, or send me a better time and I'll move it."));
@@ -4394,6 +4416,7 @@ window.bmSyncHL=bmSyncHL;
 .bmf-bar .bmaf-b.on{background:var(--ok);color:#fff}
 .bmcf-box{flex:1 1 100%;font-size:13.5px;color:var(--ink);background:color-mix(in srgb,var(--crit) 8%,var(--bg));border-left:3px solid var(--crit);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .bmcf-must{font-weight:800;color:var(--crit)}
+.bmag-b{display:flex;gap:6px;flex-wrap:wrap}
 .bmcf-line{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
 .bmcf-h{font-weight:700;min-width:48px}
 .bmcf-t{flex:1 1 300px;white-space:pre-wrap}
