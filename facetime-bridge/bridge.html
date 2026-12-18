@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FaceTime bridge sound window</title>
+<style>
+  body{font:14px/1.45 system-ui,-apple-system,sans-serif;background:#14202c;color:#e8eef4;margin:14px}
+  h1{font-size:15px;margin:0 0 8px}
+  #st{font-weight:700}
+  .ok{color:#37c871}.bad{color:#ff8b7b}
+  pre{white-space:pre-wrap;font:12px/1.4 ui-monospace,Menlo,monospace;opacity:.8;margin:8px 0 0;max-height:150px;overflow:auto}
+</style>
+</head>
+<body>
+<h1>FaceTime bridge sound window (v1.0.0)</h1>
+<div>Leave this window open. It carries the call's sound between FaceTime and the desk.</div>
+<div id="st" class="bad">Starting…</div>
+<pre id="log"></pre>
+<script>
+// Runs in Chrome on the cloud Mac, opened by agent.mjs. No sign-in, no outside address: it only talks to the
+// helper on this Mac (127.0.0.1) and, during a call, straight to the caller's browser.
+//   FaceTime's speaker  -> "BlackHole 2ch"  -> captured here -> sent to the caller
+//   the caller's voice  -> played here into "BlackHole 16ch" -> FaceTime's microphone
+(function () {
+  'use strict';
+  var st = document.getElementById('st'), logEl = document.getElementById('log');
+  var S = { ready: false, error: '', devices: '', capture: null, sinkId: '', audio: null, pc: null, callId: '', extra: [] };
+  function log(m) { logEl.textContent = (new Date().toTimeString().slice(0, 8) + ' ' + m + '\n' + logEl.textContent).slice(0, 4000); }
+  function show() { st.textContent = S.ready ? (S.callId ? 'On a call' : 'Ready') : ('Not ready: ' + (S.error || 'starting')); st.className = S.ready ? 'ok' : 'bad'; }
+  var RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
+  async function findDevices() {
+    var devs = await navigator.mediaDevices.enumerateDevices();
+    S.devices = devs.filter(function (d) { return d.kind !== 'videoinput'; }).map(function (d) { return d.kind.replace('audio', '') + ':' + d.label; }).join(', ');
+    return {
+      in2: devs.find(function (d) { return d.kind === 'audioinput' && /BlackHole 2ch/i.test(d.label); }),
+      in16: devs.find(function (d) { return d.kind === 'audioinput' && /BlackHole 16ch/i.test(d.label); }),
+      out16: devs.find(function (d) { return d.kind === 'audiooutput' && /BlackHole 16ch/i.test(d.label); }),
+    };
+  }
+  async function init() {
+    try {
+      // Ask once so Chrome will tell us the devices' names (macOS asks to allow the microphone the first time).
+      var tmp = await navigator.mediaDevices.getUserMedia({ audio: true }); tmp.getTracks().forEach(function (t) { t.stop(); });
+      var d = await findDevices();
+      if (!d.in2) throw new Error('sound device "BlackHole 2ch" not found');
+      if (!d.out16) throw new Error('sound device "BlackHole 16ch" not found');
+      S.capture = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ deviceId: { exact: d.in2.deviceId } }, RAW) });
+      S.audio = new Audio(); S.audio.autoplay = true;
+      // The caller's voice must go ONLY to BlackHole 16ch. If it went to the Mac's normal output (BlackHole 2ch),
+      // the caller would hear themselves, so nothing is played until this has worked.
+      await S.audio.setSinkId(d.out16.deviceId); S.sinkId = d.out16.deviceId; S.in16 = d.in16 ? d.in16.deviceId : '';
+      S.ready = true; S.error = ''; log('sound devices found');
+    } catch (e) { S.ready = false; S.error = (e && e.message) || String(e); log('not ready: ' + S.error); setTimeout(init, 5000); }
+    show();
+  }
+  function gathered(pc) {
+    return new Promise(function (res) {
+      if (pc.iceGatheringState === 'complete') return res();
+      var t = setTimeout(done, 2500);
+      function done() { clearTimeout(t); res(); }
+      pc.addEventListener('icegatheringstatechange', function () { if (pc.iceGatheringState === 'complete') done(); });
+    });
+  }
+  function closeCall() {
+    if (S.pc) { try { S.pc.close(); } catch (e) {} S.pc = null; }
+    S.extra.forEach(function (x) { try { x.stop ? x.stop() : x.close(); } catch (e) {} }); S.extra = [];
+    if (S.audio) S.audio.srcObject = null;
+    S.callId = ''; show();
+  }
+  async function onOffer(cmd) {
+    closeCall();
+    S.callId = cmd.id; show(); log('call ' + cmd.id.slice(0, 6) + ': linking sound');
+    var pc = S.pc = new RTCPeerConnection({ iceServers: cmd.ice || [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+    var outTrack = S.capture.getAudioTracks()[0].clone(); S.extra.push(outTrack);
+    if (cmd.soundcheck && S.in16) {
+      // Sound check: also send back what arrives in BlackHole 16ch, a second late, so the caller hears their own
+      // voice only if it really went through the device FaceTime will listen to.
+      var back = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ deviceId: { exact: S.in16 } }, RAW) });
+      var ctx = new AudioContext(), dest = ctx.createMediaStreamDestination(), delay = ctx.createDelay(2); delay.delayTime.value = 1;
+      ctx.createMediaStreamSource(new MediaStream([outTrack])).connect(dest);
+      ctx.createMediaStreamSource(back).connect(delay); delay.connect(dest);
+      back.getTracks().forEach(function (t) { S.extra.push(t); }); S.extra.push(ctx);
+      outTrack = dest.stream.getAudioTracks()[0];
+    }
+    pc.addTrack(outTrack, new MediaStream([outTrack]));
+    pc.ontrack = function (ev) { S.audio.srcObject = ev.streams[0] || new MediaStream([ev.track]); var p = S.audio.play(); if (p && p.catch) p.catch(function (e) { log('could not play the caller: ' + e.message); }); };
+    pc.onconnectionstatechange = function () { log('sound link: ' + pc.connectionState); S.link = pc.connectionState; };
+    await pc.setRemoteDescription({ type: 'offer', sdp: cmd.sdp });
+    await pc.setLocalDescription(await pc.createAnswer());
+    await gathered(pc);
+    await fetch('/answer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: cmd.id, sdp: pc.localDescription.sdp }) });
+  }
+  async function tick() {
+    try {
+      var r = await fetch('/page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ready: S.ready, error: S.error, devices: S.devices, link: S.link || '' }) });
+      var cmd = (await r.json()).cmd;
+      if (cmd && cmd.type === 'offer') onOffer(cmd).catch(function (e) { log('call failed here: ' + e.message); closeCall(); });
+      if (cmd && cmd.type === 'close' && cmd.id === S.callId) { log('call ' + cmd.id.slice(0, 6) + ': over'); closeCall(); }
+    } catch (e) { /* the helper is restarting; keep trying */ }
+    setTimeout(tick, 500);
+  }
+  // Sound test (agent.mjs soundtest): measure both paths on this Mac and report the loudest level heard on each.
+  function level(stream, ms) {
+    return new Promise(function (res) {
+      var ctx = new AudioContext(), an = ctx.createAnalyser(), buf = new Float32Array(2048), max = 0;
+      ctx.createMediaStreamSource(stream).connect(an);
+      var iv = setInterval(function () { an.getFloatTimeDomainData(buf); var s = 0; for (var i = 0; i < buf.length; i++) s += buf[i] * buf[i]; max = Math.max(max, Math.sqrt(s / buf.length)); }, 100);
+      setTimeout(function () { clearInterval(iv); ctx.close(); res(max); }, ms);
+    });
+  }
+  async function selftest() {
+    var out = { fromMac: 0, toFaceTime: 0, error: '' };
+    try {
+      for (var i = 0; i < 40 && !S.ready; i++) await new Promise(function (r) { setTimeout(r, 500); });
+      if (!S.ready) throw new Error(S.error || 'sound devices not ready');
+      out.fromMac = await level(S.capture, 6000);                       // the helper is speaking through the Mac's output now
+      if (!S.in16) throw new Error('BlackHole 16ch has no input side');
+      var ctx = new AudioContext(), osc = ctx.createOscillator(), dest = ctx.createMediaStreamDestination();
+      osc.frequency.value = 440; osc.connect(dest); osc.start();
+      S.audio.srcObject = dest.stream; await S.audio.play();              // plays only into BlackHole 16ch
+      var back = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ deviceId: { exact: S.in16 } }, RAW) });
+      out.toFaceTime = await level(back, 2500);
+      osc.stop(); ctx.close(); S.audio.srcObject = null; back.getTracks().forEach(function (t) { t.stop(); });
+    } catch (e) { out.error = (e && e.message) || String(e); }
+    log('sound test: ' + JSON.stringify(out));
+    fetch('/selftest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
+  }
+  init(); tick();
+  if (/selftest=1/.test(location.search)) selftest();
+})();
+</script>
+</body>
+</html>

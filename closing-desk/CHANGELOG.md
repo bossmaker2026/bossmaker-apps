@@ -1,5 +1,17 @@
 # Closing Desk changelog
 
+## 6.8.0 (Dec 18, 2026)
+Errol, Dec 18: "I just need them to hit call and it does facetime dial", through a cloud Mac ("So all right, let's do that"). 6.7.0 stays on branch rollback-closing-desk-6.7.0.
+- Built, switched off. Until the FACETIME_BRIDGE_TOKEN secret is set in Cloudflare and the helper on the cloud Mac is running, every Call link works exactly as in 6.7.0 (dials from the closer's own phone or computer).
+- When it is on: pressing any Call link places a FaceTime Audio call from the cloud Mac's Apple account, and the closer talks through the browser (it asks for the microphone the first time). A bar at the top shows Calling, Ringing, Connected with a timer, Mute and Hang up, and a "Call by phone instead" link.
+- One Mac and one Apple account, so one FaceTime call at a time across Closing Desk and Setter Desk. If the line is in use, the Mac is off, or the number is not on FaceTime, the desk dials the normal way (with a one-line reason when it only finds out at the press). The Call link never stops working.
+- The prospect sees the cloud Mac's Apple account as the caller, not (347) 801-0920.
+- The call is still logged on the HighLevel contact as before, and the "How did it go?" box still shows.
+- New: facetime.js (browser part) and the FACETIME block in _worker.js, both copied from shared/ by tools/sync-shared.py. The Mac side lives in facetime-bridge/ (helper, sound window, setup script, tests, README with the go-live steps).
+- Optional settings: FACETIME_USERS limits FaceTime to named sign-ins for a test, FACETIME_DAILY_CAP caps calls a day.
+- PostHog gets four new events (facetime_call_started, connected, ended, failed), with no phone numbers in them.
+- Tested without a Mac or an Apple account: 55 checks of the server's call paths and of the Mac helper in dry mode (node facetime-bridge/test/run-tests.mjs). Not yet run in a real browser or on the real Mac: see facetime-bridge/README.md, "What is proven and what is not".
+
 ## 6.7.0 (Dec 18, 2026)
 Errol, Dec 18 (call), on Forrest Bradley's 10:30 call: "No matter where it comes from, we have to find a way to pre-populate the details so we can have some insight into who we're speaking about. This is completely blank." 6.6.0 stays on branch rollback-closing-desk-6.6.0.
 - Why it was blank: the desk's Cloudflare sign-in lasts 24 hours and ran out at 9:43 AM. After that nothing could load, and the pre-call screen said "Nothing on file" as if the record were empty. Forrest's application and setter notes were in HighLevel the whole time.
