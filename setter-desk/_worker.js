@@ -234,7 +234,7 @@ async function docsIndex(env) {
 // whole; in between it reads only rows changed since the newest one it holds, with 15 seconds of overlap for a save
 // that was stamped just before another but landed just after. Returns rows newest first: [{ id, data, updated_at }].
 const COLL_CACHE = new Map();
-const COLL_FULL_MS = 30 * 60 * 1000, COLL_OVERLAP_MS = 15 * 1000, COLL_MAX = 1000;
+const COLL_FULL_MS = 30 * 60 * 1000, COLL_OVERLAP_MS = 15 * 1000, COLL_MAX = 2000;
 async function collRows(env, coll, sinceIso) {
   await docsIndex(env);
   const now = Date.now(), from = sinceIso || '';
@@ -294,6 +294,16 @@ async function store(request, env, url, parts, user) {
     let stmt;
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(since)) {
       stmt = env.DB.prepare('SELECT id, data FROM docs WHERE coll = ? AND updated_at > ? ORDER BY updated_at DESC LIMIT ?').bind(coll, since, limit);
+    } else if (coll === 'leads' && order === 'addedAt') {
+      // v3.5.1: the whole leads list comes from the in-memory copy too, so a desk tab still open on an older page
+      // (it asks for the whole list every minute) costs a changed-rows read, not a scan of every lead.
+      // Same order as the SQL it replaces: by addedAt, a lead without one counts as the oldest.
+      const rank = v => (v === null || v === undefined ? 0 : typeof v === 'number' ? 1 : 2);
+      const list = (await collRows(env, 'leads', '')).map(r => { let d = null; try { d = JSON.parse(r.data); } catch (e) { /* skip a bad row */ } return { id: r.id, data: d, k: d && typeof d === 'object' ? d.addedAt : null }; })
+        .filter(x => x.data && typeof x.data === 'object')
+        .map(x => (typeof x.k === 'number' || typeof x.k === 'string' ? x : { ...x, k: null }));
+      list.sort((a, b) => { const ra = rank(a.k), rb = rank(b.k); const c = ra !== rb ? ra - rb : ra === 0 ? 0 : a.k < b.k ? -1 : a.k > b.k ? 1 : 0; return dir === 'ASC' ? c : -c; });
+      return json({ at, docs: list.slice(0, limit).map(x => ({ id: x.id, data: x.data })) });
     } else if (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(order)) {
       stmt = env.DB.prepare(`SELECT id, data FROM docs WHERE coll = ? ORDER BY json_extract(data, ?) ${dir} LIMIT ?`).bind(coll, '$.' + order, limit);
     } else {
