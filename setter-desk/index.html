@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.6.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
+    <div class="ver">SETTER DESK v3.7.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1138,6 +1138,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
   v3.5.1 (Dec 17, 2026): the full leads list is answered from the server's memory too, so a desk tab left open on an older version no longer reads every lead each minute. Nothing looks different on the desk.
+  v3.7.0 (Dec 18, 2026): call log (Errol, Dec 17: "Exactly what you're suggesting", "It should be the same for Setter then", and on a one-line note after each call: "I think that'd be a good practice. But it shouldn't be a barrier to progress if they don't want to do it."). The phone number on each row is now a Call link (dials from your own phone or computer). Pressing it, Called, Mark called or Log no answer writes a note on the HighLevel contact: who called, whom, the number and when. An outcome within 20 minutes goes into the same note. A small box asks for one line; it is optional, Skip or Escape closes it, and the call is logged either way. HighLevel's own record for outside calls needs a marketplace app's conversation provider, so this is a contact note. Internal only: the desk places no call and sends nothing to the lead. v3.6.0 stays on branch rollback-setter-desk-3.6.0.
   v3.6.0 (Dec 18, 2026): afternoon call plus text (Errol: "Andre does one call plus a text in the afternoon... pulse to say, okay, you have to do this... For this particular person"). Every booked call for today or tomorrow shows "1 call + 1 text" on its row with Called and Texted buttons. From 12 PM Eastern until 9 PM (and up to 15 minutes before their call) the row pulses until both are pressed. Mark called after 12 PM counts as the call. They confirmed takes the row off. People on DND or tagged stop bot show "Opted out: don't call or text" and never pulse. The desk only prompts; it sends nothing.
   v3.5.2 (Dec 17, 2026): server only. A read-only relay lets the Command Center show HighLevel numbers and the live DM chat list through this desk's HighLevel connection (reads only, key-checked, this location only). Nothing looks different on the desk.
   v3.5.0 (Dec 17, 2026): far fewer database reads. Cloudflare blocked the shared database on Dec 17 after it passed the free 5,000,000 rows read a day: every open desk re-read the whole leads list each minute, day and night. The once-a-minute check now asks only for leads saved since the last check; the queue and the called-log read only what changed (server memory), through a new index on save time. A save of a lead that has not changed no longer counts as a change. Nothing looks different on the desk. Rollback branch: rollback-setter-desk-3.4.2.
@@ -1669,7 +1670,10 @@ function qRender(){
       var ref=new Date(l.eventAt||l.addedAt).getTime();
       var mins=Math.round((Date.now()-ref)/60000);
       var age=mins<0?("call in "+(Math.abs(mins)<60?Math.abs(mins)+" min":Math.round(Math.abs(mins)/60)+" hr")):(mins<60?mins+" min old":Math.round(mins/60)+" hr old");
-      sm.textContent=(l.phone?l.phone+" · ":"")+age;
+      /* v3.7.0: the phone number is a Call link; pressing it dials from your own phone or computer and logs the call on the contact */
+      if(l.phone){var tl=document.createElement("a");tl.className="bmcl-tel";tl.href="tel:"+String(l.phone).replace(/[^\d+]/g,"");tl.textContent=l.phone;tl.title="Call: dials from your own phone or computer, and logs the call on their contact";
+        tl.addEventListener("click",function(e){e.stopPropagation();if(window.bmCallLog)window.bmCallLog(l,"")});sm.appendChild(tl);sm.appendChild(document.createTextNode(" · "))}
+      sm.appendChild(document.createTextNode(age));
       who.appendChild(sm);
       var tags=[];
       if(l.commitment){tags.push(COMMITMENT_LABELS[l.commitment]||l.commitment)}
@@ -3489,6 +3493,7 @@ if(window.claude&&window.claude.use){
     if(last&&last.who!==who&&Date.now()-Date.parse(last.at)<BMF_CLASH&&!window.confirm(bmfChip(last)+".\n\nLog your call as well?")){qRender();return}
     box.textContent="";box.appendChild(bmEl("span","bmf-note","Saving…"));
     bmfPost(l,outcome,who).then(function(){
+      if(window.bmCallLog)window.bmCallLog(l,outcome); /* v3.7.0: and on the HighLevel contact */
       /* a marked call answers the ding for this person */
       for(var i=0;i<leads.length;i++){var x=leads[i];if(x.ghlId===l.ghlId&&x.status==="qnb"&&!x.done&&!x.dingDone){x.dingDone=new Date().toISOString();qPush(x)}}
       qRender();
@@ -3536,7 +3541,7 @@ if(window.claude&&window.claude.use){
     }else row.insertBefore(bar,row.firstChild);
     /* the recovery lane's own "Log no answer" also lands in the shared call log */
     var na=row.querySelector(".bmcalls .minibtn");
-    if(na&&l.ghlId)na.addEventListener("click",function(){bmfPost(l,"noanswer",BMF.who||BMF.guess||"Setter").then(function(){},function(){})});
+    if(na&&l.ghlId)na.addEventListener("click",function(){bmfPost(l,"noanswer",BMF.who||BMF.guess||"Setter").then(function(){},function(){});if(window.bmCallLog)window.bmCallLog(l,"noanswer")});
   }
   var bmfDec0=bmDecorate;
   bmDecorate=function(l,row,det){
@@ -3773,7 +3778,7 @@ window.bmSyncHL=bmSyncHL;
               b.title=on?"Undo":"Press after you "+(k[0]==="call"?"call them":"send the text")+" this afternoon";
               b.addEventListener("click",function(e){
                 e.stopPropagation();var a=l.aft&&l.aft.day===af.day?l.aft:{day:af.day};
-                if(a[k[0]])delete a[k[0]];else a[k[0]]=new Date().toISOString();
+                if(a[k[0]])delete a[k[0]];else{a[k[0]]=new Date().toISOString();if(k[0]==="call"&&window.bmCallLog)window.bmCallLog(l,"called")}
                 l.aft=a;qPush(l);qRender();
               });
               aw.appendChild(b);
@@ -4444,6 +4449,78 @@ window.bmSyncHL=bmSyncHL;
 .bm3-quick small{color:var(--muted);font-size:12px}
 </style>
 
+<style id="bmcl-css">
+/* v3.7.0: call log box, top-right corner. Nothing else on the desk waits on it. */
+.bmcl{position:fixed;right:16px;top:72px;z-index:8900;width:min(420px,calc(100vw - 32px));box-sizing:border-box;background:var(--surface,#fff);color:var(--ink,inherit);border:1px solid var(--line,rgba(0,0,0,.18));border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:10px 12px;font-size:14px}
+.bmcl-m{margin-bottom:8px;line-height:1.35}
+.bmcl-r{display:flex;gap:6px;align-items:center}
+.bmcl-i{flex:1;min-width:0;padding:6px 8px;font:inherit}
+.who a.bmcl-tel{color:inherit;text-decoration:underline}
+</style>
+<script id="bmcl-js">
+/* v3.7.0: call log and an optional one-line note (Errol, Dec 17, call). When Andrae presses Call (the phone
+   number on a row), Called, Mark called or Log no answer, the desk writes a note on that contact in HighLevel:
+   "Call logged from Setter Desk: Andrae called Jane at ... on ...". An outcome or a one-line note pressed within
+   20 minutes goes into that same note. A small box asks for one line; it is optional ("it shouldn't be a barrier
+   to progress if they don't want to do it"), Skip or Escape closes it, and the call is logged either way.
+   HighLevel's own record for outside calls needs a marketplace app's conversation provider, so this is a note.
+   Internal only: the desk places no call and sends nothing to the lead. */
+(function(){
+  var WIN=20*60000,LAST={},box=null,cur=null,hideT=0,who="";
+  try{who=localStorage.getItem("bm-who")||""}catch(e){}
+  if(!who)bmApi("/api/whoami").then(function(d){if(!who)who=(d&&d.name)||""},function(){});
+  function first(s){return String(s||"").trim().split(/\s+/)[0]||""}
+  function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+  function me(){try{return localStorage.getItem("bm-who")||who}catch(e){return who}}
+  function send(o){return bmApi("/api/calllog",{method:"POST",keepalive:true,body:JSON.stringify(o)})}
+  function close(){if(box&&box.parentNode)box.parentNode.removeChild(box);box=null;clearTimeout(hideT)}
+  function msg(t){var m=box&&box.querySelector(".bmcl-m");if(m)m.textContent=t}
+  function payload(r){return {contactId:r.cid,noteId:r.noteId||"",phone:r.phone,name:r.name,at:r.at,outcome:r.outcome||"",note:r.note||"",who:r.who}}
+  function draw(r){
+    close();
+    box=el("div","bmcl");box.setAttribute("role","status");
+    box.appendChild(el("div","bmcl-m","Logging your call to "+(first(r.name)||"them")+"…"));
+    var row=el("div","bmcl-r"),inp=el("input","bmcl-i");inp.type="text";inp.maxLength=300;inp.placeholder="How did it go? One line (optional)";inp.value=r.note||"";
+    inp.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();save()}else if(e.key==="Escape")close()});
+    var sv=el("button","bmf-btn go","Save");sv.type="button";sv.addEventListener("click",save);
+    var sk=el("button","bmf-btn","Skip");sk.type="button";sk.title="The call is still logged";sk.addEventListener("click",close);
+    row.appendChild(inp);row.appendChild(sv);row.appendChild(sk);box.appendChild(row);
+    document.body.appendChild(box);hideT=setTimeout(close,15*60000);
+  }
+  function save(){
+    if(!box||!cur)return;
+    var inp=box.querySelector(".bmcl-i"),t=inp?String(inp.value||"").trim():"",r=cur;
+    if(!t){close();return}
+    r.note=t;msg("Saving your note…");
+    r.ready.then(function(){if(!r.noteId)throw new Error("the call itself was not logged");return send(payload(r))}).then(function(){
+      if(cur===r){msg("Note saved on "+(first(r.name)||"their")+"'s contact.");var x=box&&box.querySelector(".bmcl-r");if(x)x.style.display="none";clearTimeout(hideT);hideT=setTimeout(close,3000)}
+    },function(e){if(cur===r)msg("Note not saved: "+e.message)});
+  }
+  /* l: the queue lead. outcome: "" (dialled), "called", "noanswer", "spoke", "voicemail". */
+  window.bmCallLog=function(l,outcome){
+    try{
+      if(!l||!l.ghlId)return;
+      outcome=outcome||"";
+      var r=LAST[l.ghlId],now=Date.now();
+      if(r&&now-r.t<WIN){
+        /* the same call: add the outcome to its note (a plain "Called" adds nothing new) */
+        if(!outcome||outcome==="called"||outcome===r.outcome)return;
+        r.outcome=outcome;r.t=now;
+        r.ready=r.ready.then(function(){if(r.noteId)return send(payload(r))}).then(function(){},function(){});
+        cur=r;draw(r);msg("Call logged on "+(first(r.name)||"their")+"'s contact with the outcome. Add a line if you like.");
+        return;
+      }
+      r={cid:l.ghlId,phone:l.phone||"",name:l.name||"",at:new Date().toISOString(),outcome:outcome==="called"?"":outcome,note:"",noteId:"",who:me(),t:now};
+      LAST[l.ghlId]=r;cur=r;draw(r);
+      r.ready=send(payload(r)).then(function(j){
+        if(!j||!j.ok)throw new Error((j&&j.error)||"not logged");
+        r.noteId=j.noteId||"";
+        if(cur===r)msg("Call logged on "+(first(r.name)||"their")+"'s contact in HighLevel. Add a line if you like.");
+      },function(e){if(cur===r)msg("Call not logged: "+e.message)});
+    }catch(e){if(window.console)console.warn("call log:",e&&e.message)}
+  };
+})();
+</script>
 <script src="team-inbox.js?v=2.6.0" data-desk="setter"></script>
 <script src="feedback.js?v=1.0.0" defer></script>
 </body></html>

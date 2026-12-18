@@ -148,6 +148,11 @@ export default {
         const body = await request.json().catch(() => ({}));
         return json(await firstCalls(env, body.items || []));
       }
+      // v3.7.0: call log. A Call press writes who called and when on the contact; see callLog below.
+      if (request.method === 'POST' && parts[1] === 'calllog' && parts.length === 2) {
+        const body = await request.json().catch(() => ({}));
+        return json(await callLog(env, body, String(body.who || '').trim() || touchGuessName(user) || user, 'Setter Desk'));
+      }
       if (request.method === 'GET' && parts[1] === 'contact' && parts[2] && parts.length === 3) {
         return json(await getContact(env, parts[2]));
       }
@@ -1573,6 +1578,45 @@ function stripHtml(s) {
 }
 
 function enc(s) { return encodeURIComponent(s); }
+
+// ---------- v3.7.0: call log ----------
+// Errol, Dec 17 (call): a Call press on the desk writes the call onto that contact in HighLevel: who called and
+// when, plus an optional one-line note ("it shouldn't be a barrier to progress if they don't want to do it").
+// HighLevel's "external outbound call" record needs a conversation provider that only a marketplace app can own,
+// so the desk writes a contact note instead. A later outcome or one-line note rewrites that same note.
+// Internal only: nothing is sent to the prospect and the desk places no call.
+const CALL_OUTCOMES = { called: '', noanswer: 'No answer', spoke: 'Spoke', voicemail: 'Left voicemail' };
+async function callLog(env, body, who, desk) {
+  let contactId = String(body.contactId || '').trim();
+  const digits = String(body.phone || '').replace(/\D+/g, '');
+  if (contactId && !/^[A-Za-z0-9]{6,40}$/.test(contactId)) { const e = new Error('Bad contact id.'); e.status = 400; throw e; }
+  if (!contactId) {
+    if (digits.length < 10 || digits.length > 15) return { ok: false, error: 'No HighLevel contact for this number, so the call was not logged.' };
+    const number = digits.length === 10 ? '+1' + digits : '+' + digits;
+    const r = await ghl(env, `/contacts/search/duplicate?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, number })}`, '2021-07-28').catch(() => null);
+    contactId = (r && r.contact && r.contact.id) || '';
+    if (!contactId) return { ok: false, error: 'No HighLevel contact for this number, so the call was not logged.' };
+  }
+  const clean = (s, n) => String(s || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+  const at = Date.parse(body.at || '');
+  const when = new Date(isNaN(at) || Math.abs(Date.now() - at) > 86400000 ? Date.now() : at)
+    .toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
+  const name = clean(body.name, 80), phone = clean(body.phone, 30), caller = clean(who, 60) || 'The desk';
+  const outcome = Object.prototype.hasOwnProperty.call(CALL_OUTCOMES, body.outcome) ? CALL_OUTCOMES[body.outcome] : '';
+  const note = clean(body.note, 300);
+  const lines = [`Call logged from ${desk}: ${caller} called ${name || 'this contact'}${phone ? ' at ' + phone : ''} on ${when}.`];
+  if (outcome) lines.push(`Outcome: ${outcome}.`);
+  if (note) lines.push(`Note: ${note}`);
+  const text = lines.join('\n');
+  const noteId = String(body.noteId || '').trim();
+  if (noteId) {
+    if (!/^[A-Za-z0-9]{6,40}$/.test(noteId)) { const e = new Error('Bad note id.'); e.status = 400; throw e; }
+    await ghl(env, `/contacts/${enc(contactId)}/notes/${enc(noteId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ body: text }) });
+    return { ok: true, contactId, noteId, updated: true, by: caller };
+  }
+  const r = await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', { method: 'POST', body: JSON.stringify({ body: text }) });
+  return { ok: true, contactId, noteId: (r.note && r.note.id) || r.id || '', by: caller };
+}
 
 // ==== Voice agent (Sean) booking: v2.6.0 ====
 // Settings: VOICE_FN_SECRET (secret, same value as the X-Voice-Key header on Sean's Retell functions),
