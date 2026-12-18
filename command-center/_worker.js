@@ -21,7 +21,7 @@
 // Binding (optional, v1.5.0): D1 database bm-setter-store bound as DESK_DB. The Closing Desk live feed reads it
 //   (SELECT only). Without the binding the feed stays hidden.
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 
 // ---------- Cloudflare Access sign-in (v1.2.0) ----------
 // Behind Cloudflare Access, every request carries a signed token (Cf-Access-Jwt-Assertion). It is checked against the
