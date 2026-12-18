@@ -18,8 +18,10 @@
 //   META_API_VERSION    optional, default v23.0
 //   TZ_NAME             optional, default America/New_York
 // Binding: KV namespace bound as PAYROLL (stores the payroll list).
+// Binding (optional, v1.5.0): D1 database bm-setter-store bound as DESK_DB. The Closing Desk live feed reads it
+//   (SELECT only). Without the binding the feed stays hidden.
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 // ---------- Cloudflare Access sign-in (v1.2.0) ----------
 // Behind Cloudflare Access, every request carries a signed token (Cf-Access-Jwt-Assertion). It is checked against the
@@ -187,6 +189,33 @@ async function dmFeed(env, ctx) {
   if (!errors.length) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + DM_CACHE_SECONDS } })));
   return payload;
 }
+// ---------- Closing Desk live feed (v1.5.0) ----------
+// Errol, Dec 17: "I can get a direct feed from closing desk too... what they're doing, length of calls... insight into
+// what's going on real time." Reads the desks' shared database (bm-setter-store, bound as DESK_DB): who is on a desk right
+// now (team table) and the Closing Desk's own call records (docs, coll closercalls): status, step, timer, outcome.
+// SELECT only, two small queries, cached 20 seconds. Practice calls and Private mode calls are never saved, so never shown.
+const DESK_CACHE_SECONDS = 20;
+async function deskFeed(env, ctx) {
+  if (!env.DESK_DB) return { connected: false };
+  const cache = caches.default; const key = new Request('https://cache.internal/bmcc-desk-v' + VERSION);
+  const hit = await cache.match(key); if (hit) return hit.json();
+  const now = Date.now(); let team = []; let calls = []; let error = '';
+  try {
+    const res = await env.DESK_DB.batch([
+      env.DESK_DB.prepare('SELECT name, desk, last_seen, oncall FROM team'),
+      env.DESK_DB.prepare("SELECT id, updated_at, json_extract(data,'$.status') status, json_extract(data,'$.stage') stage, json_extract(data,'$.type') type, json_extract(data,'$.closer') closer, json_extract(data,'$.outcome') outcome, json_extract(data,'$.timer.base') base, json_extract(data,'$.timer.running') running, json_extract(data,'$.timer.since') since, json_extract(data,'$.createdAt') created, json_extract(data,'$.endedAt') ended, json_extract(data,'$.prospect.name') prospect FROM docs WHERE coll = 'closercalls' ORDER BY updated_at DESC LIMIT 30"),
+    ]);
+    const ms = (v) => { const t = Date.parse(String(v || '')); return isNaN(t) ? 0 : t; };
+    team = ((res[0] && res[0].results) || []).map((t) => { const seen = ms(t.last_seen); return { name: clean(String(t.name || '').split(' ')[0], 40), desk: clean(t.desk, 20), online: seen > now - 70000, onCall: !!t.oncall && seen > now - 70000, lastSeen: seen }; })
+      .filter((t) => t.name && t.lastSeen).sort((a, b) => b.lastSeen - a.lastSeen);
+    calls = ((res[1] && res[1].results) || []).map((c) => ({ id: String(c.id || ''), closer: clean(c.closer, 60), prospect: clean(c.prospect, 80), type: clean(c.type, 20), status: clean(c.status, 12),
+      stage: clean(c.stage, 30), outcome: clean(c.outcome, 60), base: Math.max(0, Number(c.base) || 0), running: !!c.running, since: Number(c.since) || 0,
+      createdAt: ms(c.created), updatedAt: ms(c.updated_at), endedAt: ms(c.ended) })).filter((c) => c.id);
+  } catch (e) { error = String((e && e.message) || e).slice(0, 200); }
+  const payload = { connected: true, at: new Date(now).toISOString(), now, team, calls, error };
+  if (!error) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + DESK_CACHE_SECONDS } })));
+  return payload;
+}
 async function whop(env, path, query = {}) {
   if (!env.WHOP_API_KEY) throw new Error('Whop is not connected (WHOP_API_KEY is missing).');
   const url = new URL(WHOP + path);
@@ -352,6 +381,10 @@ export default {
         if (path === '/api/me') return json({ ...me, version: VERSION });
         if (path === '/api/data') return json(await allData(env, me.role, ctx, url.searchParams.get('fresh') === '1'));
         if (path === '/api/dm') return json(await dmFeed(env, ctx)); // live DM chats: owner and sales
+        if (path === '/api/desk') { // Closing Desk live feed: owner only
+          if (me.role !== 'owner') return json({ error: 'Only the owner can see the desk feed.' }, 403);
+          return json(await deskFeed(env, ctx));
+        }
         if (path === '/api/payroll') {
           if (me.role !== 'owner') return json({ error: 'Only the owner can see payroll.' }, 403);
           let list = await payrollList(env);

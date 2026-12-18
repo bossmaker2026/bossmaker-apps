@@ -107,6 +107,15 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
 @keyframes bm-dm-tab { 0%, 100% { background: transparent; } 50% { background: color-mix(in srgb, var(--color-ok) 22%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .bm-dm-row.is-new, .bm-tab.dm-alert { animation: none; background: color-mix(in srgb, var(--color-ok) 18%, transparent); } }
 .bm-dm-scroll { max-height: 70vh; overflow-y: auto; }
+.bm-desk-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption); }
+.bm-desk-row:last-child { border-bottom: 0; }
+.bm-desk-row b { font-weight: var(--cds-font-weight-medium); font-size: var(--cds-font-size-body, 14px); }
+.bm-desk-row .t { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bm-desk-row.live .t { color: var(--color-ok); font-weight: var(--cds-font-weight-medium); }
+.bm-desk-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-line); display: inline-block; flex: none; align-self: center; }
+.bm-desk-dot.on { background: var(--color-ok); } .bm-desk-dot.call { background: var(--color-ok); animation: bm-dm-tab 1s ease-in-out infinite; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 30%, transparent); }
+.bm-desk-sub { color: var(--color-fg-muted); }
+.bm-desk-h { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-fg-muted); margin: 10px 0 2px; }
 @media (max-width: 900px) { .bm-layout { grid-template-columns: 1fr; } .bm-aside { position: static; order: -1; } }
 @media (max-width: 520px) { .bm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bm-row2 { grid-template-columns: 1fr; } }
 @media print { .bm-tabs { display: none; } .bm-panel { break-before: page; } .bm-scroll { max-height: none; } .bm-aside { position: static; } }
@@ -211,6 +220,11 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
           <div id="dm-mini"></div>
           <p class="bm-note" style="margin: var(--cds-gap-sm) 0 0"><button class="bm-btn link" type="button" data-goto-tab="dm">See all DM chats</button></p>
         </div>
+        <div class="bm-card bm-desk-card owner-only" id="desk-mini-card" style="margin-bottom: var(--cds-gap-md)" hidden>
+          <div class="bm-dm-head"><h3>Closing Desk live</h3><span class="bm-note bm-desk-status" style="margin:0">Connecting…</span></div>
+          <div id="desk-mini"></div>
+          <p class="bm-note" style="margin: var(--cds-gap-sm) 0 0"><button class="bm-btn link" type="button" data-goto-tab="sales">See all calls</button></p>
+        </div>
         <div class="bm-card bm-ins" id="ins-overview-card">
           <h3>Today's plan <span class="bm-note" style="margin:0">most important first</span></h3>
           <ol data-draw="insOverview"></ol>
@@ -288,6 +302,16 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
 
   <!-- ================= SALES ================= -->
   <section class="bm-panel" id="sales" role="tabpanel" aria-label="Sales calls" hidden>
+    <div class="bm-card bm-desk-card owner-only" id="desk-card" style="margin-bottom: var(--cds-gap-md)" hidden>
+      <div class="bm-dm-head"><h3>Closing Desk live</h3><span class="bm-note bm-desk-status" style="margin:0">Connecting…</span></div>
+      <p class="bm-note">Straight from the Closing Desk: who is on a desk, calls in progress with a running clock, and how long each finished call ran. Practice calls and Private mode calls are not shown. Reading only.</p>
+      <div class="bm-tiles" style="margin-bottom: var(--cds-gap-sm)">
+        <div class="bm-tile"><div class="bm-label">On a call now</div><div class="bm-big" id="desk-now">0</div></div>
+        <div class="bm-tile"><div class="bm-label">Calls held today</div><div class="bm-big" id="desk-today">0</div><div class="bm-sub" id="desk-today-sub"></div></div>
+        <div class="bm-tile"><div class="bm-label">Average length, last 7 days</div><div class="bm-big" id="desk-avg">—</div><div class="bm-sub" id="desk-avg-sub"></div></div>
+      </div>
+      <div id="desk-list"></div>
+    </div>
     <div class="bm-layout">
       <div class="bm-main">
         <div class="bm-stats">
