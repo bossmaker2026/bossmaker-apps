@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.5.2 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
+    <div class="ver">SETTER DESK v3.6.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1138,6 +1138,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
   v3.5.1 (Dec 17, 2026): the full leads list is answered from the server's memory too, so a desk tab left open on an older version no longer reads every lead each minute. Nothing looks different on the desk.
+  v3.6.0 (Dec 18, 2026): afternoon call plus text (Errol: "Andre does one call plus a text in the afternoon... pulse to say, okay, you have to do this... For this particular person"). Every booked call for today or tomorrow shows "1 call + 1 text" on its row with Called and Texted buttons. From 12 PM Eastern until 9 PM (and up to 15 minutes before their call) the row pulses until both are pressed. Mark called after 12 PM counts as the call. They confirmed takes the row off. People on DND or tagged stop bot show "Opted out: don't call or text" and never pulse. The desk only prompts; it sends nothing.
   v3.5.2 (Dec 17, 2026): server only. A read-only relay lets the Command Center show HighLevel numbers and the live DM chat list through this desk's HighLevel connection (reads only, key-checked, this location only). Nothing looks different on the desk.
   v3.5.0 (Dec 17, 2026): far fewer database reads. Cloudflare blocked the shared database on Dec 17 after it passed the free 5,000,000 rows read a day: every open desk re-read the whole leads list each minute, day and night. The once-a-minute check now asks only for leads saved since the last check; the queue and the called-log read only what changed (server memory), through a new index on save time. A save of a lead that has not changed no longer counts as a change. Nothing looks different on the desk. Rollback branch: rollback-setter-desk-3.4.2.
   v3.4.2 (Dec 17, 2026): the PostHog lead_opened event now fires when a lead's row is opened, not every time the queue loads (desk-analytics.js 1.0.2, Setter-only).
@@ -1544,7 +1545,7 @@ STATUSES.partial={label:"Partial application — didn't finish",pr:1.5,sla:"TODA
 STATUSES.justbooked={label:"Just booked — confirm now",pr:-0.5,sla:"1 HOUR",act:"Booked in the last hour. Call now: use one detail from their application, confirm the time in their zone, and ask them to reply YES to the booking text. Same-day or next-day calls matter most. Also get what they do, their field, and who else is part of the decision (the form no longer asks). Put it in notes.",script:5};
 /* v2.14.0 (Errol, Dec 16): "Get these people right now, today, now." Every call booked for today or tomorrow is a
    call-to-confirm row at the top of the queue. The call script and the no-answer texts are on the row (Open). */
-STATUSES.confirmnow={label:"Call to confirm: today or tomorrow",pr:-0.8,sla:"CALL TODAY",act:"Make sure you call this person to confirm. Use the call script below. No answer: send the confirm text (Text in their Sendblue thread, or by SMS only with consent, else email), then press Mark called. They say YES: press They confirmed.",script:-1};
+STATUSES.confirmnow={label:"Call to confirm: today or tomorrow",pr:-0.8,sla:"CALL TODAY",act:"One call plus one text this afternoon (from 12 PM ET). The row pulses until you press Called and Texted. Use the call script below. No answer: send the confirm text (Text in their Sendblue thread, or by SMS only with consent, else email), then press Mark called. They say YES: press They confirmed.",script:-1};
 STATUSES.unmarked={label:"Call passed — outcome not marked",pr:3.5,sla:"ASK ERROL",act:"The call time has passed and HighLevel shows no Showed, No-show or Cancelled. Don't call or text them. Ask Errol in Slack whether it happened; he marks it, and the row moves on by itself.",script:-1};
 var SORDER=["linkreq","confirmnow","justbooked","neww","qnb","partial","today","noshow","unmarked","reply","confirm","recovc","recov","review","stop2","paid"];
 (function(){var sel=$("q-status");for(var i=0;i<SORDER.length;i++){var o=document.createElement("option");o.value=SORDER[i];o.textContent=STATUSES[SORDER[i]].label;sel.appendChild(o)}})();
@@ -2113,7 +2114,7 @@ function bmNewLead(it){
     desiredBusiness:"",goals:"",whyNow:"",timeline:a.startTiming||"",timeAvailable:"",commitment:bmCommit(a.commitment),decisionMakers:a.decisionMakers||"",
     canJoin:"",dmSupport:"",restrictions:"",proofConcern:"",nextAction:"",humanConfirm:"",confirmAppt:"",triage:"",callNotes:"",
     proSituation:a.background||"",obstacle:"",bookingState:"",leadSource:bmSource(it.tags),whatChanged:"",priceAsked:0,
-    hl:{email:it.email||"",tz:it.timezone||"",dnd:!!it.dnd,consent:bmConsent(a.smsConsent),message:it.message||"",apptId:it.apptId||"",apptStatus:it.apptStatus||""}};
+    hl:{email:it.email||"",tz:it.timezone||"",dnd:!!it.dnd,consent:bmConsent(a.smsConsent),message:it.message||"",apptId:it.apptId||"",apptStatus:it.apptStatus||"",tags:(it.tags||[]).slice(0,40)}};
   if(it.apptId&&(it.lane==="confirm"||it.lane==="confirmnow"||it.lane==="justbooked")){l.confirmAppt=bmWhen(it.eventAt)+" (your time) · appt "+it.apptId}
   if(it.touch){l.touch=it.touch;l.callDay=it.callDay||""} /* v2.14.0 */
   if(it.bookedAt)l.bookedAt=it.bookedAt;
@@ -2175,7 +2176,8 @@ function bmMerge(items){
       /* v2.12.0: a booking HighLevel now shows as a follow-up gets the mark (and its context) on the row already here */
       if(!ar.done&&bmFuChanged(ar.followUp,it.followUp)){if(it.followUp)ar.followUp=it.followUp;else delete ar.followUp;qPush(ar);bmHL.redraw=true}
       /* v2.14.0: a call today or tomorrow needs Andrae's call, even if the booking's row was worked or removed earlier */
-      if(it.lane==="confirmnow"){if(bmConfirmTouch(ar,it))bmHL.redraw=true;continue}
+      if(it.lane==="confirmnow"){if(ar.hl&&it.tags&&String(ar.hl.tags||"")!==String(it.tags)){ar.hl.tags=it.tags.slice(0,40);qPush(ar);bmHL.redraw=true} /* v3.6.0: keep stop-bot tags current */
+        if(bmConfirmTouch(ar,it))bmHL.redraw=true;continue}
       /* v1.7.7: the same booking moves forward through its life: just booked -> confirm -> outcome not marked -> no-show */
       var BMPROG={justbooked:0,confirm:1,confirmnow:1.5,unmarked:2,noshow:3};
       if(!ar.done&&BMPROG[it.lane]!=null&&BMPROG[ar.status]!=null&&BMPROG[it.lane]>BMPROG[ar.status]){ar.status=it.lane;if(ar.hl)ar.hl.apptStatus=it.apptStatus||"";if(it.lane==="noshow"){ar.logged=false}qPush(ar);bmHL.redraw=true}
@@ -3722,6 +3724,32 @@ window.bmSyncHL=bmSyncHL;
     return b;
   }
   function line(head,txt){var w=bmEl("div","bmcf-line");w.appendChild(bmEl("div","bmcf-h",head));var t=bmEl("div","bmcf-t",txt);w.appendChild(t);w.appendChild(copyBtn(txt));return w}
+  /* v3.6.0: is this booked person due their afternoon call + text? The desk only prompts Andrae; it sends nothing. */
+  function aftStop(l){
+    var h=l.hl||{};if(h.dnd||h.stop)return true;
+    var t=(h.tags||[]).map(function(x){return String(x).toLowerCase().replace(/[^a-z]/g,"")});
+    return t.indexOf("stopbot")>=0||t.indexOf("stop")>=0;
+  }
+  function aftState(l){
+    var o={show:false,due:false};
+    if(!l||l.done||l.status!=="confirmnow"||!l.eventAt||l.humanConfirm==="replied")return o;
+    var n=Date.now(),day=etDay(n),call=Date.parse(l.eventAt);if(isNaN(call)||call<=n)return o;
+    o.day=day;o.show=true;
+    if(aftStop(l)){o.stop=true;return o}
+    var a=l.aft&&l.aft.day===day?l.aft:{};
+    var noon=Date.parse(day+"T12:00:00"+etOff(n));
+    o.call=a.call||"";o.text=a.text||"";
+    if(!o.call){try{var lt=bmLastTouch(l);if(lt>=noon)o.call=new Date(lt).toISOString()}catch(e){}}
+    o.doneBoth=!!(o.call&&o.text);
+    var hr=+new Date(n).toLocaleString("en-US",{timeZone:"America/New_York",hour:"numeric",hour12:false});
+    o.due=!o.doneBoth&&n>=noon&&hr<21&&call-n>15*60000;
+    return o;
+  }
+  function etOff(ms){var m=/GMT([+-]\d+)/.exec(new Date(ms).toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"shortOffset"}))||[];var h=parseInt(m[1]||"-5",10);return(h<0?"-":"+")+("0"+Math.abs(h)).slice(-2)+":00"}
+  window.BM_AFT=aftState;
+  /* re-draw once a minute when someone becomes due (12 PM ET) or stops being due, so the pulse starts on its own */
+  var aftKey="";
+  setInterval(function(){try{var k=[];for(var i=0;i<leads.length;i++){var s=aftState(leads[i]);if(s.due)k.push(leads[i].id)}k=k.join(",");if(k!==aftKey){aftKey=k;qRender()}}catch(e){}},60000);
   var cd0=bmDecorate;
   bmDecorate=function(l,row,det){
     var r=cd0(l,row,det);
@@ -3733,6 +3761,27 @@ window.bmSyncHL=bmSyncHL;
         var sp=bar.querySelector(".bmf-sp");
         var note=bmEl("span","bmcf-note"+(now?" now":""),(now?"Call to confirm · ":"Booked · ")+dw.replace(/^on /,"")+" "+et+(now?"":" · call them the day before"));
         bar.insertBefore(note,sp||null);
+        /* v3.6.0: afternoon call plus text (Errol, Dec 17): one call and one text each afternoon, and the row pulses until both are done */
+        var af=aftState(l);
+        if(af.show){
+          var aw=bmEl("span","bmaf"+(af.due?" due":"")+(af.stop?" stop":""));
+          if(af.stop){aw.appendChild(bmEl("span","bmaf-t","Opted out: don't call or text"))}
+          else{
+            aw.appendChild(bmEl("span","bmaf-t",af.due?"Due now: 1 call + 1 text":(af.doneBoth?"Afternoon call + text done":"From 12 PM ET: 1 call + 1 text")));
+            [["call","Called"],["text","Texted"]].forEach(function(k){
+              var on=!!af[k[0]],b=bmEl("button","bmf-btn bmaf-b"+(on?" on":""),on?k[1]+" \u2713":k[1]);b.type="button";
+              b.title=on?"Undo":"Press after you "+(k[0]==="call"?"call them":"send the text")+" this afternoon";
+              b.addEventListener("click",function(e){
+                e.stopPropagation();var a=l.aft&&l.aft.day===af.day?l.aft:{day:af.day};
+                if(a[k[0]])delete a[k[0]];else a[k[0]]=new Date().toISOString();
+                l.aft=a;qPush(l);qRender();
+              });
+              aw.appendChild(b);
+            });
+          }
+          bar.insertBefore(aw,sp||null);
+          if(af.due)row.classList.add("bmflash","bmaf-row");
+        }
       }
       if(!now||!qOpenDetails[l.id])return r;
       var tt=theirTime(l),nm=first(l);
@@ -4334,6 +4383,10 @@ window.bmSyncHL=bmSyncHL;
 /* v2.14.0: call-to-confirm */
 .bmf-bar .bmcf-note{font-size:12.5px;font-weight:700;color:var(--muted)}
 .bmf-bar .bmcf-note.now{color:#fff;background:var(--crit);border-radius:5px;padding:1px 7px}
+.bmf-bar .bmaf{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;color:var(--muted)}
+.bmf-bar .bmaf.due .bmaf-t{color:#fff;background:var(--crit);border-radius:5px;padding:1px 7px}
+.bmf-bar .bmaf.stop .bmaf-t{color:var(--crit)}
+.bmf-bar .bmaf-b.on{background:var(--ok);color:#fff}
 .bmcf-box{flex:1 1 100%;font-size:13.5px;color:var(--ink);background:color-mix(in srgb,var(--crit) 8%,var(--bg));border-left:3px solid var(--crit);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
 .bmcf-must{font-weight:800;color:var(--crit)}
 .bmcf-line{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
