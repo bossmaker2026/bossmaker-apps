@@ -19,6 +19,7 @@
 //         (tag automations-paused; HighLevel workflow "Setter Desk: pause automations when Andrae takes over"
 //         removes the lead from the follow-up workflows). A manual send from the desk pauses automations too,
 //         and Sean skips paused leads (booking reminders still go).
+// v3.5.2 adds POST /voice/cc-read: a read-only relay the Command Center's server uses (key CC_RELAY_KEY, reads only).
 //
 // Settings (Pages > Settings > Variables and Secrets):
 //   GHL_TOKEN       (secret)  Private Integration "Setter Desk bridge", sub-account "The Boss Maker"
@@ -27,6 +28,7 @@
 //   GHL_LOCATION_ID           WvkHlM6U3y7H35pOKYLg
 //   CALENDAR_IDS              R3zVS21uFquMEHFNPLtq,v1Mitiui8YH5T4mnQ8kY   (Consultation Call v2.0, Consultation Call)
 //   ALLOWED_EMAILS            comma list allowed to use the API (e.g. errol.henry@gmail.com,drae_e@yahoo.com)
+//   CC_RELAY_KEY    (secret)  shared key for the Command Center relay (/voice/cc-read). Made by a script, never typed.
 //   DB              (binding) D1 database "bm-setter-store": the shared store (queue, scorecards, config).
 //                             Optional: without it the desk falls back to "this device only".
 //
@@ -1583,6 +1585,56 @@ function voiceKeyOk(request, env) {
   let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
   return d === 0;
 }
+// v3.5.2: read-only HighLevel relay for the Command Center (command.thebossmaker.com).
+// The Command Center has no HighLevel token of its own, so its server asks this desk to make a short list of
+// READS for it (never a write, never a message). Server to server only: the caller sends the shared key
+// CC_RELAY_KEY in the X-CC-Key header. The key was made by a script and stored as a secret on both Pages
+// projects; no person has seen it. Every call is locked to this location. One POST carries up to 20 reads.
+const CC_READS = [
+  ['POST', /^\/opportunities\/search$/],
+  ['GET', /^\/opportunities\/pipelines$/],
+  ['GET', /^\/conversations\/search$/],
+  ['GET', /^\/calendars\/events$/],
+  ['GET', /^\/payments\/transactions$/],
+  ['POST', /^\/contacts\/search$/],
+];
+function ccKeyOk(request, env) {
+  const want = String(env.CC_RELAY_KEY || '');
+  const got = String(request.headers.get('X-CC-Key') || '');
+  if (want.length < 32 || want.length !== got.length) return false;
+  let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return d === 0;
+}
+async function ccRead(request, env) {
+  if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (!ccKeyOk(request, env)) return json({ error: 'Not allowed' }, 401);
+  if (!env.GHL_TOKEN || !env.GHL_LOCATION_ID) return json({ error: 'Bridge is missing GHL_TOKEN or GHL_LOCATION_ID.' }, 500);
+  const b = await request.json().catch(() => ({}));
+  const calls = Array.isArray(b.calls) ? b.calls.slice(0, 20) : [];
+  const loc = env.GHL_LOCATION_ID;
+  const one = async (c) => {
+    const method = String((c && c.method) || 'GET').toUpperCase(); const path = String((c && c.path) || '');
+    if (!CC_READS.some(([m, re]) => m === method && re.test(path))) return { status: 403, data: { message: 'Not a read the Command Center may make.' } };
+    const u = new URL(GHL + path);
+    const q = Object.assign({}, (c && c.query) || {});
+    for (const k of ['locationId', 'location_id', 'altId']) if (k in q) q[k] = loc;   // this location only
+    Object.entries(q).forEach(([k, v]) => u.searchParams.set(k, String(v)));
+    let body = c && c.body;
+    if (method === 'POST') { body = Object.assign({}, body || {}); for (const k of ['locationId', 'location_id']) if (k in body) body[k] = loc; if (!('locationId' in body) && !('location_id' in body)) body.locationId = loc; }
+    else body = undefined;
+    let res;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      res = await fetch(u, { method, headers: { Authorization: `Bearer ${env.GHL_TOKEN}`, Version: String((c && c.version) || '2021-07-28'), Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      if (res.status !== 429 || attempt === 2) break;
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+    }
+    const text = await res.text(); let data;
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text.slice(0, 300) }; }
+    return { status: res.status, data };
+  };
+  const results = await Promise.all(calls.map((c) => one(c).catch((e) => ({ status: 502, data: { message: String((e && e.message) || e).slice(0, 200) } }))));
+  return json({ results });
+}
 const TZ_ALIASES = { eastern: 'America/New_York', et: 'America/New_York', est: 'America/New_York', edt: 'America/New_York', central: 'America/Chicago', ct: 'America/Chicago', cst: 'America/Chicago', cdt: 'America/Chicago', mountain: 'America/Denver', mt: 'America/Denver', mst: 'America/Denver', mdt: 'America/Denver', arizona: 'America/Phoenix', pacific: 'America/Los_Angeles', pt: 'America/Los_Angeles', pst: 'America/Los_Angeles', pdt: 'America/Los_Angeles', alaska: 'America/Anchorage', hawaii: 'Pacific/Honolulu' };
 function voiceTz(t) {
   const s = String(t || '').trim();
@@ -2241,6 +2293,7 @@ async function voiceRoute(request, env, url) {
   if (which0 === 'text-fallback') return textFallbackRoute(request, env, url); // v3.2.0: SMS backup for blocked iMessages
   if (which0 === 'inbound') return voiceInbound(request, env, url);
   if (which0 === 'reply') return voiceReply(request, env, url);
+  if (which0 === 'cc-read') return ccRead(request, env); // v3.5.2: read-only HighLevel relay for the Command Center
   if (which0 === 'openers') { if (!voiceQueryKeyOk(url, env)) return json({ error: 'Not allowed' }, 401); await seanTable(env); return json(await openerStats(env)); }
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
   if (!voiceKeyOk(request, env)) return json({ error: 'Not allowed' }, 401);

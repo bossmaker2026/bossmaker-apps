@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.5.1 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
+    <div class="ver">SETTER DESK v3.5.2 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 17, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1118,7 +1118,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
 <button type="button" class="backpill" id="ht-back" hidden>&larr; Back to How to use</button>
 
 <!-- v3.4.0: PostHog tracking (shared/desk-analytics.js). Loads before the desk so lead names are masked before anything is drawn. -->
-<script src="desk-analytics.js?v=1.0.2" data-app="setter-desk" data-version="3.5.1"></script>
+<script src="desk-analytics.js?v=1.0.2" data-app="setter-desk" data-version="3.5.2"></script>
 <script>
 (function(){
 "use strict";
@@ -1138,6 +1138,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
   v3.5.1 (Dec 17, 2026): the full leads list is answered from the server's memory too, so a desk tab left open on an older version no longer reads every lead each minute. Nothing looks different on the desk.
+  v3.5.2 (Dec 17, 2026): server only. A read-only relay lets the Command Center show HighLevel numbers and the live DM chat list through this desk's HighLevel connection (reads only, key-checked, this location only). Nothing looks different on the desk.
   v3.5.0 (Dec 17, 2026): far fewer database reads. Cloudflare blocked the shared database on Dec 17 after it passed the free 5,000,000 rows read a day: every open desk re-read the whole leads list each minute, day and night. The once-a-minute check now asks only for leads saved since the last check; the queue and the called-log read only what changed (server memory), through a new index on save time. A save of a lead that has not changed no longer counts as a change. Nothing looks different on the desk. Rollback branch: rollback-setter-desk-3.4.2.
   v3.4.2 (Dec 17, 2026): the PostHog lead_opened event now fires when a lead's row is opened, not every time the queue loads (desk-analytics.js 1.0.2, Setter-only).
   v3.4.1 (Dec 17, 2026): on the Practice page, the PostHog recording and the call_started event now begin when Start the call is pressed, not when the practice prospect is opened (desk-analytics.js 1.0.1; the Closing Desk and Command Center copies stay 1.0.0 until their next build, the change is Setter-only).

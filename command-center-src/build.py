@@ -1,7 +1,7 @@
 import os
 src='src/'
 head=open(src+'head.html').read(); body=open(src+'body.html').read()
-order=['shim','params','loaders','calcs','new','ads','more','tiles','tables','payday','form','charts','charts2','tabs','app']
+order=['shim','params','loaders','calcs','new','ads','more','tiles','tables','payday','form','charts','charts2','tabs','dm','app']
 def rd(n):
     fn = src+n+'.js' if os.path.exists(src+n+'.js') else src+'part_'+n+'.js'
     return open(fn).read().strip()

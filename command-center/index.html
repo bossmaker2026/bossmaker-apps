@@ -6,7 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Boss Maker Command Center</title>
 <!-- v1.3.0: PostHog tracking (shared/desk-analytics.js): screens and clicks only, no session recordings here. -->
-<script src="desk-analytics.js?v=1.0.0" data-app="command-center" data-version="1.3.0"></script>
+<!-- v1.4.0: HighLevel numbers arrive through the Setter Desk's read-only relay; new DM chats tab with a live list (pulse + sound for a new chat). -->
+<script src="desk-analytics.js?v=1.0.0" data-app="command-center" data-version="1.4.0"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <style>
 :root {
@@ -144,6 +145,28 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
 .bm-foot { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-lg); }
 .bm-foot summary { cursor: pointer; }
 .bm-foot li { margin-bottom: 4px; }
+/* v1.4.0: live DM chats */
+.bm-dm-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--cds-gap-sm); flex-wrap: wrap; }
+.bm-dm-row { padding: 9px 10px; border-bottom: 1px solid var(--color-border-line); border-left: 3px solid transparent; border-radius: 6px; }
+.bm-dm-row:last-child { border-bottom: 0; }
+.bm-dm-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bm-dm-name { font-weight: var(--cds-font-weight-medium); }
+.bm-dm-when { margin-left: auto; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; }
+.bm-dm-ch { font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); white-space: nowrap; }
+.bm-dm-ch.ig { border-color: var(--c4); color: var(--c4); } .bm-dm-ch.fb { border-color: var(--c0); color: var(--c0); }
+.bm-dm-new { font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px; background: var(--color-ok); color: var(--color-bg); font-weight: var(--cds-font-weight-medium); }
+.bm-dm-msg { font-size: var(--cds-font-size-caption); line-height: 1.4; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bm-dm-msg.one { -webkit-line-clamp: 1; }
+.bm-dm-who { color: var(--color-fg-muted); }
+.bm-dm-foot { font-size: 11.5px; color: var(--color-fg-muted); margin-top: 3px; display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.bm-dm-foot a { color: inherit; }
+.bm-dm-row.is-new { border-left-color: var(--color-ok); animation: bm-dm-pulse 1s ease-in-out infinite; }
+@keyframes bm-dm-pulse { 0%, 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } 50% { background: color-mix(in srgb, var(--color-ok) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 35%, transparent); } }
+.bm-tab.dm-alert { animation: bm-dm-tab 1s ease-in-out infinite; color: var(--color-ok); }
+.bm-tab.dm-alert .bm-count { background: var(--color-ok); }
+@keyframes bm-dm-tab { 0%, 100% { background: transparent; } 50% { background: color-mix(in srgb, var(--color-ok) 22%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .bm-dm-row.is-new, .bm-tab.dm-alert { animation: none; background: color-mix(in srgb, var(--color-ok) 18%, transparent); } }
+.bm-dm-scroll { max-height: 70vh; overflow-y: auto; }
 @media (max-width: 900px) { .bm-layout { grid-template-columns: 1fr; } .bm-aside { position: static; order: -1; } }
 @media (max-width: 520px) { .bm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bm-row2 { grid-template-columns: 1fr; } }
 @media print { .bm-tabs { display: none; } .bm-panel { break-before: page; } .bm-scroll { max-height: none; } .bm-aside { position: static; } }
@@ -170,6 +193,7 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
 
   <div class="bm-tabs" role="tablist" aria-label="Areas">
     <button class="bm-tab" role="tab" aria-selected="true" data-tab="overview">Overview <span class="bm-count" data-draw="cnt-overview"></span></button>
+    <button class="bm-tab" role="tab" aria-selected="false" data-tab="dm">DM chats <span class="bm-count" id="dm-tab-count"></span></button>
     <button class="bm-tab" role="tab" aria-selected="false" data-tab="leads">Leads <span class="bm-count" data-draw="cnt-leads"></span></button>
     <button class="bm-tab" role="tab" aria-selected="false" data-tab="sales">Sales calls <span class="bm-count" data-draw="cnt-sales"></span></button>
     <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="ads">Ads <span class="bm-count" data-draw="cnt-ads"></span></button>
@@ -241,11 +265,31 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
         </div>
       </div>
       <aside class="bm-aside">
+        <div class="bm-card" id="dm-mini-card" style="margin-bottom: var(--cds-gap-md)">
+          <div class="bm-dm-head"><h3>Live DM chats</h3><button class="bm-btn bm-dm-sound" type="button" aria-pressed="true">Sound: on</button></div>
+          <p class="bm-note bm-dm-status">Connecting…</p>
+          <div id="dm-mini"></div>
+          <p class="bm-note" style="margin: var(--cds-gap-sm) 0 0"><button class="bm-btn link" type="button" data-goto-tab="dm">See all DM chats</button></p>
+        </div>
         <div class="bm-card bm-ins" id="ins-overview-card">
           <h3>Today's plan <span class="bm-note" style="margin:0">most important first</span></h3>
           <ol data-draw="insOverview"></ol>
         </div>
       </aside>
+    </div>
+  </section>
+
+  <!-- ================= DM CHATS (v1.4.0) ================= -->
+  <section class="bm-panel" id="dm" role="tabpanel" aria-label="DM chats" hidden>
+    <div class="bm-tiles" style="margin-bottom: var(--cds-gap-md)">
+      <div class="bm-card bm-tile"><div class="bm-label">New DM chats today</div><div class="bm-big dash-skeleton" id="dm-new-today">—</div><div class="bm-sub">Instagram and Messenger chats that started today</div></div>
+      <div class="bm-card bm-tile"><div class="bm-label">Chats active, last 24 hours</div><div class="bm-big dash-skeleton" id="dm-active-24">—</div><div class="bm-sub">A message either way in the last day</div></div>
+      <div class="bm-card bm-tile"><div class="bm-label">Waiting on our reply</div><div class="bm-big dash-skeleton" id="dm-waiting">—</div><div class="bm-sub">Their message is the latest one (last 24 hours)</div></div>
+    </div>
+    <div class="bm-card" id="dm-card">
+      <div class="bm-dm-head"><h3>Live DM chats</h3><button class="bm-btn bm-dm-sound" type="button" aria-pressed="true">Sound: on</button></div>
+      <p class="bm-note">Instagram and Messenger chats from HighLevel, newest message first. A chat that has just started pulses green for 60 seconds and plays three short tones. Reading only: nothing here sends a message. <span class="bm-dm-status">Connecting…</span></p>
+      <div class="bm-dm-scroll" id="dm-list"></div>
     </div>
   </section>
 
@@ -2200,6 +2244,138 @@ dash.draw('sparkLeads', (box) => { const s = dash.data('weekly'); if (s.status !
   let before = null;
   window.addEventListener('beforeprint', () => { if (before) return; before = [...document.querySelectorAll('.bm-panel')].map((p) => p.hidden); document.querySelectorAll('.bm-panel').forEach((p) => { p.hidden = false; }); });
   window.addEventListener('afterprint', () => { if (!before) return; document.querySelectorAll('.bm-panel').forEach((p, i) => { p.hidden = before[i]; }); before = null; });
+})();
+</script>
+
+<script>
+// ---------- Live DM chats (v1.4.0) ----------
+// Instagram and Messenger chats from HighLevel, checked every 15 seconds while the page is open (/api/dm).
+// A chat that has just started pulses for 60 seconds and plays three short tones (Sound button turns them off).
+// Read-only: nothing here sends a message.
+window.BMDM = (function () {
+  const POLL_MS = 15000; const HIDDEN_POLL_MS = 60000; const PULSE_MS = 60000; const FRESH_MS = 180000;
+  const seen = new Set(); const pulseUntil = new Map();
+  let chats = []; let loc = ''; let err = ''; let checkedAt = 0; let skew = 0; let first = true; let lastPoll = 0; let busy = false;
+  let audio = null; let sweep = null; const baseTitle = document.title;
+  let soundOn = true; try { soundOn = localStorage.getItem('bm_dm_sound') !== 'off'; } catch (e) {}
+
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const serverNow = () => Date.now() + skew;
+  function ago(ms) {
+    if (!ms) return '';
+    const s = Math.max(0, Math.round((serverNow() - ms) / 1000));
+    if (s < 45) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago';
+    return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+  const clock = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const pulsing = (id) => (pulseUntil.get(id) || 0) > Date.now();
+
+  function unlock() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) {} }
+  function boop() {
+    if (!soundOn) return;
+    try {
+      unlock(); if (!audio) return; const t0 = audio.currentTime + 0.03;
+      [0, 0.3, 0.6].forEach((d) => {
+        const o = audio.createOscillator(); const g = audio.createGain(); o.type = 'sine';
+        o.frequency.setValueAtTime(620, t0 + d); o.frequency.exponentialRampToValueAtTime(880, t0 + d + 0.12);
+        g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.22, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.2);
+        o.connect(g); g.connect(audio.destination); o.start(t0 + d); o.stop(t0 + d + 0.22);
+      });
+    } catch (e) {}
+  }
+  function setSound(on) {
+    soundOn = !!on; try { localStorage.setItem('bm_dm_sound', soundOn ? 'on' : 'off'); } catch (e) {}
+    if (soundOn) boop(); // so you hear what the alert sounds like
+    render();
+  }
+
+  function row(c, compact) {
+    const r = el('div', 'bm-dm-row' + (pulsing(c.id) ? ' is-new' : ''));
+    const top = el('div', 'bm-dm-top');
+    top.appendChild(el('span', 'bm-dm-ch ' + (c.channel === 'Instagram' ? 'ig' : 'fb'), c.channel));
+    top.appendChild(el('b', 'bm-dm-name', c.name));
+    if (pulsing(c.id)) top.appendChild(el('span', 'bm-dm-new', 'New DM chat'));
+    top.appendChild(el('span', 'bm-dm-when', ago(c.lastAt)));
+    r.appendChild(top);
+    const msg = el('div', 'bm-dm-msg' + (compact ? ' one' : ''));
+    msg.appendChild(el('span', 'bm-dm-who', c.dir === 'in' ? 'Them: ' : 'Us: '));
+    msg.appendChild(document.createTextNode(c.last || '(no text)'));
+    r.appendChild(msg);
+    if (!compact) {
+      const foot = el('div', 'bm-dm-foot');
+      foot.appendChild(el('span', '', 'Started ' + ago(c.startedAt) + (c.startedAt ? ' (' + clock(c.startedAt) + ')' : '') + (c.dir === 'in' ? ' · waiting on our reply' : '')));
+      if (loc) { const a = el('a', '', 'Open in HighLevel'); a.href = 'https://app.gohighlevel.com/v2/location/' + encodeURIComponent(loc) + '/conversations/conversations/' + encodeURIComponent(c.id); a.target = '_blank'; a.rel = 'noopener'; foot.appendChild(a); }
+      r.appendChild(foot);
+    }
+    return r;
+  }
+  function fill(box, list, compact) {
+    if (!box) return; box.textContent = '';
+    if (err && !list.length) { box.appendChild(el('p', 'bm-note', "Couldn't load the DM chats: " + err)); return; }
+    if (!checkedAt) { box.appendChild(el('p', 'bm-note', 'Loading the DM chats…')); return; }
+    if (!list.length) { box.appendChild(el('p', 'bm-note', 'No Instagram or Messenger chats yet.')); return; }
+    list.forEach((c) => box.appendChild(row(c, compact)));
+  }
+  function render() {
+    const anyNew = chats.some((c) => pulsing(c.id));
+    fill(document.getElementById('dm-list'), chats, false);
+    fill(document.getElementById('dm-mini'), chats.slice(0, 5), true);
+    const now = serverNow(); const d = new Date(now); const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const set = (id, v) => { const n = document.getElementById(id); if (n) { n.textContent = v; n.classList.remove('dash-skeleton'); } };
+    if (checkedAt) {
+      set('dm-new-today', String(chats.filter((c) => c.startedAt >= midnight).length));
+      set('dm-active-24', String(chats.filter((c) => now - c.lastAt < 86400000).length));
+      set('dm-waiting', String(chats.filter((c) => c.dir === 'in' && now - c.lastAt < 86400000).length));
+    }
+    document.querySelectorAll('.bm-dm-status').forEach((n) => {
+      n.textContent = checkedAt ? 'Live · checked ' + new Date(checkedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }) + ' · checks every 15 seconds' + (err ? ' · last check had a problem: ' + err : '') : 'Connecting…';
+    });
+    document.querySelectorAll('.bm-dm-sound').forEach((b) => { b.textContent = soundOn ? 'Sound: on' : 'Sound: off'; b.setAttribute('aria-pressed', soundOn ? 'true' : 'false'); });
+    const tab = document.querySelector('.bm-tab[data-tab="dm"]'); if (tab) tab.classList.toggle('dm-alert', anyNew);
+    const cnt = document.getElementById('dm-tab-count'); if (cnt) cnt.textContent = anyNew ? String(chats.filter((c) => pulsing(c.id)).length) + ' new' : '';
+    document.title = anyNew ? '● New DM chat · ' + baseTitle : baseTitle;
+    clearTimeout(sweep);
+    if (anyNew) { const next = Math.min.apply(null, chats.filter((c) => pulsing(c.id)).map((c) => pulseUntil.get(c.id))); sweep = setTimeout(render, Math.max(250, next - Date.now() + 50)); }
+  }
+
+  async function poll() {
+    if (busy || !window.BMROLE) return; busy = true; lastPoll = Date.now();
+    try {
+      const r = await fetch('/api/dm', { credentials: 'same-origin' });
+      if (r.status === 401) { err = 'signed out'; return; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || ('Error ' + r.status));
+      if (d.now) skew = d.now - Date.now();
+      loc = d.loc || loc; err = d.error || ''; checkedAt = Date.now();
+      if (Array.isArray(d.chats) && (d.chats.length || !d.error)) {
+        let fresh = 0;
+        d.chats.forEach((c) => {
+          if (seen.has(c.id)) return; seen.add(c.id);
+          // New chat: on the first load, one that started in the last 3 minutes; after that, any chat this page
+          // has not shown before that started after the page was opened (or in the 3 minutes before).
+          const isNew = c.startedAt && (first ? serverNow() - c.startedAt < FRESH_MS : c.startedAt > openedAt - FRESH_MS);
+          if (isNew) { pulseUntil.set(c.id, Date.now() + PULSE_MS); if (!first) fresh++; }
+        });
+        chats = d.chats; first = false;
+        if (fresh) boop();
+      }
+    } catch (e) { err = String((e && e.message) || e); }
+    finally { busy = false; render(); }
+  }
+  let openedAt = Date.now();
+  function start() {
+    openedAt = serverNow();
+    document.addEventListener('pointerdown', unlock, { once: true }); document.addEventListener('keydown', unlock, { once: true });
+    document.addEventListener('click', (ev) => {
+      const b = ev.target.closest && ev.target.closest('.bm-dm-sound'); if (b) { setSound(!soundOn); return; }
+      const g = ev.target.closest && ev.target.closest('[data-goto-tab]'); if (g) { const t = document.querySelector('.bm-tab[data-tab="' + g.getAttribute('data-goto-tab') + '"]'); if (t) t.click(); }
+    });
+    render();
+    setInterval(() => { const gap = Date.now() - lastPoll; if (gap >= (document.hidden ? HIDDEN_POLL_MS : POLL_MS) - 500) poll(); }, 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastPoll > 5000) poll(); });
+  }
+  document.addEventListener('DOMContentLoaded', start);
+  return { poll, testSound: boop, _state: () => ({ chats, err, checkedAt, pulsing: chats.filter((c) => pulsing(c.id)).map((c) => c.id) }), _demo: (id) => { pulseUntil.set(id, Date.now() + PULSE_MS); boop(); render(); } };
 })();
 </script>
 

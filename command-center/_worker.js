@@ -4,7 +4,10 @@
 // Environment (Cloudflare Pages > Settings > Variables and secrets):
 //   SESSION_SECRET      long random string (secret)
 //   USERS               JSON list of users, see README (secret)
-//   GHL_TOKEN           HighLevel Private Integration Token for The Boss Maker sub-account (secret)
+//   GHL_TOKEN           HighLevel Private Integration Token for The Boss Maker sub-account (secret). Optional since
+//                       v1.4.0: without it, HighLevel is read through the Setter Desk's read-only relay.
+//   CC_RELAY_KEY        shared key for that relay (secret, made by a script, never typed; same value on bm-setter-desk)
+//   GHL_RELAY_URL       optional, default https://setter.thebossmaker.com/voice/cc-read
 //   GHL_LOCATION_ID     WvkHlM6U3y7H35pOKYLg
 //   GHL_CLOSER_USER_ID  KovStUJUyA20Wy8BacBk  (whose calendar counts as sales calls)
 //   WHOP_API_KEY        Whop Account API key, read-only permissions (secret)
@@ -16,7 +19,7 @@
 //   TZ_NAME             optional, default America/New_York
 // Binding: KV namespace bound as PAYROLL (stores the payroll list).
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 // ---------- Cloudflare Access sign-in (v1.2.0) ----------
 // Behind Cloudflare Access, every request carries a signed token (Cf-Access-Jwt-Assertion). It is checked against the
@@ -130,13 +133,59 @@ function windows(tz) {
 }
 
 // ---------- upstream calls ----------
+// v1.4.0: with no GHL_TOKEN here, HighLevel reads go through the Setter Desk's read-only relay (/voice/cc-read),
+// which holds the HighLevel token. Reads asked for in the same moment travel as one request (up to 20 each).
+const RELAY_URL_DEFAULT = 'https://setter.thebossmaker.com/voice/cc-read';
+let relayQueue = null;
+function relayCall(env, spec) {
+  return new Promise((resolve, reject) => {
+    if (!relayQueue) { const q = relayQueue = []; Promise.resolve().then(() => { relayQueue = null; relayFlush(env, q); }); }
+    relayQueue.push({ spec, resolve, reject });
+  });
+}
+async function relayFlush(env, q) {
+  try {
+    for (let i = 0; i < q.length; i += 20) {
+      const part = q.slice(i, i + 20);
+      const r = await fetch(env.GHL_RELAY_URL || RELAY_URL_DEFAULT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CC-Key': env.CC_RELAY_KEY }, body: JSON.stringify({ calls: part.map((x) => x.spec) }) });
+      const text = await r.text(); let d = null; try { d = JSON.parse(text); } catch { /* not JSON */ }
+      if (!r.ok || !d || !Array.isArray(d.results)) throw new Error('HighLevel link through the Setter Desk answered ' + r.status + ((d && d.error) ? ': ' + d.error : ''));
+      part.forEach((x, k) => x.resolve(d.results[k] || { status: 502, data: { message: 'No answer.' } }));
+    }
+  } catch (e) { q.forEach((x) => x.reject(e)); }
+}
 async function ghl(env, path, { method = 'GET', query = {}, body, version = '2021-07-28' } = {}) {
-  if (!env.GHL_TOKEN) throw new Error('HighLevel is not connected (GHL_TOKEN is missing).');
-  const url = new URL(GHL + path); Object.entries(query).forEach(([k, v]) => url.searchParams.set(k, String(v)));
-  const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + env.GHL_TOKEN, Version: version, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const text = await r.text(); let data; try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 300) }; }
-  if (!r.ok) throw new Error('HighLevel ' + r.status + ': ' + ((data && (data.message || data.error)) || text.slice(0, 200)));
+  let status; let data;
+  if (env.GHL_TOKEN) {
+    const url = new URL(GHL + path); Object.entries(query).forEach(([k, v]) => url.searchParams.set(k, String(v)));
+    const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + env.GHL_TOKEN, Version: version, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const text = await r.text(); try { data = JSON.parse(text); } catch { data = { raw: text.slice(0, 300) }; }
+    status = r.status;
+  } else if (env.CC_RELAY_KEY) {
+    const a = await relayCall(env, { method, path, query, body, version }); status = a.status; data = a.data;
+  } else throw new Error('HighLevel is not connected (GHL_TOKEN is missing).');
+  if (status < 200 || status > 299) { const m = data && (data.message || data.error || data.raw); throw new Error('HighLevel ' + status + ': ' + String(Array.isArray(m) ? m.join('; ') : (m || 'no details')).slice(0, 200)); }
   return { success: true, data }; // same shape the dashboard's loaders read
+}
+// v1.4.0: live DM chats. Instagram and Messenger conversations, newest message first. Read-only, kept 10 seconds,
+// no database involved. startedAt is when the chat was first created in HighLevel.
+const DM_CACHE_SECONDS = 10;
+const DM_TYPES = { TYPE_INSTAGRAM: 'Instagram', TYPE_FACEBOOK: 'Messenger' };
+async function dmFeed(env, ctx) {
+  const cache = caches.default; const key = new Request('https://cache.internal/bmcc-dm-v' + VERSION);
+  const hit = await cache.match(key); if (hit) return hit.json();
+  const loc = env.GHL_LOCATION_ID || 'WvkHlM6U3y7H35pOKYLg'; const errors = [];
+  const lists = await Promise.all(Object.keys(DM_TYPES).map((t) => ghl(env, '/conversations/search', { query: { locationId: loc, limit: 40, sort: 'desc', sortBy: 'last_message_date', lastMessageType: t }, version: '2021-04-15' })
+    .then((a) => (a.data && a.data.conversations) || [])
+    .catch((e) => { errors.push(DM_TYPES[t] + ': ' + String((e && e.message) || e).slice(0, 160)); return []; })));
+  const chats = [].concat(...lists).map((c) => ({
+    id: String(c.id || ''), contactId: String(c.contactId || ''), name: clean(c.fullName || c.contactName || 'No name yet', 80),
+    channel: DM_TYPES[c.lastMessageType] || 'DM', last: clean(c.lastMessageBody, 280), dir: c.lastMessageDirection === 'inbound' ? 'in' : 'out',
+    lastAt: Number(c.lastMessageDate) || 0, startedAt: Number(c.dateAdded) || 0, unread: Number(c.unreadCount) || 0
+  })).filter((c) => c.id).sort((a, b) => b.lastAt - a.lastAt).slice(0, 60);
+  const payload = { at: new Date().toISOString(), now: Date.now(), loc, chats, error: errors.join(' · ') };
+  if (!errors.length) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + DM_CACHE_SECONDS } })));
+  return payload;
 }
 async function whop(env, path, query = {}) {
   if (!env.WHOP_API_KEY) throw new Error('Whop is not connected (WHOP_API_KEY is missing).');
@@ -302,6 +351,7 @@ export default {
         if (!me) return json({ error: 'Please sign in.' }, 401);
         if (path === '/api/me') return json({ ...me, version: VERSION });
         if (path === '/api/data') return json(await allData(env, me.role, ctx, url.searchParams.get('fresh') === '1'));
+        if (path === '/api/dm') return json(await dmFeed(env, ctx)); // live DM chats: owner and sales
         if (path === '/api/payroll') {
           if (me.role !== 'owner') return json({ error: 'Only the owner can see payroll.' }, 403);
           let list = await payrollList(env);

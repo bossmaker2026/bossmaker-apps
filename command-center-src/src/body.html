@@ -85,6 +85,28 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
 .bm-foot { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-lg); }
 .bm-foot summary { cursor: pointer; }
 .bm-foot li { margin-bottom: 4px; }
+/* v1.4.0: live DM chats */
+.bm-dm-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--cds-gap-sm); flex-wrap: wrap; }
+.bm-dm-row { padding: 9px 10px; border-bottom: 1px solid var(--color-border-line); border-left: 3px solid transparent; border-radius: 6px; }
+.bm-dm-row:last-child { border-bottom: 0; }
+.bm-dm-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bm-dm-name { font-weight: var(--cds-font-weight-medium); }
+.bm-dm-when { margin-left: auto; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); white-space: nowrap; }
+.bm-dm-ch { font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); white-space: nowrap; }
+.bm-dm-ch.ig { border-color: var(--c4); color: var(--c4); } .bm-dm-ch.fb { border-color: var(--c0); color: var(--c0); }
+.bm-dm-new { font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px; background: var(--color-ok); color: var(--color-bg); font-weight: var(--cds-font-weight-medium); }
+.bm-dm-msg { font-size: var(--cds-font-size-caption); line-height: 1.4; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bm-dm-msg.one { -webkit-line-clamp: 1; }
+.bm-dm-who { color: var(--color-fg-muted); }
+.bm-dm-foot { font-size: 11.5px; color: var(--color-fg-muted); margin-top: 3px; display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.bm-dm-foot a { color: inherit; }
+.bm-dm-row.is-new { border-left-color: var(--color-ok); animation: bm-dm-pulse 1s ease-in-out infinite; }
+@keyframes bm-dm-pulse { 0%, 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } 50% { background: color-mix(in srgb, var(--color-ok) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ok) 35%, transparent); } }
+.bm-tab.dm-alert { animation: bm-dm-tab 1s ease-in-out infinite; color: var(--color-ok); }
+.bm-tab.dm-alert .bm-count { background: var(--color-ok); }
+@keyframes bm-dm-tab { 0%, 100% { background: transparent; } 50% { background: color-mix(in srgb, var(--color-ok) 22%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .bm-dm-row.is-new, .bm-tab.dm-alert { animation: none; background: color-mix(in srgb, var(--color-ok) 18%, transparent); } }
+.bm-dm-scroll { max-height: 70vh; overflow-y: auto; }
 @media (max-width: 900px) { .bm-layout { grid-template-columns: 1fr; } .bm-aside { position: static; order: -1; } }
 @media (max-width: 520px) { .bm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bm-row2 { grid-template-columns: 1fr; } }
 @media print { .bm-tabs { display: none; } .bm-panel { break-before: page; } .bm-scroll { max-height: none; } .bm-aside { position: static; } }
@@ -111,6 +133,7 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
 
   <div class="bm-tabs" role="tablist" aria-label="Areas">
     <button class="bm-tab" role="tab" aria-selected="true" data-tab="overview">Overview <span class="bm-count" data-draw="cnt-overview"></span></button>
+    <button class="bm-tab" role="tab" aria-selected="false" data-tab="dm">DM chats <span class="bm-count" id="dm-tab-count"></span></button>
     <button class="bm-tab" role="tab" aria-selected="false" data-tab="leads">Leads <span class="bm-count" data-draw="cnt-leads"></span></button>
     <button class="bm-tab" role="tab" aria-selected="false" data-tab="sales">Sales calls <span class="bm-count" data-draw="cnt-sales"></span></button>
     <button class="bm-tab owner-only" role="tab" aria-selected="false" data-tab="ads">Ads <span class="bm-count" data-draw="cnt-ads"></span></button>
@@ -182,11 +205,31 @@ body[data-role="sales"] .bm-tiles { grid-template-columns: repeat(3, minmax(0, 1
         </div>
       </div>
       <aside class="bm-aside">
+        <div class="bm-card" id="dm-mini-card" style="margin-bottom: var(--cds-gap-md)">
+          <div class="bm-dm-head"><h3>Live DM chats</h3><button class="bm-btn bm-dm-sound" type="button" aria-pressed="true">Sound: on</button></div>
+          <p class="bm-note bm-dm-status">Connecting…</p>
+          <div id="dm-mini"></div>
+          <p class="bm-note" style="margin: var(--cds-gap-sm) 0 0"><button class="bm-btn link" type="button" data-goto-tab="dm">See all DM chats</button></p>
+        </div>
         <div class="bm-card bm-ins" id="ins-overview-card">
           <h3>Today's plan <span class="bm-note" style="margin:0">most important first</span></h3>
           <ol data-draw="insOverview"></ol>
         </div>
       </aside>
+    </div>
+  </section>
+
+  <!-- ================= DM CHATS (v1.4.0) ================= -->
+  <section class="bm-panel" id="dm" role="tabpanel" aria-label="DM chats" hidden>
+    <div class="bm-tiles" style="margin-bottom: var(--cds-gap-md)">
+      <div class="bm-card bm-tile"><div class="bm-label">New DM chats today</div><div class="bm-big dash-skeleton" id="dm-new-today">—</div><div class="bm-sub">Instagram and Messenger chats that started today</div></div>
+      <div class="bm-card bm-tile"><div class="bm-label">Chats active, last 24 hours</div><div class="bm-big dash-skeleton" id="dm-active-24">—</div><div class="bm-sub">A message either way in the last day</div></div>
+      <div class="bm-card bm-tile"><div class="bm-label">Waiting on our reply</div><div class="bm-big dash-skeleton" id="dm-waiting">—</div><div class="bm-sub">Their message is the latest one (last 24 hours)</div></div>
+    </div>
+    <div class="bm-card" id="dm-card">
+      <div class="bm-dm-head"><h3>Live DM chats</h3><button class="bm-btn bm-dm-sound" type="button" aria-pressed="true">Sound: on</button></div>
+      <p class="bm-note">Instagram and Messenger chats from HighLevel, newest message first. A chat that has just started pulses green for 60 seconds and plays three short tones. Reading only: nothing here sends a message. <span class="bm-dm-status">Connecting…</span></p>
+      <div class="bm-dm-scroll" id="dm-list"></div>
     </div>
   </section>
 
