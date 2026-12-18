@@ -215,3 +215,9 @@ input.who.need{border-color:var(--amber);box-shadow:0 0 0 2px rgba(230,180,80,.2
 .cd-late-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 @keyframes cdlate{0%,100%{background:#2a1412;box-shadow:0 8px 28px rgba(0,0,0,.45)}50%{background:#6b2620;box-shadow:0 0 0 4px var(--red),0 8px 28px rgba(0,0,0,.45)}}
 @media (prefers-reduced-motion:reduce){.cd-late{animation:none;background:#6b2620}}
+
+/* 6.6.0: call log box. Sits in the top-right corner (the late bar and toasts use the bottom), covers nothing, and never blocks the desk. */
+.cd-cl{position:fixed;right:16px;top:72px;z-index:8900;width:min(420px,calc(100vw - 32px));box-sizing:border-box;background:#1d2a38;border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.45);padding:10px 12px;font-size:14px}
+.cd-cl-m{margin-bottom:8px;line-height:1.35}
+.cd-cl-r{display:flex;gap:6px;align-items:center}
+.cd-cl-i{flex:1;min-width:0}

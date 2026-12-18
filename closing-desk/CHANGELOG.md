@@ -1,5 +1,12 @@
 # Closing Desk changelog
 
+## 6.6.0 (Dec 18, 2026)
+Errol, Dec 17 (call): a Call press writes the call onto that contact in HighLevel, who called and when ("Exactly what you're suggesting"), plus a one-line note after each call ("I think that'd be a good practice. But it shouldn't be a barrier to progress if they don't want to do it."). 6.5.0 stays on branch rollback-closing-desk-6.5.0.
+- Every Call link on the desk (the late-prospect bar's 1. Call, the phone on the pre-call screen, which is now a Call link, and the phone links on the follow-up and coaching lists) still dials from the closer's own phone or computer, and now also writes a note on the HighLevel contact: "Call logged from Closing Desk: (closer) called (name) at (phone) on (day, time) ET."
+- HighLevel's own call record for outside calls needs a conversation provider that only a marketplace app can own, so the log is a contact note.
+- A small box in the top-right corner asks "How did it go? One line (optional)". Save adds the line to the same note. Skip, Escape or leaving it closes it. The call is logged either way, and nothing else on the desk waits on it.
+- Internal only: nothing is sent to the prospect. No change to the coaching board or PostHog tracking.
+
 ## 6.5.0 (Dec 18, 2026)
 Errol, Dec 17 (call), on his routine when a prospect is late (call them, then text "this is Errol, not a bot... I'm joining our call now"), said "Let's do it" to: "A reminder in her Closing Desk. Say it's three minutes past and the prospect isn't in. The desk flashes and tells her to call, then text..." 6.4.0 stays on branch rollback-closing-desk-6.4.0.
 - Three minutes after a booked call's start time, a flashing bar shows at the bottom of every screen: "N min past: (name) isn't in yet?"

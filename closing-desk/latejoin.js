@@ -83,7 +83,7 @@
     if (bar && shownId === a.id && shownPhone === dial) return;
     remove();
     var mins = Math.max(3, Math.floor((Date.now() - new Date(a.startTime).getTime()) / 60000));
-    var callBtn = dial ? h('a', { class: 'btn sm primary', href: 'tel:' + dial, title: 'Dials from your own phone or computer' }, '1. Call ' + fn)
+    var callBtn = dial ? h('a', { class: 'btn sm primary', href: 'tel:' + dial, 'data-cid': (c && c.contactId) || a.contactId || '', 'data-name': nm, title: 'Dials from your own phone or computer, and logs the call on their contact' }, '1. Call ' + fn)
       : h('span', { class: 'small', text: '1. Call ' + fn + ' (number on their profile)' });
     bar = h('div', { id: 'cd-late', class: 'cd-late', role: 'alert' },
       h('div', { class: 'cd-late-t' }, h('b', { text: mins + ' min past: ' + nm + ' isn\'t in yet?' }),

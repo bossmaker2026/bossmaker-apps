@@ -144,7 +144,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.5.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.6.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -331,10 +331,10 @@
   // ---------- prepare ----------
   CD.briefBody = function (c) {
     var p = c.prospect, hd = CD.parseHandoff(c.handoff), com = BM.Go.find(function (g) { return g.id === p.commitment; });
-    var rows = [['Background', p.background], ['Current role', p.role], ['Kind of help', p.helpType], ['Wants to start', p.thinkingFor], ['Commitment answer', com ? com.label + '. ' + com.read : p.commitment], ['Came from', p.origin], ['Ad / hook', p.adSource], ['Lead source', p.leadSource], ['Webinar watched', p.webinarWatch], ['Time zone', p.timezone], ['Phone', p.phone]];
+    var rows = [['Background', p.background], ['Current role', p.role], ['Kind of help', p.helpType], ['Wants to start', p.thinkingFor], ['Commitment answer', com ? com.label + '. ' + com.read : p.commitment], ['Came from', p.origin], ['Ad / hook', p.adSource], ['Lead source', p.leadSource], ['Webinar watched', p.webinarWatch], ['Time zone', p.timezone], ['Phone', p.phone && !c.practice ? h('a', { href: 'tel:' + String(p.phone).replace(/[^\d+]/g, ''), 'data-cid': c.contactId || '', 'data-name': p.name || '', title: 'Dials from your own phone or computer, and logs the call on their contact' }, p.phone) : p.phone]];
     var setter = ['Why now', 'Goals', 'Desired business', 'Primary obstacle', 'Decision-makers', 'Main objection', 'Time available', 'Restrictions', 'Setter notes', 'Human confirmation'].map(function (kk) { return [kk, hd[kk]]; }).filter(function (r) { return !CD.blankish(r[1]); });
     var priceLine = String(c.handoff || '').split(/\r?\n/).filter(function (l) { return /price/i.test(l) && l.indexOf(':') < 0; })[0];
-    var dl = function (rs) { return h('dl', { class: 'kv', style: 'margin:8px 0 0' }, rs.filter(function (r) { return r[1]; }).map(function (r) { return [h('dt', { text: r[0] }), h('dd', { text: r[1] })]; })); };
+    var dl = function (rs) { return h('dl', { class: 'kv', style: 'margin:8px 0 0' }, rs.filter(function (r) { return r[1]; }).map(function (r) { return [h('dt', { text: r[0] }), typeof r[1] === 'string' ? h('dd', { text: r[1] }) : h('dd', null, r[1])]; })); };
     var out = [h('div', { class: 'label', text: 'From the application' }), rows.some(function (r) { return r[1]; }) ? dl(rows) : h('p', { class: 'muted small', text: 'Nothing on file.' })];
     out.push(h('div', { class: 'label', style: 'margin-top:16px', text: 'From the setter' }), setter.length ? dl(setter) : h('p', { class: 'muted small', text: 'No setter hand-off on file.' }));
     if (priceLine) out.push(h('div', { class: 'small muted', style: 'margin-top:6px', text: priceLine }));
