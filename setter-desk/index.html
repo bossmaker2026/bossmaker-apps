@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.9.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
+    <div class="ver">SETTER DESK v3.10.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1118,7 +1118,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
 <button type="button" class="backpill" id="ht-back" hidden>&larr; Back to How to use</button>
 
 <!-- v3.4.0: PostHog tracking (shared/desk-analytics.js). Loads before the desk so lead names are masked before anything is drawn. -->
-<script src="desk-analytics.js?v=1.0.2" data-app="setter-desk" data-version="3.5.2"></script>
+<script src="desk-analytics.js?v=1.0.2" data-app="setter-desk" data-version="3.10.0"></script>
 <script>
 (function(){
 "use strict";
@@ -1138,6 +1138,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
   v3.5.1 (Dec 17, 2026): the full leads list is answered from the server's memory too, so a desk tab left open on an older version no longer reads every lead each minute. Nothing looks different on the desk.
+  v3.10.0 (Dec 18, 2026): FaceTime Call, built and switched off (Errol, Dec 18: "I just need them to hit call and it does facetime dial" and "This needs to be on Setter as well."). Once it is switched on in Cloudflare (FACETIME=on) and the cloud Mac helper is running, pressing a lead's phone number places a FaceTime Audio call from the cloud Mac and the setter talks through the browser, with a bar at the top (Ringing, Connected, Mute, Hang up, Call by phone instead). One Mac, so one FaceTime call at a time across Setter Desk and Closing Desk; if the line is in use, the Mac is off or the number is not on FaceTime, the link dials the normal way. The call is logged on the contact as before. Until it is switched on, nothing changes. PostHog now reports the right app version (was stuck at 3.5.2). 3.9.0 stays on branch rollback-setter-desk-3.9.0.
   v3.9.0 (Dec 18, 2026): faster SMS backup (Errol, on a call: "Your suggestion about the held text switch to SMS with the webhook."). Sendblue now tells the desk's server the moment a text is held or fails, and the SMS backup that used to run every 5 minutes goes out about half a minute later, with the same guards (once per text, 8 AM to 9 PM their time, never to DND or STOP). Nothing looks different on the desk. v3.8.0 stays on branch rollback-setter-desk-3.8.0.
   v3.8.0 (Dec 18, 2026): agreement close (Errol, Dec 17: "I need your 100% commitment that you're going to be on this next call because I'm going to block it off... 100% agreement and I get a twice... instead of commitment, say agreement. Agreement's more powerful." and, on putting it in the desk, "Some semblance of it... Yes."). A Just booked row now shows two lines to say before hanging up: the ask for their 100% agreement, then a second yes on the exact day and time, filled in. Got both yeses or Hide takes the box off. The On the phone Book step and the reschedule line say the same. The desk sends nothing. v3.7.0 stays on branch rollback-setter-desk-3.7.0.
   v3.7.0 (Dec 18, 2026): call log (Errol, Dec 17: "Exactly what you're suggesting", "It should be the same for Setter then", and on a one-line note after each call: "I think that'd be a good practice. But it shouldn't be a barrier to progress if they don't want to do it."). The phone number on each row is now a Call link (dials from your own phone or computer). Pressing it, Called, Mark called or Log no answer writes a note on the HighLevel contact: who called, whom, the number and when. An outcome within 20 minutes goes into the same note. A small box asks for one line; it is optional, Skip or Escape closes it, and the call is logged either way. HighLevel's own record for outside calls needs a marketplace app's conversation provider, so this is a contact note. Internal only: the desk places no call and sends nothing to the lead. v3.6.0 stays on branch rollback-setter-desk-3.6.0.
@@ -1673,7 +1674,7 @@ function qRender(){
       var mins=Math.round((Date.now()-ref)/60000);
       var age=mins<0?("call in "+(Math.abs(mins)<60?Math.abs(mins)+" min":Math.round(Math.abs(mins)/60)+" hr")):(mins<60?mins+" min old":Math.round(mins/60)+" hr old");
       /* v3.7.0: the phone number is a Call link; pressing it dials from your own phone or computer and logs the call on the contact */
-      if(l.phone){var tl=document.createElement("a");tl.className="bmcl-tel";tl.href="tel:"+String(l.phone).replace(/[^\d+]/g,"");tl.textContent=l.phone;tl.title="Call: dials from your own phone or computer, and logs the call on their contact";
+      if(l.phone){var tl=document.createElement("a");tl.className="bmcl-tel";tl.href="tel:"+String(l.phone).replace(/[^\d+]/g,"");tl.textContent=l.phone;tl.setAttribute("data-name",l.name||"");if(l.ghlId)tl.setAttribute("data-cid",l.ghlId);tl.title="Call: dials from your own phone or computer, and logs the call on their contact";
         tl.addEventListener("click",function(e){e.stopPropagation();if(window.bmCallLog)window.bmCallLog(l,"")});sm.appendChild(tl);sm.appendChild(document.createTextNode(" · "))}
       sm.appendChild(document.createTextNode(age));
       who.appendChild(sm);
@@ -4546,5 +4547,6 @@ window.bmSyncHL=bmSyncHL;
 })();
 </script>
 <script src="team-inbox.js?v=2.6.0" data-desk="setter"></script>
+<script src="facetime.js?v=3.10.0" data-desk="setter"></script>
 <script src="feedback.js?v=1.0.0" defer></script>
 </body></html>
