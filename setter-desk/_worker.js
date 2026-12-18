@@ -1072,6 +1072,42 @@ async function textSend(env, contactId, body, user, opts = {}) {
 // Rollback branch: rollback-setter-desk-3.1.1.
 const TFB_FROM_DEFAULT = '+13478010920';
 const TFB_MIN_AGE_MS = 90 * 1000, TFB_MAX_AGE_MS = 45 * 60 * 1000, TFB_EVERY_MS = 60 * 1000, TFB_MAX_SENDS = 8;
+// ---------- v3.9.0 (Errol, Dec 18, on a call: "Your suggestion about the held text switch to SMS with the webhook."):
+// Sendblue's own "Outbound message" webhook (Sendblue > Settings > Webhooks) now calls POST /voice/text-fallback each time
+// a text changes state. When that notice says the text was held or failed, this route waits 20 seconds and runs the same
+// sweep in fast mode (failed 15 s ago or more, at most one fast run every 10 s), so the SMS backup goes out in about half
+// a minute, not at the next 5-minute run. The notice is only a nudge: who gets a text, and its words, still come from
+// HighLevel, never from the notice, and every guard of the sweep still applies (once per failed text, DND, STOP,
+// 8 AM-9 PM their time, a later text already reached them). The route keeps a small count of notices (no names, numbers
+// or words) so the hookup can be checked. Remove the webhook in Sendblue to go back to the 5-minute sweep alone.
+// Rollback branch: rollback-setter-desk-3.8.0.
+const TFB_FAST_MIN_AGE_MS = 15 * 1000, TFB_HOOK_WAIT_MS = 20 * 1000, TFB_FAST_EVERY_MS = 10 * 1000;
+const TFB_OK_STATUS = /^(|REGISTERED|PENDING|QUEUED|ACCEPTED|SENDING|SENT|DELIVERED|READ|RECEIVED|SUCCESS)$/;
+function tfbTag(v) { return String(v == null ? '' : v).replace(/[^A-Za-z0-9_ .-]/g, '').slice(0, 48); }
+// True when a Sendblue outbound notice says the text did not go. Saves counts only.
+async function tfbHookNote(env, p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p) || !env.DB) return false;
+  const status = tfbTag(p.status).toUpperCase();
+  const code = p.error_code;
+  const hasErr = (code !== null && code !== undefined && code !== '' && String(code) !== '0') || !!p.error_key;
+  const fail = p.is_outbound !== false && (hasErr || !TFB_OK_STATUS.test(status));
+  try {
+    await tfbTable(env);
+    const row = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'textfb_meta' AND id = 'hook'").first().catch(() => null);
+    let d = {}; try { d = row ? JSON.parse(row.data) : {}; } catch { d = {}; }
+    const nowIso = new Date().toISOString();
+    d.count = Number(d.count || 0) + 1; d.lastAt = nowIso; d.lastStatus = status;
+    if (!d.firstAt) d.firstAt = nowIso;
+    if (fail) { d.fails = Number(d.fails || 0) + 1; d.lastFailAt = nowIso; d.lastFailStatus = status; d.lastFailKey = tfbTag(p.error_key || p.error_reason || ''); d.lastFailCode = tfbTag(code); }
+    await env.DB.prepare("INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES ('textfb_meta', 'hook', ?, ?, 'sendblue-webhook')").bind(JSON.stringify(d), nowIso).run();
+  } catch { /* counting must never stop the sweep */ }
+  return fail;
+}
+async function tfbHookRead(env) {
+  if (!env.DB) return null;
+  const row = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'textfb_meta' AND id = 'hook'").first().catch(() => null);
+  try { return row ? JSON.parse(row.data) : { count: 0 }; } catch { return { count: 0 }; }
+}
 const TFB_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 async function tfbTable(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS docs (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT, PRIMARY KEY (coll, id))').run();
@@ -1096,7 +1132,7 @@ async function textFallbackSweep(env, opts = {}) {
   if (!opts.dry) {
     const last = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'textfb_meta' AND id = 'last'").first().catch(() => null);
     const lastAt = last ? Number(JSON.parse(last.data).at || 0) : 0;
-    if (now - lastAt < TFB_EVERY_MS) return { ...out, throttled: true };
+    if (now - lastAt < (opts.fast ? TFB_FAST_EVERY_MS : TFB_EVERY_MS)) return { ...out, throttled: true };
     await env.DB.prepare("INSERT OR REPLACE INTO docs (coll, id, data, updated_at, updated_by) VALUES ('textfb_meta', 'last', ?, ?, 'sweep')").bind(JSON.stringify({ at: now }), new Date(now).toISOString()).run();
   }
   out.ran = true;
@@ -1104,7 +1140,7 @@ async function textFallbackSweep(env, opts = {}) {
   const ex = await ghl(env, `/conversations/messages/export?${q}`, '2021-04-15');
   const msgs = (ex.messages || []).filter(tfbIsText);
   const failed = msgs.filter(m => String(m.direction) === 'outbound' && tfbIsSendblue(m) && /fail|undeliver/i.test(String(m.status || ''))
-    && String(m.source || '') !== 'app' && now - Date.parse(m.dateAdded) >= TFB_MIN_AGE_MS);
+    && String(m.source || '') !== 'app' && now - Date.parse(m.dateAdded) >= (opts.fast ? TFB_FAST_MIN_AGE_MS : TFB_MIN_AGE_MS));
   out.checked = failed.length;
   // Our own earlier SMS backups don't count as "a later text reached them" for the next failed text in a row.
   const ours = new Set();
@@ -1163,12 +1199,22 @@ async function textFallbackSweep(env, opts = {}) {
 }
 // GET /voice/text-fallback: runs the sweep. Without the link key (?k=) it answers counts only, never names or words.
 // ?dry=1 with the key lists what it would do and sends nothing.
+// v3.9.0: POST is Sendblue's "Outbound message" webhook. A notice that a text was held or failed runs the sweep in
+// fast mode about 20 seconds later; any other notice runs the normal sweep (at most once a minute).
 async function textFallbackRoute(request, env, url) {
   const keyed = voiceQueryKeyOk(url, env);
   const dry = keyed && url.searchParams.get('dry') === '1';
-  const r = await textFallbackSweep(env, { dry });
-  if (keyed) return json(r);
-  return json({ ran: r.ran, throttled: !!r.throttled, off: !!r.off, checked: r.checked, sent: r.sent, skipped: r.skipped });
+  let fast = false;
+  if (request.method === 'POST' && !dry && String(env.TEXT_FALLBACK || '').toLowerCase() !== 'off') {
+    const p = await request.json().catch(() => null);
+    fast = await tfbHookNote(env, p);
+    if (fast) await new Promise(res => setTimeout(res, TFB_HOOK_WAIT_MS));
+  }
+  let r = await textFallbackSweep(env, { dry, fast });
+  if (fast && r.throttled) { await new Promise(res => setTimeout(res, TFB_FAST_EVERY_MS)); r = await textFallbackSweep(env, { fast }); }
+  const hook = await tfbHookRead(env).catch(() => null);
+  if (keyed) return json({ ...r, fast, hook });
+  return json({ ran: r.ran, throttled: !!r.throttled, off: !!r.off, checked: r.checked, sent: r.sent, skipped: r.skipped, fast, hook });
 }
 
 async function guardedSend(env, contactId, body, user, opts = {}) {
