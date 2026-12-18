@@ -209,3 +209,9 @@ input.who.need{border-color:var(--amber);box-shadow:0 0 0 2px rgba(230,180,80,.2
 .tx-d-btn{animation:txpress 6s infinite}
 .tx-d-hl{animation:txhl 6s infinite}
 @media (prefers-reduced-motion:reduce){.tx-demo *{animation:none!important;opacity:1!important}.tx-d-bub.b{top:28px}}
+/* v6.5.0: late prospect reminder (latejoin.js) */
+.cd-late{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9000;width:min(720px,calc(100% - 24px));box-sizing:border-box;padding:12px 14px;border-radius:10px;border:2px solid var(--red);background:#2a1412;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.45);animation:cdlate 1s ease-in-out infinite}
+.cd-late-t{font-size:15px;line-height:1.35}
+.cd-late-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+@keyframes cdlate{0%,100%{background:#2a1412;box-shadow:0 8px 28px rgba(0,0,0,.45)}50%{background:#6b2620;box-shadow:0 0 0 4px var(--red),0 8px 28px rgba(0,0,0,.45)}}
+@media (prefers-reduced-motion:reduce){.cd-late{animation:none;background:#6b2620}}

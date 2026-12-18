@@ -1,5 +1,13 @@
 # Closing Desk changelog
 
+## 6.5.0 (Dec 18, 2026)
+Errol, Dec 17 (call), on his routine when a prospect is late (call them, then text "this is Errol, not a bot... I'm joining our call now"), said "Let's do it" to: "A reminder in her Closing Desk. Say it's three minutes past and the prospect isn't in. The desk flashes and tells her to call, then text..." 6.4.0 stays on branch rollback-closing-desk-6.4.0.
+- Three minutes after a booked call's start time, a flashing bar shows at the bottom of every screen: "N min past: (name) isn't in yet?"
+- 1. Call (name): dials their number from the closer's own phone or computer (number from HighLevel).
+- 2. Text (name): opens the joining text that already sits on the pre-call screen under Text Meet link ("this is (closer) from The Boss Maker (not a bot). I'm joining our scheduled meeting now." plus the Meet link). Same words, nothing added. During a live call it opens the Send text panel with those words. The closer presses Send.
+- They're in, Hide, They did not show, or finishing the call clears it. It stops on its own 30 minutes after the start. Cancelled and no-show bookings never show it, nor do practice calls.
+- The desk sends nothing by itself. No change to the coaching board or PostHog tracking.
+
 ## 6.4.0 (Dec 17, 2026)
 Errol, Dec 17 (call): "I would put that just underneath the goals... then I could scroll down and see what to improve... today's list would probably be on the side, because like this is super inefficient right now. With the death by scrolling." 6.3.0 stays on branch rollback-closing-desk-6.3.0.
 - My numbers, layout only: goals stay on top (the set-and-save box, or the short Your goals line with Edit once they are set), the Your numbers graph is right under them, then the three counts, then What to improve.

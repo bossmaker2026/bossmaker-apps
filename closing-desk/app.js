@@ -144,7 +144,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.4.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.5.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -359,6 +359,9 @@
     if (!me) return 'Hi ' + first + ', this is The Boss Maker team (not a bot). We\'re joining our scheduled meeting now. ' + link;
     return 'Hi ' + first + ', this is ' + me + ' from The Boss Maker (not a bot). I\'m joining our scheduled meeting now. ' + link;
   }
+  // v6.5.0: the late-prospect reminder (latejoin.js) reuses this same joining text and the Text Meet link box
+  CD.meetText = function (c) { var l = meetFor(c); return l ? meetText(c, l) : ''; };
+  CD.openAppt = function (a) { openCall(a); return callForAppt(a); };
   function smsHref(phone, text) {
     var num = String(phone || '').replace(/[^\d+]/g, '');
     return 'sms:' + num + '?&body=' + encodeURIComponent(text);
