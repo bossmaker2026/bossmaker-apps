@@ -47,10 +47,34 @@
   var LS_CALLS = 'bmcd5.calls', LS_CLOSER = 'bmcd5.closer';
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  // ---------- v6.7.0: say so when the desk's sign-in has run out, instead of going quiet ----------
+  // Dec 18, 2026: the Cloudflare Access sign-in ran out at 9:43 AM and the 10:30 call opened with nothing on it.
+  // The desk now shows a bar across the top the moment the sign-in time passes or a server call cannot get through,
+  // with one button to reload and sign in. When nobody is mid-call or typing it reloads by itself, once.
+  CD.signIn = { ends: 0, lost: false };
+  CD.signInBar = function () {
+    var st = CD.signIn, el = document.getElementById('cd-signin'), expired = !!st.ends && Date.now() >= st.ends;
+    if (!st.lost && !expired) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'cd-signin'; el.setAttribute('role', 'alert');
+      el.style.cssText = 'position:sticky;top:0;z-index:9999;background:#5a1d17;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:15px;border-bottom:2px solid #f3aaa1';
+      document.body.insertBefore(el, document.body.firstChild);
+    }
+    el.innerHTML = '';
+    el.appendChild(CD.h('b', { text: expired ? 'Your desk sign-in ran out at ' + CD.fmtTime(new Date(st.ends).toISOString()) + '. Nothing can load until you sign in again.' : 'The desk cannot reach its server. Your sign-in has most likely run out, so nothing can load until you sign in again.' }));
+    el.appendChild(CD.h('span', { text: 'What you typed is saved in this browser.' }));
+    el.appendChild(CD.h('button', { class: 'btn primary', onclick: function () { location.reload(); } }, 'Reload and sign in'));
+    if (!expired) return;
+    var ae = document.activeElement, typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName), quiet = ['home', 'prep', 'results', 'coach'].indexOf(S.screen) >= 0, last = 0;
+    try { last = Number(sessionStorage.getItem('bmcd.signinReload')) || 0; } catch (e) { }
+    if (quiet && !typing && Date.now() - last > 10 * 60000) { try { sessionStorage.setItem('bmcd.signinReload', String(Date.now())); } catch (e) { return; } location.reload(); }
+  };
+  setInterval(function () { CD.signInBar(); }, 30000);
   CD.api = function (path, opt) {
-    return fetch(path, opt).catch(function () {
+    return fetch(path, opt).then(function (r) { if (CD.signIn.lost) { CD.signIn.lost = false; CD.signInBar(); } return r; }, function () {
       // fetch itself failed: no answer from the desk server. The usual cause is an expired Cloudflare Access sign-in
       // (the API call is redirected to the sign-in page, which the browser blocks), otherwise a dropped connection.
+      CD.signIn.lost = true; CD.signInBar(); // v6.7.0: say so across the top of the desk, not only next to the button that failed
       throw new Error('Could not reach the desk server. Your sign-in has probably expired: reload this page, sign in again, then retry. What you typed on this call is saved in this browser.');
     }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('Request failed (' + r.status + ')')); return j; }); });
   };
@@ -60,6 +84,7 @@
     // V5.1: who is signed in (Cloudflare Access email). The name follows the email to any computer.
     var me = CD.api('/api/whoami').then(function (j) {
       S.me = { email: String(j.email || ''), name: String(j.name || ''), owner: !!j.owner };
+      CD.signIn.ends = Number(j.signInEnds) || 0; CD.signInBar(); // v6.7.0
       if (S.me.name && (!S.closer || j.saved)) { S.closer = S.me.name; lsSet(LS_CLOSER, S.closer); }
     }, function () { S.me = null; });
     return me.then(function () { return CD.api('/api/store/closercalls'); }).then(function (j) {

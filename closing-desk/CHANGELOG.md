@@ -1,5 +1,17 @@
 # Closing Desk changelog
 
+## 6.7.0 (Dec 18, 2026)
+Errol, Dec 18 (call), on Forrest Bradley's 10:30 call: "No matter where it comes from, we have to find a way to pre-populate the details so we can have some insight into who we're speaking about. This is completely blank." 6.6.0 stays on branch rollback-closing-desk-6.6.0.
+- Why it was blank: the desk's Cloudflare sign-in lasts 24 hours and ran out at 9:43 AM. After that nothing could load, and the pre-call screen said "Nothing on file" as if the record were empty. Forrest's application and setter notes were in HighLevel the whole time.
+- The pre-call brief now has four parts, and each one is either filled or says plainly what is not there: Where they came from (application form, DM chat with Sean, a phone call with Sean, booked by the team, plus the ad, campaign, qualification and earlier no-shows), From the application, From the setter (hand-off notes plus each call try from the Setter Desk), and From their messages.
+- DM bookings: a short summary of what the person wrote to Sean in Messenger or Instagram, and in texts and email replies. If the summary cannot be made, their last messages show word for word. Phone calls on file are counted with the last one's result.
+- Details are pulled again every time a call is opened before it starts, so setter notes typed after the first look show up. A Refresh details button does it on demand. What the closer typed by hand is kept.
+- More of the application shows: career stage, problems they solve, decision makers, 45 minute answer, payment answer.
+- The ad and campaign shown are the ones on their newest application, so they match the "came from" line. When the first ad they ever clicked was a different one, it shows on its own row.
+- A load that fails now says "Their details did not load. That is a loading problem, not an empty record" with a Try again button.
+- When the sign-in runs out, a red bar across the top says so with a Reload and sign in button, and the desk reloads by itself if nobody is typing or on a live call. The home screen warns ahead of time when the sign-in ends before a call that day is over.
+- Internal only: nothing is sent to the prospect, and nothing is written to HighLevel. Message summaries are kept in the desk's own database so each chat is summarized once. PostHog now reports the right app version (was stuck at 6.5.0).
+
 ## 6.6.0 (Dec 18, 2026)
 Errol, Dec 17 (call): a Call press writes the call onto that contact in HighLevel, who called and when ("Exactly what you're suggesting"), plus a one-line note after each call ("I think that'd be a good practice. But it shouldn't be a barrier to progress if they don't want to do it."). 6.5.0 stays on branch rollback-closing-desk-6.5.0.
 - Every Call link on the desk (the late-prospect bar's 1. Call, the phone on the pre-call screen, which is now a Call link, and the phone links on the follow-up and coaching lists) still dials from the closer's own phone or computer, and now also writes a note on the HighLevel contact: "Call logged from Closing Desk: (closer) called (name) at (phone) on (day, time) ET."

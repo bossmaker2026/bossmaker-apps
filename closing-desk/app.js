@@ -53,25 +53,57 @@
     if (!c) { c = CD.newCall({ apptId: a.id, apptTime: a.startTime, contactId: a.contactId }); c.prospect.name = apptName(a); CD.save(c); }
     if (a.meetLink && c.meetLink !== a.meetLink) { c.meetLink = a.meetLink; CD.save(c); }
     if (a.startTime && c.apptTime !== a.startTime && c.status === 'prep') { c.apptTime = a.startTime; CD.save(c); } // v5.9.1: moved elsewhere
+    // v6.7.0: how the booking was made (booking page, DM chat with Sean, the team), for the "Where they came from" lines
+    if (a.bookedHow !== undefined && (c.bookedHow !== a.bookedHow || c.bookedAt !== a.bookedAt)) { c.bookedBy = a.bookedBy || ''; c.bookedHow = a.bookedHow || ''; c.bookedAt = a.bookedAt || ''; CD.save(c); }
     go(c.status === 'live' ? 'live' : c.status === 'wrap' || c.status === 'done' ? 'wrap' : 'prep', c.id);
-    if (c.status === 'prep' && c.contactId && !c.loaded) importContact(c);
+    // v6.7.0: details are pulled again every time a call is opened before it starts (not once, ever), so setter notes
+    // typed after the first look and a load that failed both get picked up. Was: only when never loaded.
+    if (c.contactId && ((c.status === 'prep' && (!c.loaded || c.loadErr || Date.now() - (c.loadedAt || 0) > 2 * 60000)) || (c.status === 'live' && !c.loaded))) importContact(c);
+  }
+  var importing = {}, convBusy = {};
+  function quietRender() { // do not pull the page out from under someone who is typing
+    var ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && root.contains(ae)) return;
+    R();
   }
   function importContact(c) {
+    if (importing[c.id]) return importing[c.id];
     c.loading = true; R();
-    return CD.api('/api/contact/' + encodeURIComponent(c.contactId)).then(function (j) {
-      var raw = j.fields || {}, f = {}, p = c.prospect, hd = CD.parseHandoff(j.handoff);
+    var by = c.bookedBy ? '?by=' + encodeURIComponent(c.bookedBy) : '';
+    return importing[c.id] = CD.api('/api/contact/' + encodeURIComponent(c.contactId) + by).then(function (j) {
+      var raw = j.fields || {}, f = {}, p = c.prospect, hd = CD.parseHandoff(j.handoff), was = c.imp || {}, now = {}, first = !c.loaded;
       Object.keys(raw).forEach(function (k) { f[k.trim()] = raw[k]; f[k.trim().toLowerCase()] = raw[k]; }); // HighLevel field names vary in case and spacing
-      p.name = j.name || p.name; p.phone = j.phone || ''; p.email = j.email || ''; p.timezone = j.timezone || '';
-      p.background = f['App: Background'] || hd['Professional situation'] || p.background; p.thinkingFor = f['App: Start Timing'] || hd['Timeline'] || p.thinkingFor;
-      p.commitment = CD.commitment(f['App: Investment Readiness'] || hd['Commitment answer']) || p.commitment;
-      p.adSource = j.utmContent || p.adSource; p.origin = j.origin || p.origin || ''; p.leadSource = CD.leadSource(hd['Lead source'] || f['utm_source'] || '') || p.leadSource;
-      p.webinarWatch = f['webinar max percent'] ? String(f['webinar max percent']).replace(/%$/, '') + '%' : p.webinarWatch;
-      p.helpType = f['App: Help Type'] || p.helpType || '';
-      c.handoff = j.handoff || ''; c.loaded = true; c.loadErr = '';
+      // A fresh HighLevel value replaces what the last load put there. Something the closer typed over by hand stays.
+      var put = function (k, v) { v = v || ''; now[k] = v; if (v && (!p[k] || (c.imp ? p[k] === was[k] : first))) p[k] = v; };
+      p.name = j.name || p.name; p.phone = j.phone || p.phone || ''; p.email = j.email || p.email || ''; p.timezone = j.timezone || p.timezone || '';
+      put('background', f['App: Background'] || hd['Professional situation']); put('thinkingFor', f['App: Start Timing'] || hd['Timeline']);
+      put('role', f['App: Career Stage']);
+      put('commitment', CD.commitment(f['App: Investment Readiness'] || hd['Commitment answer']));
+      put('adSource', j.utmContent); put('origin', j.origin); put('leadSource', CD.leadSource(hd['Lead source'] || f['utm_source'] || ''));
+      put('webinarWatch', f['webinar max percent'] ? String(f['webinar max percent']).replace(/%$/, '') + '%' : '');
+      put('helpType', f['App: Help Type']);
+      now.handoff = j.handoff || '';
+      if (first || !c.handoff || c.handoff === was.handoff || (!c.imp && j.handoff)) c.handoff = j.handoff || c.handoff || '';
+      // v6.7.0: where they came from, the rest of the application, call tries, and what is plainly not on file
+      c.info = j.info || {};
+      c.info.app = [['Problems they solve', f['App: Problems Solved']], ['Decision makers', f['App: Decision Makers']], ['Can attend 45 minutes', f['App: Can Attend 45 Min']], ['Payment answer', f['App: Payment Option After FAQ'] || f['App: Payment Option'] || f['App: Current Payment Answer']]].filter(function (r) { return r[1]; });
+      c.touches = j.touches || [];
+      c.imp = now; c.loaded = true; c.loadErr = ''; c.loadedAt = Date.now();
       var prev = CD.prevCalls(c)[0];
       if (prev && !c.typeSet) { c.prevId = prev.id; c.type = (prev.outcome === 'Payment pending' || prev.outcome === 'Reserved with deposit') ? 'payment' : 'followup'; carry(c, prev); }
-    }, function (e) { c.loadErr = e.message; }).then(function () { c.loading = false; CD.save(c); R(); });
+      loadConv(c);
+    }, function (e) { c.loadErr = e.message; }).then(function () { delete importing[c.id]; c.loading = false; CD.save(c); R(); });
   }
+  // v6.7.0: what they wrote in DMs and texts, in a few lines, plus their phone calls. Comes in a few seconds after the rest.
+  function loadConv(c) {
+    if (!c.contactId || convBusy[c.id]) return;
+    convBusy[c.id] = true;
+    CD.api('/api/contact/' + encodeURIComponent(c.contactId) + '/conversation').then(function (j) {
+      c.conv = { at: j.at || '', found: !!j.found, dm: j.dm || '', inbound: j.inbound || 0, lastInbound: j.lastInbound || null, channels: j.channels || {}, summary: j.summary || [], quotes: j.quotes || [], calls: j.calls || [], callCount: j.callCount || 0 };
+      c.convErr = '';
+    }, function (e) { c.convErr = e.message; }).then(function () { delete convBusy[c.id]; CD.save(c); quietRender(); });
+  }
+  CD.refreshContact = function (c) { if (c && c.contactId) return importContact(c); };
   function carry(c, prev) {
     ['w', 'beliefs'].forEach(function (k) { c[k] = JSON.parse(JSON.stringify(prev[k] || {})); });
     c.prospect.startingPoint = prev.prospect.startingPoint; c.prospect.fitRead = prev.prospect.fitRead; c.priceShown = prev.priceShown; c.planId = prev.planId || ''; c.certainty = prev.certainty || 0; c.moneyOnly = !!prev.moneyOnly;
@@ -144,7 +176,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.6.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.7.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -299,6 +331,9 @@
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Follow-ups open' }), h('b', { text: String(q.length) })),
         h('div', { class: 'tile' }, h('span', { class: 'label', text: 'Action needed' }), h('b', { text: String(unfinished.length + overdue.length) }))), searchResults()];
     if (S.apptErr) k.push(h('div', { class: 'banner red', text: 'Could not load the calendar: ' + S.apptErr }));
+    // v6.7.0: say ahead of time when the desk sign-in ends before a call on the day's list is over
+    var ends = CD.signIn && CD.signIn.ends, cut = ends && isToday ? upcoming.filter(function (a) { var t = new Date(a.startTime).getTime(); return t + 60 * 60000 > ends && t > now - 60 * 60000; })[0] : null;
+    if (cut && ends > now) k.push(h('div', { class: 'banner amber', style: 'margin-bottom:10px', text: 'Heads up: your desk sign-in runs out at ' + CD.fmtTime(new Date(ends).toISOString()) + ', before your ' + CD.fmtTime(cut.startTime) + ' call with ' + apptName(cut) + ' is over. The desk will ask you to sign in again then. It takes about a minute.' }));
     if (empty.length) k.push(h('div', { class: 'row small muted', style: 'margin:0 0 10px' }, h('span', { text: empty.length + ' empty call' + (empty.length === 1 ? '' : 's') + ' opened by mistake (no name, nothing typed).' }), armed('Clear', 'Click again to clear', '', function () { empty.forEach(function (c) { delete S.calls[c.id]; if (CD.fin) delete CD.fin[c.id]; CD.forget(c.id); }); R(); })));
     if (unfinished.length) k.push(h('div', { class: 'card' }, h('h2', { text: 'Finish these' }), h('div', { class: 'list', style: 'margin-top:6px' }, unfinished.map(function (c) {
       return h('div', { class: 'item' }, h('div', { class: 'n' }, h('b', { text: c.prospect.name || 'Unnamed' }), h('div', { class: 'small muted', text: c.status === 'live' ? 'Call in progress' : 'Wrap-up not completed' })), h('button', { class: 'btn primary sm', onclick: function () { go(c.status, c.id); } }, c.status === 'live' ? 'Resume call' : 'Finish wrap-up'), armed('Reset', 'Click again', '', function () { CD.resetCall(c); }), armed('Cancel', 'Click again', 'danger', function () { CD.deleteCall(c); }));
@@ -331,13 +366,53 @@
   // ---------- prepare ----------
   CD.briefBody = function (c) {
     var p = c.prospect, hd = CD.parseHandoff(c.handoff), com = BM.Go.find(function (g) { return g.id === p.commitment; });
-    var rows = [['Background', p.background], ['Current role', p.role], ['Kind of help', p.helpType], ['Wants to start', p.thinkingFor], ['Commitment answer', com ? com.label + '. ' + com.read : p.commitment], ['Came from', p.origin], ['Ad / hook', p.adSource], ['Lead source', p.leadSource], ['Webinar watched', p.webinarWatch], ['Time zone', p.timezone], ['Phone', p.phone && !c.practice ? h('a', { href: 'tel:' + String(p.phone).replace(/[^\d+]/g, ''), 'data-cid': c.contactId || '', 'data-name': p.name || '', title: 'Dials from your own phone or computer, and logs the call on their contact' }, p.phone) : p.phone]];
+    // v6.7.0 (Errol, Dec 18: "No matter where it comes from, we have to find a way to pre-populate the details"):
+    // four parts, each one either filled or saying plainly what is not on file: where they came from, the application,
+    // the setter, and what they wrote to us. A load that failed says so; it never reads as an empty record.
+    var info = c.info || {}, conv = c.conv, none = function (t) { return h('p', { class: 'muted small', style: 'margin:6px 0 0', text: t }); };
+    var phone = p.phone && !c.practice ? h('a', { href: 'tel:' + String(p.phone).replace(/[^\d+]/g, ''), 'data-cid': c.contactId || '', 'data-name': p.name || '', title: 'Dials from your own phone or computer, and logs the call on their contact' }, p.phone) : p.phone;
     var setter = ['Why now', 'Goals', 'Desired business', 'Primary obstacle', 'Decision-makers', 'Main objection', 'Time available', 'Restrictions', 'Setter notes', 'Human confirmation'].map(function (kk) { return [kk, hd[kk]]; }).filter(function (r) { return !CD.blankish(r[1]); });
     var priceLine = String(c.handoff || '').split(/\r?\n/).filter(function (l) { return /price/i.test(l) && l.indexOf(':') < 0; })[0];
     var dl = function (rs) { return h('dl', { class: 'kv', style: 'margin:8px 0 0' }, rs.filter(function (r) { return r[1]; }).map(function (r) { return [h('dt', { text: r[0] }), typeof r[1] === 'string' ? h('dd', { text: r[1] }) : h('dd', null, r[1])]; })); };
-    var out = [h('div', { class: 'label', text: 'From the application' }), rows.some(function (r) { return r[1]; }) ? dl(rows) : h('p', { class: 'muted small', text: 'Nothing on file.' })];
-    out.push(h('div', { class: 'label', style: 'margin-top:16px', text: 'From the setter' }), setter.length ? dl(setter) : h('p', { class: 'muted small', text: 'No setter hand-off on file.' }));
+    var when = function (iso) { if (!iso) return ''; var d = new Date(iso); if (isNaN(d)) return ''; return (d.toDateString() === new Date().toDateString() ? 'today' : CD.fmtDay(iso)) + ' ' + CD.fmtTime(iso); };
+    var out = [];
+    if (c.contactId && !c.loaded && !c.practice) {
+      out.push(h('div', { class: 'banner ' + (c.loadErr ? 'red' : 'amber'), text: c.loading ? 'Loading their details from HighLevel.' : c.loadErr ? 'Their details did not load. That is a loading problem, not an empty record: the application and setter notes may well be there.' : 'Their details have not been loaded yet.' }));
+      if (!c.loading) out.push(h('button', { class: 'btn primary sm', style: 'margin:8px 0 14px', onclick: function () { CD.refreshContact(c); } }, 'Load their details'));
+    }
+    // 1. Where they came from
+    var fromRows = [['Booking', c.bookedHow ? c.bookedHow + (c.bookedAt && when(c.bookedAt) ? ', ' + when(c.bookedAt) : '') : ''], ['Ad / hook', info.ad || p.adSource], ['First ad they clicked', info.firstAd], ['Campaign', info.campaign], ['Lead source', p.leadSource], ['Qualification', info.qualification], ['No-shows before', info.noShows ? String(info.noShows) : ''], ['Applications sent', info.applications > 1 ? String(info.applications) : ''], ['Webinar watched', p.webinarWatch], ['Time zone', p.timezone], ['Phone', phone], ['Email', p.email]];
+    out.push(h('div', { class: 'label', text: 'Where they came from' }));
+    out.push(h('p', { style: 'margin:6px 0 0;font-weight:600', text: info.cameFrom || p.origin || (c.contactId ? 'Not known yet.' : 'This call is not linked to a HighLevel contact, so nothing can be pulled in. Fill in what you know under Prospect details.') }));
+    if (fromRows.some(function (r) { return r[1]; })) out.push(dl(fromRows));
+    // 2. The application
+    var rows = [['Background', p.background], ['Career stage', p.role], ['Kind of help', p.helpType], ['Wants to start', p.thinkingFor], ['Commitment answer', com ? com.label + '. ' + com.read : p.commitment]].concat(info.app || []);
+    out.push(h('div', { class: 'label', style: 'margin-top:16px', text: 'From the application' }));
+    out.push(rows.some(function (r) { return r[1]; }) ? dl(rows) : none(info.appMissing || (c.loaded || !c.contactId ? 'No application answers on file.' : 'Not loaded yet.')));
+    // 3. The setter
+    var tries = (c.touches || []).map(function (t) { return (t.who || 'Someone') + ', ' + when(t.at) + ': ' + ({ noanswer: 'no answer', spoke: 'spoke with them', voicemail: 'left a voicemail' }[t.outcome] || t.outcome); });
+    out.push(h('div', { class: 'label', style: 'margin-top:16px', text: 'From the setter' }));
+    out.push(setter.length ? dl(setter) : none(c.loaded || !c.contactId ? 'No setter notes on file. Nobody has written a hand-off for this person.' : 'Not loaded yet.'));
+    if (tries.length) out.push(dl([['Call tries', h('div', null, tries.slice(0, 5).map(function (t) { return h('div', { text: t }); }))]]));
     if (priceLine) out.push(h('div', { class: 'small muted', style: 'margin-top:6px', text: priceLine }));
+    // 4. What they wrote to us (DM chat with Sean, texts, email replies) and their phone calls
+    if (c.contactId && !c.practice) {
+      out.push(h('div', { class: 'label', style: 'margin-top:16px', text: conv && conv.dm ? 'From the ' + conv.dm + ' chat and texts' : 'From their messages' }));
+      if (!conv) out.push(none(c.convErr ? 'Their messages did not load: ' + c.convErr : c.loaded ? 'Reading their messages.' : 'Not loaded yet.'));
+      else {
+        if (!conv.inbound) out.push(none(conv.found ? 'They have not written back on any channel yet.' : 'No messages on file for this contact.'));
+        else {
+          var chans = Object.keys(conv.channels || {}).join(', ');
+          out.push(h('p', { class: 'small muted', style: 'margin:6px 0 0', text: 'They wrote ' + conv.inbound + ' message' + (conv.inbound === 1 ? '' : 's') + (chans ? ' (' + chans + ')' : '') + (conv.lastInbound && when(conv.lastInbound.at) ? ', last one ' + when(conv.lastInbound.at) : '') + '.' }));
+          if (conv.summary && conv.summary.length) out.push(h('ul', { style: 'margin:6px 0 0;padding-left:18px' }, conv.summary.map(function (l) { return h('li', { style: 'margin:3px 0', text: l }); })));
+          else out.push(h('div', { style: 'margin-top:6px' }, [h('div', { class: 'small muted', text: 'Their last messages, word for word:' })].concat((conv.quotes || []).map(function (q) { return h('div', { style: 'margin:4px 0 0', text: '"' + q.text + '"' }); }))));
+        }
+        if (conv.callCount) {
+          var lc = conv.calls[0] || {};
+          out.push(dl([['Phone calls', conv.callCount + ' on file. Last one ' + when(lc.at) + ': ' + (lc.inbound ? 'they called' : 'we called') + (lc.status ? ', ' + String(lc.status).replace(/-/g, ' ') : '') + (lc.seconds ? ' (' + (lc.seconds >= 60 ? Math.round(lc.seconds / 60) + ' min' : lc.seconds + ' sec') + ')' : '') + '.']]));
+        }
+      }
+    }
     return out;
   };
   // v5.9.0 (Errol, Dec 15): the booking's Google Meet room and a ready text to the prospect, on the pre-call screen.
@@ -391,15 +466,16 @@
     var p = c.prospect, prev = c.prevId ? S.calls[c.prevId] : null;
     var k = [h('div', { class: 'row' }, h('h1', { text: p.name || 'New call' }), c.apptTime ? h('span', { class: 'badge', text: CD.fmtWhen(c.apptTime) }) : null,
       c.contactId ? h('span', { class: 'spacer' }) : null, c.contactId ? CD.textBtn(function () { return { contactId: c.contactId, name: p.name, phone: p.phone, text: '' }; }, 'Text ' + (String(p.name || '').trim().split(/\s+/)[0] || 'them')) : null)];
-    if (c.loading) k.push(h('p', { class: 'muted', text: 'Loading the application and setter notes…' }));
-    if (c.loadErr) k.push(h('div', { class: 'banner red', text: 'Could not load this contact from HighLevel: ' + c.loadErr + ' You can still fill it in by hand below.' }));
+    if (c.loading) k.push(h('p', { class: 'muted', text: 'Loading the application, setter notes and messages…' }));
+    if (c.loadErr) k.push(h('div', { class: 'banner red' }, h('b', { text: 'Their details did not load from HighLevel. ' }), h('span', { text: c.loadErr + ' ' }), h('button', { class: 'btn sm', style: 'margin-left:6px', onclick: function () { CD.refreshContact(c); } }, 'Try again')));
     if (c.apptId) k.push(meetCard(c));
     k.push(h('div', { class: 'card' }, h('div', { class: 'label', text: 'What kind of call is this?' }), h('div', { class: 'chips', style: 'margin-top:8px' }, Object.keys(TYPES).map(function (t) {
       return h('button', { class: 'chip' + (c.type === t ? ' on' : ''), onclick: function () { c.type = t; c.typeSet = true; if (t === 'payment') c.decide = 'enroll'; CD.save(c); R(); } }, TYPES[t]);
     })), h('div', { class: 'small faint', style: 'margin-top:6px', text: c.type === 'first' ? 'Full call: discover, recommend, close. About 45 minutes.' : c.type === 'followup' ? 'Recap, resolve what is open, decide. About 20 minutes.' : 'Confirm the terms, take the payment, log it. About 10 minutes.' })));
     if (prev) k.push(h('div', { class: 'card' }, h('div', { class: 'label', text: 'Last call · ' + CD.fmtDay(prev.updatedAt) }), h('dl', { class: 'kv', style: 'margin:8px 0 0' },
       [['Outcome', prev.outcomeLabel || prev.outcome], ['Open objection', prev.objection], ['Agreed next step', prev.followUp.what], ['Their outcome', prev.w.outcome], ['Why now', prev.w.whyNow]].filter(function (r) { return r[1]; }).map(function (r) { return [h('dt', { text: r[0] }), h('dd', { text: r[1] })]; }))));
-    k.push(h('div', { class: 'card' }, CD.briefBody(c)));
+    k.push(h('div', { class: 'card' }, CD.briefBody(c),
+      c.contactId && c.loaded ? h('div', { class: 'row small faint', style: 'margin-top:14px' }, h('span', { text: 'Pulled from HighLevel ' + (c.loadedAt ? CD.fmtTime(new Date(c.loadedAt).toISOString()) : 'earlier') + '.' }), h('button', { class: 'btn sm', onclick: function () { CD.refreshContact(c); } }, 'Refresh details')) : null));
     if (c.type === 'first') k.push(h('div', { class: 'card' }, h('div', { class: 'label', text: 'First read' }), h('div', { class: 'chips', style: 'margin-top:8px' }, BM.nv.map(function (o) { return h('button', { class: 'chip' + (p.fitRead === o ? ' on' : ''), onclick: function () { p.fitRead = p.fitRead === o ? '' : o; CD.save(c); R(); } }, o); })),
       h('div', { class: 'small faint', style: 'margin-top:6px', text: 'Where they are now and whether to lead with goals or problems are picked on Why Now, once you have heard them talk.' })));
     var f = function (label, key, ph) { return h('div', null, h('label', { class: 'label', text: label }), h('input', { value: p[key] || '', placeholder: ph || '', oninput: function (e) { p[key] = e.target.value; CD.save(c); } })); };
