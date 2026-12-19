@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<!-- Yum Yum Glow sample funnel v1.2.0 (public sample, noindex). Colors from her logo: blush #F9EAE3, rose gold #C8958A, copper #8D5642. Every booking button goes to her Vagaro page. No forms, no payments. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sample new client funnel for Yum Yum Glow Esthetics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:wght@500;600&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#fbf1ec;--blush:#f6e2d8;--rose:#a8705c;--copper:#8d5642;--ink:#4a3029;--muted:#8a6a5f;--line:#ecd3c7;--white:#fffaf7;--gold:linear-gradient(135deg,#8d5642 0%,#c8958a 45%,#ecc9bc 62%,#a8705c 100%)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--cream);color:var(--ink);line-height:1.55;font-size:16px}
+a{color:inherit}
+.wrap{max-width:1000px;margin:0 auto;padding:0 20px}
+.draft{background:var(--ink);color:#f6e2d8;font-size:12px;text-align:center;padding:7px 14px}
+.draft a{color:#ecc9bc}
+.cinzel{font-family:"Cinzel",Georgia,serif;font-weight:500}
+.serif{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600}
+.gold-text{background:var(--gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+.eyebrow{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--copper);font-weight:600}
+.btn{display:inline-block;text-decoration:none;text-align:center;font-weight:600;font-size:15px;border-radius:999px;padding:13px 24px}
+.btn-solid{background:var(--copper);color:#fff;box-shadow:0 6px 18px rgba(141,86,66,.22)}
+.btn-line{border:1.5px solid var(--copper);color:var(--copper)}
+header{text-align:center;padding:40px 0 24px;background:linear-gradient(180deg,var(--blush),var(--cream))}
+header h1{font-size:30px;line-height:1.15;margin:12px auto 10px;max-width:640px}
+header p{color:var(--muted);max-width:560px;margin:0 auto}
+.flow{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:22px auto 0;max-width:720px}
+.flow a{font-size:13px;font-weight:600;text-decoration:none;background:var(--white);border:1px solid var(--line);border-radius:999px;padding:7px 14px;color:var(--copper)}
+.step{padding:40px 0;border-top:1px solid var(--line);position:relative}
+.step+.step:before{content:"\2193";position:absolute;top:-17px;left:50%;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;background:var(--gold);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:18px}
+.then{font-size:13px;font-weight:600;color:var(--copper);margin-top:14px}
+.label{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.num{width:36px;height:36px;border-radius:50%;background:var(--gold);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.label h2{font-size:26px;line-height:1.15}
+.why{color:var(--muted);font-size:15px;margin-bottom:18px;max-width:640px}
+.phone{max-width:380px;margin:0 auto;background:var(--white);border:1px solid var(--line);border-radius:26px;padding:14px;box-shadow:0 14px 40px rgba(74,48,41,.10)}
+.ad-head{display:flex;align-items:center;gap:10px;padding:4px 4px 10px}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--gold)}
+.ad-head b{font-size:14px;display:block}
+.ad-head span{font-size:12px;color:var(--muted)}
+.ad-img{border-radius:14px;background:linear-gradient(150deg,#f6e2d8,#ecc9bc 55%,#c8958a);aspect-ratio:4/5;display:flex;flex-direction:column;justify-content:flex-end;padding:22px;color:var(--ink)}
+.ad-img .big{font-size:30px;line-height:1.1}
+.ad-img .price{font-size:44px;font-weight:700;color:var(--copper);margin:6px 0}
+.ad-copy{font-size:14px;padding:12px 4px 6px}
+.ad-btn{display:flex;justify-content:space-between;align-items:center;background:var(--blush);border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600}
+.lp{background:var(--white);border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 14px 40px rgba(74,48,41,.08)}
+.lp-hero{padding:32px 22px;text-align:center;background:linear-gradient(180deg,var(--blush),var(--white))}
+.lp-hero h3{font-size:28px;line-height:1.15;margin:10px 0}
+.lp-hero .price{font-size:40px;font-weight:700;color:var(--copper)}
+.lp-hero .price span{font-size:15px;color:var(--muted);font-weight:500}
+.lp-body{padding:22px}
+.lp-body ul{list-style:none;margin:0 0 18px}
+.lp-body li{padding:6px 0 6px 24px;position:relative;font-size:15px}
+.lp-body li:before{content:"";position:absolute;left:4px;top:14px;width:8px;height:8px;border-radius:50%;background:var(--gold)}
+.trust{display:grid;gap:10px;margin-top:18px}
+.trust div{background:var(--cream);border-radius:12px;padding:12px 14px;font-size:14px}
+.chat{max-width:380px;margin:0 auto;display:grid;gap:10px}
+.bubble{background:var(--white);border:1px solid var(--line);border-radius:18px 18px 18px 6px;padding:12px 14px;font-size:14px}
+.when{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--copper);font-weight:600;margin-bottom:4px}
+table{width:100%;border-collapse:collapse;background:var(--white);border:1px solid var(--line);border-radius:16px;overflow:hidden;font-size:14px}
+th,td{text-align:left;padding:11px 14px;border-top:1px solid var(--line)}
+th{background:var(--blush);border-top:none;font-weight:600}
+.small{font-size:12px;color:var(--muted);margin-top:10px}
+.offers{display:grid;gap:12px}
+.offer{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:20px}
+.offer h3{font-size:22px}
+.offer .p{font-size:26px;font-weight:700;color:var(--copper);margin:2px 0 6px}
+footer{padding:36px 0 50px;text-align:center;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+@media(min-width:760px){
+  header h1{font-size:44px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+  .offers{grid-template-columns:1fr 1fr}
+  .trust{grid-template-columns:repeat(3,1fr)}
+}
+</style>
+</head>
+<body>
+
+<div class="draft">Sample funnel prepared by The Boss Maker for Yum Yum Glow Esthetics. Not her official website; offers shown are proposals. <a href="/">Back to the offer page</a></div>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow">Prepared for Yum Yum Glow Esthetics</div>
+    <h1 class="cinzel gold-text">Your new client funnel</h1>
+    <p>How a stranger in Ventura becomes a regular: they see an ad, land on one simple page, book through your Vagaro, and hear from you at the right moments after.</p>
+    <div class="flow">
+      <a href="#ad">1. The ad</a><a href="#landing">2. The landing page</a><a href="#book">3. Booking on Vagaro</a><a href="#follow">4. Follow-up texts</a><a href="#regulars">5. Regulars</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<section class="step" id="ad">
+  <div class="wrap two">
+    <div>
+      <div class="label"><div class="num">1</div><h2 class="serif">The ad</h2></div>
+      <p class="why">A local Instagram and Facebook ad shown to adults within about 10 miles of Ventura, in English and Spanish. We test two new client offers, $59 and $99, and keep the one that brings the best clients, not just the most clicks.</p>
+      <p class="why">Real photos of you and your studio. No before and after promises.</p>
+      <p class="then">Then: they tap Book now and land on your page.</p>
+    </div>
+    <div>
+    <div class="phone">
+      <div class="ad-head"><div class="avatar"></div><div><b>Yum Yum Glow Esthetics</b><span>Sponsored · Ventura, CA</span></div></div>
+      <div class="ad-img">
+        <div class="eyebrow">New clients</div>
+        <div class="cinzel big">Signature Luxury Glow Facial</div>
+        <div class="price">$99</div>
+        <div style="font-size:13px">A customized facial in a calm, private Ventura studio</div>
+      </div>
+      <div class="ad-copy">Your first facial here, made for your skin. Limited new client spots each week on Sperry Ave.</div>
+      <div class="ad-btn"><span>yumyum.thebossmaker.com</span><span>Book now</span></div>
+    </div>
+    <div class="phone" style="margin-top:16px">
+      <div class="ad-head"><div class="avatar"></div><div><b>Yum Yum Glow Esthetics</b><span>Sponsored · Ventura, CA</span></div></div>
+      <div class="ad-img" style="background:linear-gradient(150deg,#fbf1ec,#f6e2d8 50%,#ecc9bc)">
+        <div class="eyebrow">30 minutes, back to your day</div>
+        <div class="cinzel big">Glow Reset Mini Facial</div>
+        <div class="price">$59</div>
+        <div style="font-size:13px">Cleanse, exfoliation, mask, hydration and SPF</div>
+      </div>
+      <div class="ad-copy">A lunch-break facial for busy schedules. New clients only, a few spots each week.</div>
+      <div class="ad-btn"><span>yumyum.thebossmaker.com</span><span>Book now</span></div>
+    </div>
+    </div>
+  </div>
+</section>
+
+<section class="step" id="landing">
+  <div class="wrap two">
+    <div>
+      <div class="label"><div class="num">2</div><h2 class="serif">The landing page</h2></div>
+      <p class="why">One page, one offer, one button. Everything a first-time client needs to feel comfortable booking: what's included, who you are, where you are, and your policy.</p>
+      <p class="why">This is a working example. The button opens your real Vagaro booking page.</p>
+      <a class="btn btn-line" href="/">Open the full offer page</a>
+      <p class="then">Then: they tap Book on Vagaro.</p>
+    </div>
+    <div class="lp">
+      <div class="lp-hero">
+        <div class="eyebrow">New client offer</div>
+        <h3 class="cinzel gold-text">Signature Luxury Glow Facial</h3>
+        <div class="price">$99 <span>first visit</span></div>
+      </div>
+      <div class="lp-body">
+        <ul>
+          <li>A customized facial for your skin's needs</li>
+          <li>For concerns like dryness, dullness, uneven tone and congestion</li>
+          <li>Relaxing facial massage</li>
+          <li>A simple skin plan for what comes next</li>
+        </ul>
+        <a class="btn btn-solid" style="width:100%" href="https://www.vagaro.com/yumyumglowesthetics/services" target="_blank" rel="noopener">Book on Vagaro</a>
+        <div class="trust">
+          <div>Licensed esthetician, English and Spanish</div>
+          <div>2021 Sperry Ave, Suite 11, Ventura. Free parking</div>
+          <div>24-hour cancellation policy, deposit to hold your spot</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="step" id="book">
+  <div class="wrap">
+    <div class="label"><div class="num">3</div><h2 class="serif">Booking on your Vagaro</h2></div>
+    <p class="why">Nothing new to learn. Clients book and pay a deposit through the Vagaro page you already use, and Vagaro sends the confirmation and the reminder. A small deposit protects your time from no-shows.</p>
+    <a class="btn btn-line" href="https://www.vagaro.com/yumyumglowesthetics" target="_blank" rel="noopener">See your Vagaro page</a>
+    <p class="then">Then: they come in, and the follow-up starts.</p>
+  </div>
+</section>
+
+<section class="step" id="follow">
+  <div class="wrap two">
+    <div>
+      <div class="label"><div class="num">4</div><h2 class="serif">Follow-up texts</h2></div>
+      <p class="why">Short, personal texts in your voice, sent only to clients who agreed to texts. They bring in reviews and rebookings without you having to remember.</p>
+      <p class="why">Marketing texts include a simple way to opt out, and anyone who already rebooked is skipped.</p>
+      <p class="then">Then: they come back, and you offer one next step.</p>
+    </div>
+    <div class="chat">
+      <div><div class="when">Day 1</div><div class="bubble">Hi Maria, it's Yum Yum Glow. Thank you for coming in yesterday. How is your skin feeling today?</div></div>
+      <div><div class="when">Day 3</div><div class="bubble">If you enjoyed your facial, would you leave a quick review on Vagaro? It really helps a small studio like mine.</div></div>
+      <div><div class="when">Week 3</div><div class="bubble">It's been about 3 weeks since your facial, a good time for your next one. I have openings Tuesday and Friday. Want me to hold one for you? Reply STOP to opt out.</div></div>
+      <div><div class="when">Week 6</div><div class="bubble">Just checking in. If you book this month, your LED add-on is on me. Reply STOP to opt out.</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="step" id="regulars">
+  <div class="wrap">
+    <div class="label"><div class="num">5</div><h2 class="serif">Turning clients into regulars</h2></div>
+    <p class="why">At checkout you offer one next step that fits the client. Both are proposals to set up in your Vagaro.</p>
+    <div class="offers">
+      <div class="offer"><div class="eyebrow">Flexible timing</div><h3 class="serif">3-Visit Signature Plan</h3><div class="p">$399</div><p style="font-size:14px;color:var(--muted)">Three Signature Glow Facials (listed at $155 each), $133 a visit, booked at their pace.</p></div>
+      <div class="offer"><div class="eyebrow">15 founding spots</div><h3 class="serif">Founding Glow Club</h3><div class="p">$119 a month</div><p style="font-size:14px;color:var(--muted)">One Signature Glow Facial a month, 10% off add-ons, priority booking. Month to month.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="step">
+  <div class="wrap">
+    <div class="label"><div class="num gold">$</div><h2 class="serif">What it could look like</h2></div>
+    <p class="why">Estimates at $20 a day in ads, using the $99 offer. These are assumptions to test, not promised results.</p>
+    <table>
+      <tr><th>Monthly</th><th>Starting estimate</th></tr>
+      <tr><td>Ad spend</td><td>$600</td></tr>
+      <tr><td>New clients who show up</td><td>About 26</td></tr>
+      <tr><td>First-visit revenue</td><td>About $2,700</td></tr>
+      <tr><td>Plans and Glow Club members</td><td>1 to 3</td></tr>
+      <tr><td>Profit after ads and product</td><td>About $1,800</td></tr>
+    </table>
+    <p class="small">Assumes $10 per lead, half of leads book, 85% show up, $15 product cost per facial. Rent and your time are not included.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Sample prepared by The Boss Maker for Yum Yum Glow Esthetics, Ventura, CA</p>
+    <p style="margin-top:6px">Every skin is different, and results vary from person to person.</p>
+    <p style="margin-top:10px"><a href="/">Back to the offer page</a></p>
+    <p style="margin-top:10px;font-size:11px;opacity:.7">v1.2.0</p>
+  </div>
+</footer>
+
+</body>
+</html>

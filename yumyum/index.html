@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Yum Yum Glow offer page v1.0.0 (private draft, built from plan v2.1, Dec 19 2026). Every button goes to her Vagaro page. No forms, no payments here. -->
+<!-- Yum Yum Glow offer page v1.2.0 (public sample; colors from her logo: blush #F9EAE3, rose gold #C8958A, copper #8D5642) (private draft, built from plan v2.1, Dec 19 2026). Every button goes to her Vagaro page. No forms, no payments here. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7,27 +7,35 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Yum Yum Glow Esthetics | Ventura facials, brows and glow</title>
 <meta name="description" content="Personalized facials, brows, lashes, waxing and spray tans in Ventura, CA. Holiday gift cards and new client offers.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:wght@500;600&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--cream:#fbf6f1;--blush:#f3e3dc;--rose:#b56f6a;--rose-dark:#8f4f4b;--ink:#3a2a28;--muted:#7a6560;--line:#ead8d0;--white:#fff}
+:root{--cream:#fbf1ec;--blush:#f6e2d8;--rose:#a8705c;--rose-dark:#8d5642;--ink:#4a3029;--muted:#8a6a5f;--line:#ecd3c7;--white:#fffaf7;--gold:linear-gradient(135deg,#8d5642 0%,#c8958a 45%,#ecc9bc 62%,#a8705c 100%)}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--cream);color:var(--ink);line-height:1.55;font-size:16px}
+body{font-family:"Montserrat",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--cream);color:var(--ink);line-height:1.55;font-size:16px}
 a{color:inherit}
-.serif{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:500;letter-spacing:.01em}
+.serif{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:600;letter-spacing:.01em}
+.brand{font-family:"Cinzel",Georgia,serif!important;font-weight:600;background:var(--gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand small{-webkit-text-fill-color:var(--muted);font-family:"Montserrat",sans-serif!important}
+.gold-text{background:var(--gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+.draft{background:var(--ink);color:#f6e2d8;font-size:12px;text-align:center;padding:7px 14px;letter-spacing:.02em}
+.draft a{color:#ecc9bc}
+.funnel-cta{background:var(--gold);border-radius:20px;padding:2px}
+.funnel-cta>div{background:var(--white);border-radius:18px;padding:26px 22px;text-align:center}
 .wrap{max-width:1040px;margin:0 auto;padding:0 20px}
 header.top{position:sticky;top:0;z-index:10;background:rgba(251,246,241,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
 .brand{font-size:20px;text-decoration:none}
 .brand small{display:block;font-family:inherit;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin-top:-2px}
 .btn{display:inline-block;text-decoration:none;text-align:center;font-weight:600;font-size:15px;border-radius:999px;padding:13px 22px;transition:background .15s,color .15s}
-.btn-solid{background:var(--rose);color:var(--white)}
+.btn-solid{background:var(--rose-dark);color:#fff;box-shadow:0 6px 18px rgba(141,86,66,.22)}
 .btn-solid:hover{background:var(--rose-dark)}
 .btn-line{border:1.5px solid var(--rose);color:var(--rose-dark);background:transparent}
 .btn-line:hover{background:var(--rose);color:var(--white)}
 .btn-sm{padding:9px 16px;font-size:14px}
 .hero{padding:48px 0 40px;text-align:center;background:linear-gradient(180deg,var(--blush),var(--cream))}
 .eyebrow{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--rose-dark);font-weight:600}
-.hero h1{font-size:38px;line-height:1.12;margin:14px auto 14px;max-width:640px}
+.hero h1{font-family:"Cinzel",Georgia,serif;font-weight:500;font-size:32px;line-height:1.12;margin:14px auto 14px;max-width:640px}
 .hero p{color:var(--muted);max-width:520px;margin:0 auto 24px}
 .hero .ctas{display:flex;flex-direction:column;gap:10px;max-width:320px;margin:0 auto}
 .facts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;margin-top:24px;font-size:13px;color:var(--muted)}
@@ -35,7 +43,7 @@ section{padding:44px 0}
 section h2{font-size:30px;line-height:1.15;margin-bottom:8px}
 .lead{color:var(--muted);margin-bottom:22px;max-width:620px}
 .card{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:22px}
-.gift{background:var(--ink);color:var(--cream);border:none}
+.gift{background:linear-gradient(160deg,#4a3029,#6e4234);color:var(--cream);border:none}
 .gift .eyebrow{color:#e8b9ad}
 .gift h3{font-size:28px;margin:8px 0 10px;line-height:1.15}
 .gift p{color:#e9dcd6;margin-bottom:8px}
@@ -69,7 +77,7 @@ footer{padding:36px 0 110px;text-align:center;font-size:13px;color:var(--muted);
 .sticky-book .btn{width:100%}
 @media(min-width:720px){
   .hero{padding:80px 0 64px}
-  .hero h1{font-size:54px}
+  .hero h1{font-size:46px}
   .hero .ctas{flex-direction:row;justify-content:center;max-width:none}
   section{padding:64px 0}
   section h2{font-size:38px}
@@ -85,6 +93,7 @@ footer{padding:36px 0 110px;text-align:center;font-size:13px;color:var(--muted);
 </head>
 <body>
 
+<div class="draft">Sample page prepared by The Boss Maker for Yum Yum Glow Esthetics. Not her official website; offers shown are proposals. <a href="/funnel/">See the sample funnel</a></div>
 <header class="top">
   <div class="wrap">
     <a class="brand serif" href="#top">Yum Yum Glow<small>Esthetics · Ventura</small></a>
@@ -97,7 +106,7 @@ footer{padding:36px 0 110px;text-align:center;font-size:13px;color:var(--muted);
 <div class="hero">
   <div class="wrap">
     <div class="eyebrow">Ventura, California</div>
-    <h1 class="serif">Personalized skin care, one client at a time.</h1>
+    <h1 class="gold-text">Personalized skin care, one client at a time.</h1>
     <p>Facials, brows, lashes, waxing and spray tans in a calm, private studio on Sperry Ave. Every treatment starts with a conversation about your skin.</p>
     <div class="ctas">
       <a class="btn btn-solid" href="#new-clients">See new client offers</a>
@@ -238,6 +247,17 @@ footer{padding:36px 0 110px;text-align:center;font-size:13px;color:var(--muted);
   </div>
 </section>
 
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="funnel-cta"><div>
+      <div class="eyebrow">For Yum Yum Glow</div>
+      <h2 class="serif" style="margin:8px 0 10px">See the new client funnel we'd build for you</h2>
+      <p class="lead" style="margin:0 auto 18px">The ad, the landing page, booking through your Vagaro and the follow-up texts that bring clients back, all in your colors.</p>
+      <a class="btn btn-solid" href="/funnel/">Open the sample funnel</a>
+    </div></div>
+  </div>
+</section>
+
 <section style="background:var(--white);border-top:1px solid var(--line)">
   <div class="wrap visit">
     <div>
@@ -266,7 +286,7 @@ footer{padding:36px 0 110px;text-align:center;font-size:13px;color:var(--muted);
     <p>Yum Yum Glow Esthetics · Ventura, CA</p>
     <p style="margin-top:6px">Every skin is different, and results vary from person to person. Treatments are cosmetic, not medical.</p>
     <p style="margin-top:6px">Offers for new clients are one per person. Prices may change.</p>
-    <p style="margin-top:10px;font-size:11px;opacity:.7">v1.0.0</p>
+    <p style="margin-top:10px;font-size:11px;opacity:.7">v1.2.0</p>
   </div>
 </footer>
 
