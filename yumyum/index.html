@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<!-- Yum Yum Glow offer page v1.0.0 (private draft, built from plan v2.1, Dec 19 2026). Every button goes to her Vagaro page. No forms, no payments here. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Yum Yum Glow Esthetics | Ventura facials, brows and glow</title>
+<meta name="description" content="Personalized facials, brows, lashes, waxing and spray tans in Ventura, CA. Holiday gift cards and new client offers.">
+<style>
+:root{--cream:#fbf6f1;--blush:#f3e3dc;--rose:#b56f6a;--rose-dark:#8f4f4b;--ink:#3a2a28;--muted:#7a6560;--line:#ead8d0;--white:#fff}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--cream);color:var(--ink);line-height:1.55;font-size:16px}
+a{color:inherit}
+.serif{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:500;letter-spacing:.01em}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header.top{position:sticky;top:0;z-index:10;background:rgba(251,246,241,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.brand{font-size:20px;text-decoration:none}
+.brand small{display:block;font-family:inherit;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin-top:-2px}
+.btn{display:inline-block;text-decoration:none;text-align:center;font-weight:600;font-size:15px;border-radius:999px;padding:13px 22px;transition:background .15s,color .15s}
+.btn-solid{background:var(--rose);color:var(--white)}
+.btn-solid:hover{background:var(--rose-dark)}
+.btn-line{border:1.5px solid var(--rose);color:var(--rose-dark);background:transparent}
+.btn-line:hover{background:var(--rose);color:var(--white)}
+.btn-sm{padding:9px 16px;font-size:14px}
+.hero{padding:48px 0 40px;text-align:center;background:linear-gradient(180deg,var(--blush),var(--cream))}
+.eyebrow{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--rose-dark);font-weight:600}
+.hero h1{font-size:38px;line-height:1.12;margin:14px auto 14px;max-width:640px}
+.hero p{color:var(--muted);max-width:520px;margin:0 auto 24px}
+.hero .ctas{display:flex;flex-direction:column;gap:10px;max-width:320px;margin:0 auto}
+.facts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;margin-top:24px;font-size:13px;color:var(--muted)}
+section{padding:44px 0}
+section h2{font-size:30px;line-height:1.15;margin-bottom:8px}
+.lead{color:var(--muted);margin-bottom:22px;max-width:620px}
+.card{background:var(--white);border:1px solid var(--line);border-radius:18px;padding:22px}
+.gift{background:var(--ink);color:var(--cream);border:none}
+.gift .eyebrow{color:#e8b9ad}
+.gift h3{font-size:28px;margin:8px 0 10px;line-height:1.15}
+.gift p{color:#e9dcd6;margin-bottom:8px}
+.gift .fine{font-size:13px;color:#c9b8b2;margin-top:12px}
+.gift .btn-solid{background:#e8b9ad;color:var(--ink);margin-top:14px}
+.grid{display:grid;gap:14px}
+.offer h3{font-size:24px;line-height:1.2;margin:6px 0 4px}
+.price{font-size:34px;font-weight:700;color:var(--rose-dark);margin:4px 0 8px}
+.price span{font-size:15px;font-weight:500;color:var(--muted)}
+.offer ul{list-style:none;margin:10px 0 16px}
+.offer li{padding:5px 0 5px 22px;position:relative;font-size:15px}
+.offer li:before{content:"";position:absolute;left:4px;top:13px;width:7px;height:7px;border-radius:50%;background:var(--rose)}
+.tag{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;background:var(--blush);color:var(--rose-dark);padding:4px 10px;border-radius:999px}
+.offer .btn{width:100%}
+.note{font-size:13px;color:var(--muted);margin-top:10px}
+.menu{background:var(--white);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.menu h3{font-size:20px;padding:18px 20px 6px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:11px 20px;border-top:1px solid var(--line);font-size:15px}
+.row:first-of-type{border-top:none}
+.row b{font-weight:600;white-space:nowrap}
+.steps{counter-reset:s;display:grid;gap:12px}
+.step{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:16px 18px 16px 58px;position:relative}
+.step:before{counter-increment:s;content:counter(s);position:absolute;left:18px;top:16px;width:28px;height:28px;border-radius:50%;background:var(--blush);color:var(--rose-dark);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:14px}
+.step h4{font-size:16px;margin-bottom:2px}
+.step p{font-size:14px;color:var(--muted)}
+.visit{display:grid;gap:14px}
+.hours .row{padding:8px 0;border-top:1px dashed var(--line)}
+.hours .row:first-of-type{border-top:none}
+footer{padding:36px 0 110px;text-align:center;font-size:13px;color:var(--muted);border-top:1px solid var(--line)}
+.sticky-book{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(251,246,241,.96);border-top:1px solid var(--line);z-index:20}
+.sticky-book .btn{width:100%}
+@media(min-width:720px){
+  .hero{padding:80px 0 64px}
+  .hero h1{font-size:54px}
+  .hero .ctas{flex-direction:row;justify-content:center;max-width:none}
+  section{padding:64px 0}
+  section h2{font-size:38px}
+  .grid.two{grid-template-columns:1fr 1fr}
+  .gift{display:grid;grid-template-columns:1.3fr 1fr;gap:28px;align-items:center;padding:36px}
+  .menus{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .steps{grid-template-columns:1fr 1fr}
+  .visit{grid-template-columns:1fr 1fr}
+  .sticky-book{display:none}
+  footer{padding-bottom:40px}
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand serif" href="#top">Yum Yum Glow<small>Esthetics · Ventura</small></a>
+    <a class="btn btn-solid btn-sm" href="https://www.vagaro.com/yumyumglowesthetics" target="_blank" rel="noopener">Book now</a>
+  </div>
+</header>
+
+<main id="top">
+
+<div class="hero">
+  <div class="wrap">
+    <div class="eyebrow">Ventura, California</div>
+    <h1 class="serif">Personalized skin care, one client at a time.</h1>
+    <p>Facials, brows, lashes, waxing and spray tans in a calm, private studio on Sperry Ave. Every treatment starts with a conversation about your skin.</p>
+    <div class="ctas">
+      <a class="btn btn-solid" href="#new-clients">See new client offers</a>
+      <a class="btn btn-line" href="#gift-cards">Holiday gift cards</a>
+    </div>
+    <div class="facts"><span>English and Spanish</span><span>Free parking</span><span>Book online on Vagaro</span></div>
+  </div>
+</div>
+
+<section id="gift-cards">
+  <div class="wrap">
+    <div class="card gift">
+      <div>
+        <div class="eyebrow">Holiday gift cards · through December 24</div>
+        <h3 class="serif">Give a $100 gift card. Get a $20 bonus card for yourself.</h3>
+        <p>A facial, a brow tint or a lash lift makes an easy gift for anyone on your list.</p>
+        <p>Your $100 gift card never expires.</p>
+      </div>
+      <div>
+        <a class="btn btn-solid" href="https://www.vagaro.com/yumyumglowesthetics" target="_blank" rel="noopener">Get a gift card</a>
+        <div class="fine">The $20 bonus card is free with each $100 gift card purchased by December 24. Bonus card valid January 2 to February 28, 2027, one per $100 purchased.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="new-clients" style="padding-top:8px">
+  <div class="wrap">
+    <h2 class="serif">New to Yum Yum Glow?</h2>
+    <p class="lead">Two easy ways to try your first visit. New clients only, limited spots each week.</p>
+    <div class="grid two">
+      <div class="card offer">
+        <span class="tag">30 minutes</span>
+        <h3 class="serif">Glow Reset Mini Facial</h3>
+        <div class="price">$59 <span>first visit</span></div>
+        <ul>
+          <li>Quick skin check</li>
+          <li>Cleanse and gentle exfoliation</li>
+          <li>Customized mask and hydration</li>
+          <li>Moisturizer and SPF</li>
+        </ul>
+        <a class="btn btn-line" href="https://www.vagaro.com/yumyumglowesthetics/services" target="_blank" rel="noopener">Book the Glow Reset</a>
+      </div>
+      <div class="card offer">
+        <span class="tag">Most popular</span>
+        <h3 class="serif">Signature Luxury Glow Facial</h3>
+        <div class="price">$99 <span>first visit</span></div>
+        <ul>
+          <li>A customized facial for your skin's needs</li>
+          <li>For concerns like dryness, dullness, uneven tone, fine lines and congestion</li>
+          <li>Relaxing facial massage</li>
+          <li>A skin plan for what comes next</li>
+        </ul>
+        <a class="btn btn-solid" href="https://www.vagaro.com/yumyumglowesthetics/services" target="_blank" rel="noopener">Book the Luxury Glow</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section style="background:var(--blush)">
+  <div class="wrap">
+    <h2 class="serif">Keep your glow going</h2>
+    <p class="lead">Most clients come back every 3 to 4 weeks. Pick the way that fits your schedule.</p>
+    <div class="grid two">
+      <div class="card offer">
+        <span class="tag">Flexible timing</span>
+        <h3 class="serif">3-Visit Signature Plan</h3>
+        <div class="price">$399 <span>for 3 facials</span></div>
+        <ul>
+          <li>Three Signature Glow Facials, listed at $155 each</li>
+          <li>Works out to $133 a visit</li>
+          <li>Book each visit whenever it suits you</li>
+          <li>Paid once, no monthly billing</li>
+        </ul>
+        <a class="btn btn-line" href="https://www.vagaro.com/yumyumglowesthetics" target="_blank" rel="noopener">Ask about the plan</a>
+      </div>
+      <div class="card offer">
+        <span class="tag">15 founding spots</span>
+        <h3 class="serif">Founding Glow Club</h3>
+        <div class="price">$119 <span>a month</span></div>
+        <ul>
+          <li>One Signature Glow Facial every month</li>
+          <li>10% off add-ons</li>
+          <li>Priority booking</li>
+          <li>Unused facial rolls over one month</li>
+          <li>Month to month, cancel any time</li>
+        </ul>
+        <a class="btn btn-solid" href="https://www.vagaro.com/yumyumglowesthetics" target="_blank" rel="noopener">Ask about the Glow Club</a>
+        <p class="note">Full membership terms are shown before you join.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2 class="serif">Menu highlights</h2>
+    <p class="lead">Listed prices. See the full menu and book on Vagaro.</p>
+    <div class="menus">
+      <div class="menu">
+        <h3 class="serif">Facials</h3>
+        <div class="row"><span>Signature Glow Facial</span><b>from $155</b></div>
+        <div class="row"><span>Glow Check-In Facial (first visit consult)</span><b>$120</b></div>
+        <div class="row"><span>Acne Rescue Facial</span><b>from $140</b></div>
+        <div class="row"><span>Microdermabrasion Facial</span><b>from $125</b></div>
+        <div class="row"><span>Anti-Aging Glow Facial</span><b>$190</b></div>
+        <div class="row"><span>Hydrafacial</span><b>$200</b></div>
+        <div class="row"><span>Gentlemen's Signature Facial</span><b>$120</b></div>
+      </div>
+      <div class="menu">
+        <h3 class="serif">Add to any facial</h3>
+        <div class="row"><span>LED Light Therapy</span><b>$15</b></div>
+        <div class="row"><span>High Frequency</span><b>$20</b></div>
+        <div class="row"><span>Brow shaping wax</span><b>$30</b></div>
+        <div class="row"><span>Lash tint</span><b>$35</b></div>
+        <div class="row"><span>Brow tint</span><b>$55</b></div>
+        <h3 class="serif" style="border-top:1px solid var(--line)">Brows, lashes and tan</h3>
+        <div class="row"><span>Korean Lash Lift</span><b>from $120</b></div>
+        <div class="row"><span>Spray tan</span><b>from $30</b></div>
+      </div>
+    </div>
+    <div style="text-align:center;margin-top:22px">
+      <a class="btn btn-line" href="https://www.vagaro.com/yumyumglowesthetics/services" target="_blank" rel="noopener">See the full menu</a>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:8px">
+  <div class="wrap">
+    <h2 class="serif">How your visit works</h2>
+    <p class="lead">Unhurried, personal and focused on your goals.</p>
+    <div class="steps">
+      <div class="step"><h4>We talk about your skin</h4><p>Your goals, your routine and what you'd like to feel after today.</p></div>
+      <div class="step"><h4>Your treatment</h4><p>Customized to you, with one optional add-on suggested only if it fits.</p></div>
+      <div class="step"><h4>Your skin plan</h4><p>Simple tips for home and how often to come back.</p></div>
+      <div class="step"><h4>Your next visit</h4><p>Book before you leave if you'd like, so your favorite time is held.</p></div>
+    </div>
+  </div>
+</section>
+
+<section style="background:var(--white);border-top:1px solid var(--line)">
+  <div class="wrap visit">
+    <div>
+      <h2 class="serif">Visit the studio</h2>
+      <p class="lead" style="margin-bottom:12px">2021 Sperry Ave, Suite 11<br>Ventura, CA 93003</p>
+      <p style="font-size:14px;color:var(--muted)">Walk-ins welcome when there's an opening. Free parking. English and Spanish spoken.</p>
+      <p style="font-size:14px;color:var(--muted);margin-top:12px">Please give 24 hours' notice to cancel or reschedule. Late cancellations are charged 50% of the service and no-shows 100%.</p>
+    </div>
+    <div class="hours">
+      <div class="row"><span>Monday</span><b>9 AM to 5 PM</b></div>
+      <div class="row"><span>Tuesday</span><b>9 AM to 5 PM</b></div>
+      <div class="row"><span>Wednesday</span><b>5 PM to 8 PM</b></div>
+      <div class="row"><span>Thursday</span><b>5 PM to 8 PM</b></div>
+      <div class="row"><span>Friday</span><b>9 AM to 5 PM</b></div>
+      <div class="row"><span>Saturday</span><b>3 PM to 7 PM</b></div>
+      <div class="row"><span>Sunday</span><b>Closed</b></div>
+      <a class="btn btn-solid" style="width:100%;margin-top:16px" href="https://www.vagaro.com/yumyumglowesthetics" target="_blank" rel="noopener">Book on Vagaro</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Yum Yum Glow Esthetics · Ventura, CA</p>
+    <p style="margin-top:6px">Every skin is different, and results vary from person to person. Treatments are cosmetic, not medical.</p>
+    <p style="margin-top:6px">Offers for new clients are one per person. Prices may change.</p>
+    <p style="margin-top:10px;font-size:11px;opacity:.7">v1.0.0</p>
+  </div>
+</footer>
+
+<div class="sticky-book"><a class="btn btn-solid" href="https://www.vagaro.com/yumyumglowesthetics" target="_blank" rel="noopener">Book on Vagaro</a></div>
+
+</body>
+</html>
