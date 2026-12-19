@@ -16,7 +16,7 @@ One private home for every Boss Maker internal app. Each folder holds the exact 
 | command-center/ | Command Center (source in command-center-src/) | bm-command-center (Pages) | command.thebossmaker.com (behind Cloudflare Access) |
 | study-desk/ | Study Desk (source in study-desk-src/) | bm-study-desk (Pages) | chunk.thebossmaker.com (behind Cloudflare Access) |
 | governance-example/ | Governance example funnel (Sentinel Readiness, 1.0.0) | bm-governance-example (Pages) | governance.thebossmaker.com |
-| salesteam/ | Sales team onboarding page for Savannah (deck v1.2, video v1.1), meant to come down after about a week | bm-salesteam (Pages) | salesteam.thebossmaker.com (behind Cloudflare Access: osugradtx@gmail.com, savannah@thebossmaker.com, hello@thebossmaker.com) |
+| salesteam/ | Sales team onboarding page for Savannah (page 1.1.0: deck v1.2, video v1.2), meant to come down after about a week | bm-salesteam (Pages) | salesteam.thebossmaker.com (behind Cloudflare Access: osugradtx@gmail.com, savannah@thebossmaker.com, hello@thebossmaker.com) |
 | specs/ | Build specs and notes | n/a | n/a |
 
 ## Rules
