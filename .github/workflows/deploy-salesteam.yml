@@ -1,0 +1,31 @@
+name: Deploy salesteam
+
+# Publishes salesteam/ (Savannah onboarding page) to the Cloudflare Pages project bm-salesteam whenever a change to that folder lands on main.
+# Domains and secrets stay in Cloudflare; nothing secret lives in this repo.
+on:
+  push:
+    branches: [main]
+    paths: ["salesteam/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-salesteam
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the Pages project the first time (fails harmlessly once it exists)
+        uses: cloudflare/wrangler-action@v3
+        continue-on-error: true
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 63f10cdf4593a44f98be6448c3f0a2d2
+          command: pages project create bm-salesteam --production-branch=main
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 63f10cdf4593a44f98be6448c3f0a2d2
+          command: pages deploy salesteam --project-name=bm-salesteam --branch=main --commit-dirty=true
