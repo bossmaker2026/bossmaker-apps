@@ -29,6 +29,7 @@ Two roles: **owner** sees everything. **sales** (setters, closers) sees Overview
    | `GHL_TOKEN` | HighLevel Private Integration token (see below) |
    | `GHL_LOCATION_ID` | `WvkHlM6U3y7H35pOKYLg` |
    | `GHL_CLOSER_USER_ID` | `KovStUJUyA20Wy8BacBk` (the calendar user whose calls count as sales calls) |
+   | `GHL_CLOSER_USER_IDS` | optional, since 1.6.0: comma list of HighLevel user ids to read instead. Without it the user above is read plus every appointment on Consultation Call v2.0, whoever owns it |
    | `WHOP_API_KEY` | Whop Account API key (see below) |
    | `WHOP_ACCOUNT_ID` | `biz_5OaXG4PcFPu5xA` |
    | `FATHOM_API_KEY` | Fathom API key (optional) |

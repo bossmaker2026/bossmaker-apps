@@ -10,6 +10,9 @@
 //   GHL_RELAY_URL       optional, default https://setter.thebossmaker.com/voice/cc-read
 //   GHL_LOCATION_ID     WvkHlM6U3y7H35pOKYLg
 //   GHL_CLOSER_USER_ID  KovStUJUyA20Wy8BacBk  (whose calendar counts as sales calls)
+//   GHL_CLOSER_USER_IDS optional, v1.6.0: comma list of HighLevel user ids. When set, each listed person's calendar is
+//                       read. When not set, the calendar above is read as before, plus every appointment on
+//                       Consultation Call v2.0 whoever owns it, so a new closer counts without a settings change.
 //   WHOP_API_KEY        Whop Account API key, read-only permissions (secret)
 //   WHOP_ACCOUNT_ID     biz_5OaXG4PcFPu5xA
 //   FATHOM_API_KEY      optional (secret)
@@ -21,7 +24,7 @@
 // Binding (optional, v1.5.0): D1 database bm-setter-store bound as DESK_DB. The Closing Desk live feed reads it
 //   (SELECT only). Without the binding the feed stays hidden.
 
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 
 // ---------- Cloudflare Access sign-in (v1.2.0) ----------
 // Behind Cloudflare Access, every request carries a signed token (Cf-Access-Jwt-Assertion). It is checked against the
@@ -306,6 +309,19 @@ async function adsSource(env, tz) {
   return out;
 }
 
+// v1.6.0: sales calls for every closer, not one. GHL_CLOSER_USER_IDS (comma list) reads each listed person's calendar.
+// Without it: the one calendar user as before (GHL_CLOSER_USER_ID), plus every appointment on Consultation Call v2.0
+// whoever it is assigned to. An appointment that comes back twice is counted once. Reads only, same relay as before.
+const SALES_CALENDAR_ID = 'R3zVS21uFquMEHFNPLtq'; // Consultation Call v2.0
+async function callsSource(env, loc, w) {
+  const ids = String(env.GHL_CLOSER_USER_IDS || '').split(',').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9]{10,40}$/.test(s));
+  const asks = ids.length ? ids.map((userId) => ({ userId })) : [{ userId: env.GHL_CLOSER_USER_ID || 'KovStUJUyA20Wy8BacBk' }, { calendarId: SALES_CALENDAR_ID }];
+  const answers = await Promise.all(asks.map((q) => ghl(env, '/calendars/events', { query: Object.assign({ locationId: loc, startTime: w.monthStart, endTime: w.callsEnd }, q), version: '2021-04-15' })));
+  const seen = new Set(); const events = [];
+  for (const a of answers) for (const e of ((a && a.data && a.data.events) || [])) { if (!e || !e.id || seen.has(e.id)) continue; seen.add(e.id); events.push(e); }
+  return { success: true, data: { events } }; // same shape one read gave, so the dashboard's loader is unchanged
+}
+
 function sourceJobs(env) {
   const loc = env.GHL_LOCATION_ID || 'WvkHlM6U3y7H35pOKYLg'; const tz = env.TZ_NAME || 'America/New_York'; const w = windows(tz);
   const salesFilter = { field: 'pipeline_id', operator: 'eq', value: SALES_PIPELINE };
@@ -322,7 +338,7 @@ function sourceJobs(env) {
       return Promise.all(weeks.map(async (x) => ({ weekStart: x.weekStart, answer: await x.answer })));
     },
     convos: () => ghl(env, '/conversations/search', { query: { locationId: loc, limit: 100, sort: 'desc', sortBy: 'last_message_date' }, version: '2021-04-15' }),
-    calls: () => ghl(env, '/calendars/events', { query: { locationId: loc, userId: env.GHL_CLOSER_USER_ID || 'KovStUJUyA20Wy8BacBk', startTime: w.monthStart, endTime: w.callsEnd }, version: '2021-04-15' }),
+    calls: () => callsSource(env, loc, w),
     txns: () => ghl(env, '/payments/transactions', { query: { altId: loc, altType: 'location', limit: 100, paymentMode: 'live' } }),
     deals: () => oppSearch({ limit: 50, filters: [{ group: 'OR', filters: DEAL_PIPELINES.map((p) => ({ field: 'pipeline_id', operator: 'eq', value: p })) }], sort: [{ field: 'date_added', direction: 'desc' }] }),
     whopPay: () => whop(env, '/payments', { account_id: env.WHOP_ACCOUNT_ID || 'biz_5OaXG4PcFPu5xA', first: 100 }),
