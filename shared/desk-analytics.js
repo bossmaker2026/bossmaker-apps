@@ -1,4 +1,4 @@
-/* Boss Maker desk analytics v1.1.0 (Dec 20, 2026)
+/* Boss Maker desk analytics v1.2.0 (Dec 20, 2026)
    Shared by the Closing Desk, the Setter Desk and the Command Center.
    Source of truth: shared/desk-analytics.js. tools/sync-shared.py copies it into each app. Edit it only in shared/.
 
@@ -9,6 +9,10 @@
    - v1.1.0: Closing Desk call events carry contact_id and appointment_id (HighLevel ids, never names), and the
      Closing Desk also sends sale_logged (amount, plan type) and follow_up_scheduled when a wrap-up is completed.
      Practice calls get no ids and neither of the two new events.
+   - v1.2.0: Setter Desk lead_opened and lead_work_started carry contact_id (the HighLevel id, read from the row).
+     A page that leaves data-version off its script tag reports the version shown in its own header line, so the
+     number in PostHog cannot fall behind the desk. (dial_placed, dial_result_logged and desk_text_sent are sent by
+     the Setter Desk page itself.)
    - Session recordings stay OFF until work on a call starts:
        Closing Desk: "Start the call" (or a practice call). Private calls are never recorded or tracked.
        Setter Desk: the first action on a lead, or a practice call. The Setter Desk has no Start button.
@@ -23,10 +27,19 @@
 (function () {
   'use strict';
   if (window.BMA) return;
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var KEY = 'phc_nuvjEX4VzyBHqE3CsEt6XY6fYSXvkUMj3PKM4mbYc8vS', HOST = 'https://us.i.posthog.com';
   var tag = document.currentScript, attr = function (n) { try { return (tag && tag.getAttribute(n)) || ''; } catch (e) { return ''; } };
-  var APP = attr('data-app') || 'unknown', APPVER = attr('data-version') || '', PAGE = attr('data-page') || '';
+  var APP = attr('data-app') || 'unknown', PAGE = attr('data-page') || '';
+  // v1.2.0: with no data-version on the tag, the version comes from the page: window.BM_VERSION, else its header line (.ver)
+  function pageVersion() {
+    try {
+      if (window.BM_VERSION) return String(window.BM_VERSION);
+      var v = document.querySelector('.ver'), m = v && String(v.textContent || '').match(/v?(\d+\.\d+\.\d+)/);
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  }
+  var APPVER = attr('data-version') || pageVersion();
   var BMA = window.BMA = { version: VERSION, app: APP, on: false, recording: false };
 
   // ---------- on / off ----------
@@ -346,13 +359,23 @@
   // ---------- Setter Desk ----------
   function setterDesk() {
     var LEAD = '.qrow, .bmprof, .bmcomp, .nl-row, .dg-row, .bmcalls, .bmtri, .bmqc, .bmsla', lastAct = 0, openKey = '', practiceOn = false;
+    // v1.2.0: the HighLevel contact id of a queue row (row ids read hl-<contact id>-<lane>), or of the profile opened by #contact=<id>. Ids only.
+    function rowContact(row) {
+      try {
+        var m = row && /^hl-([A-Za-z0-9]{10,40})-/.exec(String(row.getAttribute('data-dg-id') || ''));
+        if (m) return m[1];
+        if (!row || row.id === 'bmhashprof') { var h = /^#contact=([A-Za-z0-9]{10,40})$/.exec(String(location.hash || '')); if (h && document.getElementById('bmhashprof')) return h[1]; }
+      } catch (e) { }
+      return '';
+    }
     document.addEventListener('click', function (e) {
       try {
         var t = e.target; if (!t || !t.closest) return;
         var hit = t.closest(LEAD);
         if (hit) {
           lastAct = Date.now();
-          if (!BMA.recording) { BMA.track('lead_work_started', { area: String(hit.className || '').split(' ')[0] }); BMA.startRecording('first action on a lead'); }
+          var lr = t.closest('.qrow[data-dg-id], #bmhashprof');
+          if (!BMA.recording) { BMA.track('lead_work_started', { area: String(hit.className || '').split(' ')[0], contact_id: lr ? rowContact(lr) : '' }); BMA.startRecording('first action on a lead'); }
         } else if (BMA.recording) lastAct = Math.max(lastAct, Date.now() - 10 * 60000); // other clicks keep it going a little
       } catch (err) { }
     }, true);
@@ -367,7 +390,7 @@
         // v1.0.2: a lead counts as opened when its row is open (the profile box sits in every row, open or not). The row id stays in the browser.
         var orow = document.querySelector('#qrows .qrow.bmf-open');
         var okey = orow ? (orow.getAttribute('data-dg-id') || 'row') : (document.getElementById('bmhashprof') ? 'hash' : '');
-        if (okey !== openKey) { openKey = okey; if (okey) BMA.track('lead_opened', {}); }
+        if (okey !== openKey) { openKey = okey; if (okey) BMA.track('lead_opened', { contact_id: rowContact(orow) }); }
         if (prac && !practiceOn) { practiceOn = true; BMA.track('call_started', { practice: true, call_type: 'practice' }); BMA.startRecording('practice call started'); lastAct = Date.now(); }
         else if (!prac && practiceOn) { practiceOn = false; BMA.track('call_ended', { practice: true, call_type: 'practice' }); }
         if (prac) lastAct = Date.now();

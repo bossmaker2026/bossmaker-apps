@@ -460,7 +460,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
     <div class="clock" id="clock">--:-- ET</div>
     <span class="chip off" id="staffchip">CHECKING HOURS</span>
     <span class="chip sync" id="syncchip">CHECKING SYNC&hellip;</span>
-    <div class="ver">SETTER DESK v3.9.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 18, 2026</div>
+    <div class="ver">SETTER DESK v3.10.0 &middot; SCORECARD v2.10 &middot; SINGLE SETTER, PIPELINE + SLACK + SENDBLUE &middot; DEC 20, 2026</div>
     <div class="stagerow"><span class="stagechip" id="stagechip">STAGE 1 — BOOK &amp; CONFIRM</span> <button class="minibtn" id="stage-edit" type="button" title="Errol decides the stage">Change</button></div>
   </div>
 </header>
@@ -1118,7 +1118,8 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
 <button type="button" class="backpill" id="ht-back" hidden>&larr; Back to How to use</button>
 
 <!-- v3.4.0: PostHog tracking (shared/desk-analytics.js). Loads before the desk so lead names are masked before anything is drawn. -->
-<script src="desk-analytics.js?v=1.0.2" data-app="setter-desk" data-version="3.5.2"></script>
+<!-- v3.10.0: no data-version here on purpose. The tracking file reads the desk version from the header line above (class "ver"), so PostHog always reports the real version. Bump the version in that one line. -->
+<script src="desk-analytics.js?v=1.2.0" data-app="setter-desk"></script>
 <script>
 (function(){
 "use strict";
@@ -1138,6 +1139,7 @@ dialog.howto::backdrop{background:rgba(20,16,8,.55)}
   v1.8.2 (Nov 6, 2026): role-play history loads from the shared store on every browser, with a where-points-are-lost line.
   v2.14.2 (Dec 16, 2026): Errol's line in the confirm script: "Make sure you watch it before the meeting" about the 11-minute video, then ask for a yes ("Can you watch it before the call tomorrow?"). The voicemail and the backup text say it too; the text asks for one YES that covers the time and the video.
   v3.5.1 (Dec 17, 2026): the full leads list is answered from the server's memory too, so a desk tab left open on an older version no longer reads every lead each minute. Nothing looks different on the desk.
+  v3.10.0 (Dec 20, 2026): tracking only (Errol, Dec 20: "get all the fixes done"). PostHog now reports the real desk version (it was stuck at 3.5.2): the tracking file reads it from the header line, so there is one place to bump. lead_opened and lead_work_started carry contact_id (the HighLevel id, never a name). New events, each with contact_id: dial_placed (the phone number on a row is pressed), dial_result_logged (Called, Mark called, Called again, Log no answer, with the result) and desk_text_sent (a text or iMessage sent from the profile; emails are not counted). No booking event: the desk has no booking button, bookings are made on the HighLevel booking page. Nothing looks different on the desk, nothing is sent to a lead, and the Practice page sends none of the new events. desk-analytics.js 1.2.0.
   v3.9.0 (Dec 18, 2026): faster SMS backup (Errol, on a call: "Your suggestion about the held text switch to SMS with the webhook."). Sendblue now tells the desk's server the moment a text is held or fails, and the SMS backup that used to run every 5 minutes goes out about half a minute later, with the same guards (once per text, 8 AM to 9 PM their time, never to DND or STOP). Nothing looks different on the desk. v3.8.0 stays on branch rollback-setter-desk-3.8.0.
   v3.8.0 (Dec 18, 2026): agreement close (Errol, Dec 17: "I need your 100% commitment that you're going to be on this next call because I'm going to block it off... 100% agreement and I get a twice... instead of commitment, say agreement. Agreement's more powerful." and, on putting it in the desk, "Some semblance of it... Yes."). A Just booked row now shows two lines to say before hanging up: the ask for their 100% agreement, then a second yes on the exact day and time, filled in. Got both yeses or Hide takes the box off. The On the phone Book step and the reschedule line say the same. The desk sends nothing. v3.7.0 stays on branch rollback-setter-desk-3.7.0.
   v3.7.0 (Dec 18, 2026): call log (Errol, Dec 17: "Exactly what you're suggesting", "It should be the same for Setter then", and on a one-line note after each call: "I think that'd be a good practice. But it shouldn't be a barrier to progress if they don't want to do it."). The phone number on each row is now a Call link (dials from your own phone or computer). Pressing it, Called, Mark called or Log no answer writes a note on the HighLevel contact: who called, whom, the number and when. An outcome within 20 minutes goes into the same note. A small box asks for one line; it is optional, Skip or Escape closes it, and the call is logged either way. HighLevel's own record for outside calls needs a marketplace app's conversation provider, so this is a contact note. Internal only: the desk places no call and sends nothing to the lead. v3.6.0 stays on branch rollback-setter-desk-3.6.0.
@@ -2524,7 +2526,9 @@ function bmCompose(l,box,d){
     bmApi("/api/contact/"+encodeURIComponent(l.ghlId)+"/send",{method:"POST",body:JSON.stringify({channel:ch,parts:p,subject:subj.value})}).then(function(r){
       if(!r.ok){res.className="bmres bad";res.textContent="Not sent: "+(r.blocked||[]).join(" ");draw();return}
       l.bmDraft="";l.bmSubj="";ta.value="";subj.value="";
-      var via=r.channel||ch;res.className="bmres ok bmpop";res.textContent="✓ Sent by "+(via==="email"?"email":via==="sms"?"text from (347) 801-0920":"iMessage")+(r.fellBack&&r.note&&ch==="text"?" ("+r.note+")":"")+(r.appendedOptOut?" (opt-out line added)":"")+". It is in their HighLevel conversation."+(r.paused?" Automations are paused for this lead now.":"")+" Remember to tick logged when the contact record is updated.";
+      var via=r.channel||ch;
+      /* v3.10.0: PostHog, texts only (not emails). The id and how it went out, never the words. */
+      try{if(via!=="email"&&window.BMA&&window.BMA.track)window.BMA.track("desk_text_sent",{contact_id:String(l.ghlId||""),channel:String(via),fell_back:!!r.fellBack,lane:String(l.status||"")})}catch(e){}res.className="bmres ok bmpop";res.textContent="✓ Sent by "+(via==="email"?"email":via==="sms"?"text from (347) 801-0920":"iMessage")+(r.fellBack&&r.note&&ch==="text"?" ("+r.note+")":"")+(r.appendedOptOut?" (opt-out line added)":"")+". It is in their HighLevel conversation."+(r.paused?" Automations are paused for this lead now.":"")+" Remember to tick logged when the contact record is updated.";
       delete bmHL.cache[l.ghlId];setTimeout(function(){bmFillProfile(l,box)},1500);
     },function(e){res.className="bmres bad";res.textContent="Not sent: "+e.message;draw()});
   });
@@ -4525,6 +4529,8 @@ window.bmSyncHL=bmSyncHL;
     try{
       if(!l||!l.ghlId)return;
       outcome=outcome||"";
+      /* v3.10.0: PostHog. A press on the phone number is a dial; Called, Mark called and Log no answer are its result. Ids only. */
+      try{if(window.BMA&&window.BMA.track){if(outcome)window.BMA.track("dial_result_logged",{contact_id:String(l.ghlId),result:String(outcome),lane:String(l.status||"")});else window.BMA.track("dial_placed",{contact_id:String(l.ghlId),lane:String(l.status||"")})}}catch(e){}
       var r=LAST[l.ghlId],now=Date.now();
       if(r&&now-r.t<WIN){
         /* the same call: add the outcome to its note (a plain "Called" adds nothing new) */
