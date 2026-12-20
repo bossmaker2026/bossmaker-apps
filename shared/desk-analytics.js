@@ -1,4 +1,4 @@
-/* Boss Maker desk analytics v1.0.2 (Dec 17, 2026)
+/* Boss Maker desk analytics v1.1.0 (Dec 20, 2026)
    Shared by the Closing Desk, the Setter Desk and the Command Center.
    Source of truth: shared/desk-analytics.js. tools/sync-shared.py copies it into each app. Edit it only in shared/.
 
@@ -6,6 +6,9 @@
    - Loads PostHog (the same project the ad funnel uses) and tags every event with app and app_version,
      so each desk can be looked at separately.
    - Sends screen changes (desk_screen), call_started / call_ended / call_outcome_logged, and ordinary clicks.
+   - v1.1.0: Closing Desk call events carry contact_id and appointment_id (HighLevel ids, never names), and the
+     Closing Desk also sends sale_logged (amount, plan type) and follow_up_scheduled when a wrap-up is completed.
+     Practice calls get no ids and neither of the two new events.
    - Session recordings stay OFF until work on a call starts:
        Closing Desk: "Start the call" (or a practice call). Private calls are never recorded or tracked.
        Setter Desk: the first action on a lead, or a practice call. The Setter Desk has no Start button.
@@ -20,7 +23,7 @@
 (function () {
   'use strict';
   if (window.BMA) return;
-  var VERSION = '1.0.2';
+  var VERSION = '1.1.0';
   var KEY = 'phc_nuvjEX4VzyBHqE3CsEt6XY6fYSXvkUMj3PKM4mbYc8vS', HOST = 'https://us.i.posthog.com';
   var tag = document.currentScript, attr = function (n) { try { return (tag && tag.getAttribute(n)) || ''; } catch (e) { return ''; } };
   var APP = attr('data-app') || 'unknown', APPVER = attr('data-version') || '', PAGE = attr('data-page') || '';
@@ -261,12 +264,14 @@
     BMA.track('desk_screen', props);
   };
   var stopTimer = null;
-  BMA.startRecording = function (reason) {
+  BMA.startRecording = function (reason, extra) {
     clearTimeout(stopTimer); stopTimer = null;
     if (BMA.recording) return;
     BMA.recording = true;
     ph(function (p) { p.startSessionRecording(true); });
-    BMA.track('recording_started', { reason: String(reason || '') });
+    var props = { reason: String(reason || '') };
+    if (extra) for (var k in extra) props[k] = extra[k]; // v1.1.0: ids of the call the recording belongs to
+    BMA.track('recording_started', props);
   };
   function stopNow() { clearTimeout(stopTimer); stopTimer = null; if (!BMA.recording) return; BMA.recording = false; ph(function (p) { p.stopSessionRecording(); }); }
   BMA.stopRecording = function (afterMs) {
@@ -282,6 +287,12 @@
   // ---------- Closing Desk ----------
   function closingDesk() {
     var live = null, liveMeta = null, doneSent = Object.create(null), stamp = '', watch = null;
+    // v1.1.0: HighLevel ids on call events, so a call in PostHog can be matched to its contact and booking. Ids only.
+    function ids(c) {
+      var ok = /^[A-Za-z0-9_-]{6,40}$/;
+      if (!c || c.practice) return { contact_id: '', appointment_id: '' };
+      return { contact_id: ok.test(String(c.contactId || '')) ? String(c.contactId) : '', appointment_id: ok.test(String(c.apptId || '')) ? String(c.apptId) : '' };
+    }
     setInterval(function () {
       try {
         var CD = window.CD; if (!CD || !CD.S) return;
@@ -295,9 +306,10 @@
         if (isLive) {
           if (live !== c.id) {
             live = c.id; liveMeta = { call_type: c.type || '', practice: !!c.practice, has_appointment: !!c.apptId };
+            var li = ids(c); liveMeta.contact_id = li.contact_id; liveMeta.appointment_id = li.appointment_id;
             if (!seen(c.id)) BMA.track('call_started', liveMeta);
           }
-          BMA.startRecording(c.practice ? 'practice call started' : 'call started');
+          BMA.startRecording(c.practice ? 'practice call started' : 'call started', ids(c));
         } else if (live) {
           var was = S.calls && S.calls[live];
           if (was && was.status !== 'live') {
@@ -310,7 +322,19 @@
         var w = watch && S.calls ? S.calls[watch] : null; // the wrap-up saves and goes straight home, so the last call is checked by id
         if (w && w.status === 'done' && w.outcome && !doneSent[w.id]) {
           doneSent[w.id] = 1;
-          if (!seen('done:' + w.id) && Date.now() - Date.parse(w.updatedAt || 0) < 10 * 60000) BMA.track('call_outcome_logged', { outcome: String(w.outcome), call_type: w.type || '', practice: !!w.practice });
+          if (!seen('done:' + w.id) && Date.now() - Date.parse(w.updatedAt || 0) < 10 * 60000) {
+            var wi = ids(w);
+            BMA.track('call_outcome_logged', { outcome: String(w.outcome), call_type: w.type || '', practice: !!w.practice, contact_id: wi.contact_id, appointment_id: wi.appointment_id });
+            if (!w.practice) { // v1.1.0: the sale and the agreed next step, at the moment the wrap-up is completed
+              var en = w.enrolled, fu = w.followUp || {};
+              if (w.outcome === 'Enrolled' && en && typeof en.total === 'number' && isFinite(en.total)) {
+                var plan = null; try { plan = CD.plans && CD.plans.get ? CD.plans.get(en.planId) : null; } catch (e2) { }
+                BMA.track('sale_logged', { amount: en.total, first_payment: typeof en.due === 'number' ? en.due : null, plan_type: plan ? String(plan.type || '') : '', plan_id: String(en.planId || ''), promo: !!en.promo, call_type: w.type || '', contact_id: wi.contact_id, appointment_id: wi.appointment_id });
+              }
+              var openOut = w.outcome === 'Follow-up required' || w.outcome === 'Payment pending' || w.outcome === 'Reserved with deposit';
+              if (openOut && fu.date && /^\d{4}-\d\d-\d\d/.test(String(fu.date))) BMA.track('follow_up_scheduled', { outcome: String(w.outcome), due: String(fu.date).slice(0, 16), owner: String(fu.owner || ''), call_type: w.type || '', contact_id: wi.contact_id, appointment_id: wi.appointment_id });
+            }
+          }
         }
         // the recording runs through the call and the wrap-up, then stops two minutes after the closer leaves them
         if (BMA.recording && !isLive && S.screen !== 'wrap') BMA.stopRecording(120000);

@@ -176,7 +176,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.7.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.8.0</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -487,9 +487,9 @@
       h('label', { class: 'label', style: 'display:block;margin-top:10px', text: 'Setter hand-off (paste)' }), h('textarea', { value: c.handoff || '', placeholder: 'BOSS MAKER HAND-OFF — …', onchange: function (e) { c.handoff = e.target.value; CD.save(c); R(); } }))));
     k.push(h('div', { class: 'row', style: 'margin-top:16px' },
       h('button', { class: 'btn primary big', disabled: !S.closer && !c.closer, title: !S.closer && !c.closer ? 'Put your name in the top bar first' : '', onclick: function () { c.status = 'live'; c.timer.running = true; c.timer.since = Date.now(); c.closer = c.closer || S.closer; if (!c.closerEmail && S.me && S.me.email) c.closerEmail = S.me.email; CD.save(c); go('live', c.id); } }, 'Start the call'),
-      c.apptId ? h('button', { class: 'btn danger', onclick: function () { c.outcome = 'No-show'; c.status = 'wrap'; CD.save(c); setStatus(c, 'noshow'); go('wrap', c.id); } }, 'They did not show') : null,
+      c.apptId ? h('button', { class: 'btn danger', onclick: function () { c.outcome = 'No-show'; c.status = 'wrap'; CD.save(c); setStatus(c, 'noshow'); hlSync(c); go('wrap', c.id); } }, 'They did not show') : null,
       armed('Cancel this call', 'Click again to cancel', 'danger', function () { CD.deleteCall(c); }),
-      c.apptId ? h('button', { class: 'btn', title: 'Marks the appointment cancelled in HighLevel', onclick: function () { setStatus(c, 'cancelled'); c.status = 'done'; c.outcome = 'Cancelled'; c.closed = 'Cancelled'; CD.save(c); go('home', null); loadAppts(); } }, 'They cancelled the appointment') : null,
+      c.apptId ? h('button', { class: 'btn', title: 'Marks the appointment cancelled in HighLevel', onclick: function () { setStatus(c, 'cancelled'); c.status = 'done'; c.outcome = 'Cancelled'; c.closed = 'Cancelled'; CD.save(c); hlSync(c); go('home', null); loadAppts(); } }, 'They cancelled the appointment') : null,
       h('button', { id: 'cd-resched-btn', class: 'btn' + (c._resched ? ' on' : ''), title: 'Pick a new date and time. Not counted as a cancellation or a no-show.', onclick: function () { c._resched = !c._resched; if (c._resched && c.apptId && !c._rsSlots) rsLoad(c); R(); } }, 'Reschedule')));
     if (c._resched) k.push(reschedPanel(c));
     return h('div', { class: 'wrap' }, k);
@@ -512,7 +512,7 @@
     var first = String(c.prospect.name || 'the lead').split(' ')[0];
     var finish = function (iso, note) {
       c.status = 'done'; c.outcome = 'Rescheduled'; c.closed = 'Rescheduled'; c.rescheduledTo = iso || ''; delete c._resched;
-      CD.log(c, note); CD.save(c); go('home', null); loadAppts(); CD.toast('Marked rescheduled');
+      CD.log(c, note); CD.save(c); hlSync(c); go('home', null); loadAppts(); CD.toast('Marked rescheduled');
     };
     var markOnly = h('button', { class: 'btn sm', title: 'Nothing changes in HighLevel', onclick: function () {
       finish(c._rsPick || '', c._rsPick ? 'Rescheduled to ' + CD.fmtWhen(c._rsPick) + ' (already rebooked; HighLevel not changed here)' : 'Rescheduled (new time not set here; HighLevel not changed)');
@@ -545,7 +545,7 @@
           c.reschedules = (c.reschedules || []).concat([{ from: c.rescheduledFrom, to: to, at: new Date().toISOString(), by: S.closer || '' }]);
           ['_resched', '_rsSlots', '_rsPick', '_rsOwn', '_rsConfirm', '_rsBusy', '_rsErr', '_rsDay'].forEach(function (k) { delete c[k]; });
           CD.log(c, 'Rescheduled' + (from ? ' from ' + CD.fmtWhen(from) : '') + ' to ' + CD.fmtWhen(to) + ' (moved in HighLevel; HighLevel sends ' + first + ' its rescheduled text and email)');
-          CD.save(c); go('home', null); loadAppts(); CD.toast('Moved to ' + CD.fmtWhen(to));
+          CD.save(c); hlSync(c, 'Rescheduled'); go('home', null); loadAppts(); CD.toast('Moved to ' + CD.fmtWhen(to));
         }, function (e) { c._rsBusy = false; c._rsConfirm = false; R(); CD.toast('Not moved: ' + e.message); });
     };
     var action = !pick ? h('p', { class: 'small faint', style: 'margin:8px 0 0', text: 'Pick an open time, or type one.' })
@@ -568,6 +568,43 @@
     if (!c.apptId) return;
     CD.api('/api/appointments/' + encodeURIComponent(c.apptId) + '/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: status }) })
       .then(function () { c.apptStatus = status; CD.save(c); }, function (e) { CD.toast('HighLevel was not updated: ' + e.message); });
+  }
+  // ---------- v6.8.0: outcome write-back to HighLevel ----------
+  // When a call's outcome is final (Complete and move on, They did not show, They cancelled, Reschedule) the desk
+  // posts it to /api/outcome, which writes Last Call Outcome and its date on the contact and, for a sale, the Sale
+  // Amount, the won opportunity and the sale-logged tag. Sent in the background: nothing on the screen waits for it,
+  // and a failure only leaves a note on the call record (c.hlSync) so it can be seen and tried again with Save changes.
+  // Never for practice or private calls, or calls with no HighLevel contact. Reopening a call undoes nothing in HighLevel.
+  function hlSale(c) { // the real amount of the plan the closer logged, or null when it cannot be trusted
+    try {
+      if (c.outcome !== 'Enrolled' || !c.enrolled) return null;
+      var p0 = CD.plans.get(c.enrolled.planId), t = c.enrolled.total;
+      if (!p0 || p0.type === 'deposit' || typeof t !== 'number' || !isFinite(t) || t <= 0 || t > p0.total) return null;
+      return { amount: Math.round(t * 100) / 100, planId: p0.id, planType: p0.type };
+    } catch (e) { return null; }
+  }
+  function hlSync(c, as) {
+    try {
+      var outcome = as || (c && c.outcome);
+      if (!c || c.practice || c.private || !c.contactId || !outcome) return;
+      var sale = as ? null : hlSale(c), label = as || c.outcomeLabel || c.outcome;
+      var key = [outcome, label, sale ? sale.planId + ':' + sale.amount : ''].join('|'), prev = c.hlSync, id = c.id, at = new Date().toISOString();
+      if (prev && prev.key === key && (prev.ok || (prev.pending && Date.now() - Date.parse(prev.at || 0) < 60000))) return; // already written, or on its way
+      c.hlSync = { at: at, key: key, pending: true }; CD.save(c);
+      var done = function (r) { var cc = S.calls[id]; if (!cc || !cc.hlSync || cc.hlSync.key !== key) return; r.at = at; r.key = key; cc.hlSync = r; CD.save(cc); };
+      CD.api('/api/outcome', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contactId: c.contactId, callId: c.id, outcome: outcome, label: label, amount: sale ? sale.amount : null, planId: sale ? sale.planId : '' }) })
+        .then(function (j) { done({ ok: !!(j && j.ok), error: String((j && j.error) || '').slice(0, 300), steps: (j && j.steps) || null }); },
+          function (e) { done({ ok: false, error: String((e && e.message) || e).slice(0, 300) }); });
+    } catch (e) { }
+  }
+  CD.hlSync = hlSync;
+  function hlLine(c) { // one quiet line on the wrap-up screen, so a write that failed can be seen
+    try {
+      var x = c.hlSync; if (!x || c.practice) return null;
+      if (x.pending) return h('div', { class: 'small faint', style: 'margin-top:6px', text: 'HighLevel: writing the outcome…' });
+      if (x.ok) return h('div', { class: 'small faint', style: 'margin-top:6px', text: 'HighLevel: outcome written ' + CD.fmtWhen(x.at) + '.' });
+      return h('div', { class: 'small', style: 'margin-top:6px;color:var(--red)', text: 'HighLevel was not fully updated (' + (x.error || 'no answer') + '). Save changes tries again.' });
+    } catch (e) { return null; }
   }
 
   // ---------- wrap-up ----------
@@ -675,9 +712,14 @@
         if (needsNext && !c.followUp.owner) return CD.toast('Pick who owns the next action');
         if (!c.reviewed) return CD.toast('Tick the review box');
         if (c.apptId && c.outcome !== 'No-show' && c.outcome !== 'Cancelled' && c.apptStatus !== 'showed') setStatus(c, 'showed');
-        c.status = 'done'; CD.save(c); go('home', null); loadAppts(); CD.toast('Saved');
+        var wasDone = c.status === 'done';
+        c.status = 'done'; CD.save(c);
+        // v6.8.0: the outcome goes to HighLevel now. A call finished before 6.8.0 is left alone when it is only re-saved.
+        if (!wasDone || c.hlSync) hlSync(c);
+        go('home', null); loadAppts(); CD.toast('Saved');
       } }, done ? 'Save changes' : 'Complete and move on'),
-      !c.recording.url && !done && c.outcome !== 'No-show' ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'No recording yet? Complete now and add the link later from the call list.' }) : null));
+      !c.recording.url && !done && c.outcome !== 'No-show' ? h('div', { class: 'small faint', style: 'margin-top:6px', text: 'No recording yet? Complete now and add the link later from the call list.' }) : null,
+      hlLine(c)));
     return h('div', { class: 'wrap' }, k);
   }
 

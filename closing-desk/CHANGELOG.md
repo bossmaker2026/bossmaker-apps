@@ -1,5 +1,16 @@
 # Closing Desk changelog
 
+## 6.8.0 (Dec 20, 2026)
+Errol, Dec 20: "get all the fixes done" (tracking fixes, so call outcomes and sales reach HighLevel and desk events in PostHog carry ids). 6.7.0 stays on branch rollback-closing-desk-6.7.0.
+- Call outcomes now reach HighLevel. Until now the desk only set the appointment status. When a call is finished (Complete and move on, They did not show, They cancelled the appointment, Reschedule), the desk writes two fields on the contact: Last Call Outcome (for example "Follow-up required" or "Enrolled, DFY - PIF 9.8K" as the desk words it) and Last Call Outcome Date (that day, Eastern time).
+- A sale (outcome Enrolled) also writes Sale Amount on the contact: the total of the plan the closer logged, with the promo taken off when it was used. Then the contact's open opportunity in the Sales Pipeline goes to won with that value, and last the tag sale-logged is added. That tag starts the HighLevel workflow that reports one purchase to Meta. The tag is added only after HighLevel confirms the Sale Amount it saved, and it is never added twice.
+- Not a fit and Not moving forward set that opportunity to lost. Follow-up required, Payment pending and Reserved with deposit move it to Interested - Follow Up. A deposit is not a sale: no Sale Amount, no won, no tag.
+- When the contact has no open opportunity in the Sales Pipeline, none is made; the fields are still written. When the plan amount cannot be read for sure, the outcome is written and the sale steps are skipped.
+- It runs in the background. Nothing on the screen waits for it, and a failure never stops the closer. The result is kept on the call record (hlSync: when, worked or not, what each step did). A finished call shows one quiet line under the Complete button: written, or not fully updated with the reason. Save changes tries again.
+- Never for practice calls, private calls, or calls with no HighLevel contact. Calls finished before 6.8.0 are left alone when they are only re-saved. Reopening a logged enrollment undoes nothing in HighLevel; a corrected plan updates the Sale Amount but does not send a second purchase.
+- PostHog (desk-analytics 1.1.0): call_started, call_ended, call_outcome_logged and recording_started carry contact_id and appointment_id (HighLevel ids, never names, phones or emails). Two new events when a wrap-up is completed: sale_logged (amount, first payment, plan type) and follow_up_scheduled (due date, owner). Practice calls get no ids and neither new event.
+- Internal only: nothing is sent to the prospect. No change to texts, the appointment status buttons, the coaching board or the Team inbox.
+
 ## 6.7.0 (Dec 18, 2026)
 Errol, Dec 18 (call), on Forrest Bradley's 10:30 call: "No matter where it comes from, we have to find a way to pre-populate the details so we can have some insight into who we're speaking about. This is completely blank." 6.6.0 stays on branch rollback-closing-desk-6.6.0.
 - Why it was blank: the desk's Cloudflare sign-in lasts 24 hours and ran out at 9:43 AM. After that nothing could load, and the pre-call screen said "Nothing on file" as if the record were empty. Forrest's application and setter notes were in HighLevel the whole time.

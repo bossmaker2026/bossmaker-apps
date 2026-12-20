@@ -108,6 +108,12 @@ export default {
         try { who = String((await (await whoami(env, user)).json()).name || ''); } catch (e) { /* name unknown */ }
         return json(await callLog(env, body, who || user, 'Closing Desk'));
       }
+      // v6.8.0: outcome write-back. When a call's outcome is final the desk posts it here, and it lands on the contact
+      // (and, for a sale, on their opportunity) in HighLevel. See outcomeSync below. Never throws: the answer says what was done.
+      if (request.method === 'POST' && parts[1] === 'outcome' && parts.length === 2) {
+        const body = await request.json().catch(() => ({}));
+        return json(await outcomeSync(env, body, user));
+      }
       // v6.1.0: Text button (iMessage first, SMS fallback). See textSend below.
       if (parts[1] === 'text' && parts[2] && /^[A-Za-z0-9]{6,40}$/.test(parts[2])) {
         if (request.method === 'GET') return json(await textPlan(env, parts[2]));
@@ -1284,6 +1290,114 @@ async function callLog(env, body, who, desk) {
   }
   const r = await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28', { method: 'POST', body: JSON.stringify({ body: text }) });
   return { ok: true, contactId, noteId: (r.note && r.note.id) || r.id || '', by: caller };
+}
+
+// ---------- v6.8.0: outcome write-back to HighLevel ----------
+// Errol, Dec 20: "get all the fixes done". Until now a call's outcome stayed on the desk; HighLevel only got the
+// appointment status. This writes, for the call's contact:
+//   - "Last Call Outcome" and "Last Call Outcome Date" (contact fields), for every outcome;
+//   - Enrolled only: "Sale Amount", then the contact's open opportunity in the Sales Pipeline goes to won with that
+//     value, and LAST the tag sale-logged, which starts the HighLevel workflow that reports the sale to Meta.
+//     The tag is added only after HighLevel confirms the Sale Amount it saved, and never twice.
+//   - Not a fit / Not moving forward: that opportunity goes to lost.
+//   - Follow-up required / Payment pending / Reserved with deposit: that opportunity moves to "Interested - Follow Up".
+//     A deposit is not a sale: no Sale Amount, no won, no tag.
+// No opportunity in that pipeline: none is made, the fields are still written. Nothing here is ever undone by the desk.
+// Internal only: nothing is sent to the prospect. Every step is tried on its own and the answer lists what happened.
+const OUTCOME_FIELDS = { outcome: 'V7tmLZR4lACR2B5YfvpL', date: 'pur70m5uMn86PrwEuvuZ', sale: 'OqP7K4jooSDPdv3PU2pm' };
+const SALES_PIPELINE = 'tdBpLHl7X6ejYbSLihsb';
+const FOLLOW_UP_STAGE = '48443b80-5957-461b-a302-9358d33ccbac'; // Interested - Follow Up
+const SALE_TAG = 'sale-logged';
+const OUTCOME_OPP = {
+  'Enrolled': 'won', 'Not a fit': 'lost', 'Not moving forward': 'lost',
+  'Follow-up required': 'followup', 'Payment pending': 'followup', 'Reserved with deposit': 'followup',
+  'No-show': '', 'Cancelled': '', 'Rescheduled': '',
+};
+async function outcomeSync(env, body, user) {
+  const at = new Date().toISOString();
+  const res = { ok: false, at, by: user, steps: {} };
+  try {
+    const contactId = String((body && body.contactId) || '').trim();
+    const outcome = String((body && body.outcome) || '').trim();
+    if (body && body.practice) { res.error = 'Practice calls are never written to HighLevel.'; return res; }
+    if (!/^[A-Za-z0-9]{6,40}$/.test(contactId)) { res.error = 'No HighLevel contact on this call.'; return res; }
+    if (!Object.prototype.hasOwnProperty.call(OUTCOME_OPP, outcome)) { res.error = 'Unknown outcome.'; return res; }
+    const label = String(body.label || outcome).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || outcome;
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const amount = Math.round(Number(body.amount) * 100) / 100;
+    const sale = outcome === 'Enrolled' && typeof body.amount === 'number' && isFinite(amount) && amount > 0 && amount <= 100000;
+    res.outcome = outcome; res.date = day;
+    if (outcome === 'Enrolled' && !sale) res.steps.sale = 'skipped: the plan amount could not be read, so no sale was written';
+
+    // 1. contact fields
+    let fieldsOk = false, saleOk = false, tags = null;
+    try {
+      const customFields = [{ id: OUTCOME_FIELDS.outcome, field_value: label }, { id: OUTCOME_FIELDS.date, field_value: day }];
+      if (sale) customFields.push({ id: OUTCOME_FIELDS.sale, field_value: amount });
+      const r = await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ customFields }) });
+      fieldsOk = true; res.steps.fields = 'written';
+      const saved = (r && r.contact) || {};
+      if (Array.isArray(saved.tags)) tags = saved.tags;
+      if (sale) {
+        let f = (saved.customFields || []).find((x) => x && x.id === OUTCOME_FIELDS.sale);
+        if (!f) { // the answer did not show the field: read the contact once
+          const back = await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28').catch(() => null);
+          const c2 = (back && back.contact) || {};
+          f = (c2.customFields || []).find((x) => x && x.id === OUTCOME_FIELDS.sale);
+          if (Array.isArray(c2.tags)) tags = c2.tags;
+        }
+        saleOk = !!f && Number(f.value !== undefined ? f.value : f.fieldValue) === amount;
+        res.steps.sale = saleOk ? 'Sale Amount ' + amount : 'not confirmed: HighLevel did not show the Sale Amount after the write';
+        if (saleOk) res.amount = amount;
+      }
+    } catch (e) { res.steps.fields = 'failed: ' + String(e.message || e).slice(0, 200); }
+
+    // 2. opportunity in the Sales Pipeline (only an open one, never created here)
+    const act = OUTCOME_OPP[outcome];
+    let oppOk = true;
+    if (act && !(act === 'won' && !sale)) {
+      try {
+        const opp = await openOpportunity(env, contactId);
+        if (!opp) res.steps.opportunity = 'none open in the Sales Pipeline, nothing changed';
+        else {
+          const put = act === 'won' ? { status: 'won', monetaryValue: amount } : act === 'lost' ? { status: 'lost' } : { pipelineId: SALES_PIPELINE, pipelineStageId: FOLLOW_UP_STAGE };
+          if (act === 'followup' && opp.pipelineStageId === FOLLOW_UP_STAGE) res.steps.opportunity = 'already in Interested - Follow Up';
+          else {
+            await ghl(env, `/opportunities/${enc(opp.id)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify(put) });
+            res.steps.opportunity = act === 'won' ? 'won, value ' + amount : act === 'lost' ? 'lost' : 'moved to Interested - Follow Up';
+          }
+          res.opportunityId = opp.id;
+        }
+      } catch (e) { oppOk = false; res.steps.opportunity = 'failed: ' + String(e.message || e).slice(0, 200); }
+    }
+
+    // 3. LAST, and only once the saved Sale Amount is confirmed: the tag that reports the sale
+    let tagOk = true;
+    if (sale) {
+      if (!saleOk) { tagOk = false; res.steps.tag = 'not added: the Sale Amount was not confirmed'; }
+      else if (tags && tags.indexOf(SALE_TAG) >= 0) res.steps.tag = 'already on the contact, not added again';
+      else {
+        try {
+          await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: [SALE_TAG] }) });
+          res.steps.tag = 'added';
+        } catch (e) { tagOk = false; res.steps.tag = 'failed: ' + String(e.message || e).slice(0, 200); }
+      }
+    }
+    res.ok = fieldsOk && oppOk && tagOk && !(outcome === 'Enrolled' && !sale);
+    if (!res.ok) res.error = Object.keys(res.steps).filter((k) => /^(failed|not |skipped)/.test(res.steps[k])).map((k) => k + ' ' + res.steps[k]).join('; ').slice(0, 400) || 'Not everything was written.';
+  } catch (e) { res.ok = false; res.error = String((e && e.message) || e).slice(0, 300); }
+  return res;
+}
+// The contact's open opportunity in the Sales Pipeline, newest change first. Results are checked again here, so a
+// search that ignored a filter can never hand back someone else's opportunity.
+async function openOpportunity(env, contactId) {
+  const ask = (q) => ghl(env, `/opportunities/search?${new URLSearchParams(q)}`, '2021-07-28');
+  let r;
+  try { r = await ask({ locationId: env.GHL_LOCATION_ID, contactId, pipelineId: SALES_PIPELINE, status: 'open', limit: '20' }); }
+  catch (e) { r = await ask({ location_id: env.GHL_LOCATION_ID, contact_id: contactId, pipeline_id: SALES_PIPELINE, status: 'open', limit: '20' }); }
+  const list = ((r && r.opportunities) || []).filter((o) => o && o.id && (o.contactId || (o.contact && o.contact.id)) === contactId && o.pipelineId === SALES_PIPELINE && o.status === 'open');
+  list.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  return list[0] || null;
 }
 
 function json(obj, status = 200) {
