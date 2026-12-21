@@ -1,5 +1,12 @@
 # Closing Desk changelog
 
+## 6.8.1 (Dec 20, 2026)
+Errol, Dec 20 (call), on the nine calls that never showed as marked: "Maybe it's an issue with config. We need to figure that out." 6.8.0 stays on branch rollback-closing-desk-6.8.0.
+- Reset this call and Cancel this call no longer take a showed or no-show mark off a call whose time has passed. Before, both put the appointment back to confirmed in HighLevel every time. That is how Datus Murray (Dec 3), Tami Mann (Dec 4) and Jerald Jackson (Dec 8) lost their no-show marks, and putting a past call back to confirmed also re-started the booking texts.
+- Before the call time, nothing changes: a mark made by mistake is still undone by a reset.
+- When a mark is kept, the desk says so in the toast and in the call log ("HighLevel kept as noshow (the call time has passed)"). To change it, pick the right outcome again.
+- Nothing else changes. Nothing is sent to the prospect.
+
 ## 6.8.0 (Dec 20, 2026)
 Errol, Dec 20: "get all the fixes done" (tracking fixes, so call outcomes and sales reach HighLevel and desk events in PostHog carry ids). 6.7.0 stays on branch rollback-closing-desk-6.7.0.
 - Call outcomes now reach HighLevel. Until now the desk only set the appointment status. When a call is finished (Complete and move on, They did not show, They cancelled the appointment, Reschedule), the desk writes two fields on the contact: Last Call Outcome (for example "Follow-up required" or "Enrolled, DFY - PIF 9.8K" as the desk words it) and Last Call Outcome Date (that day, Eastern time).

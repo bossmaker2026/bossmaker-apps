@@ -114,9 +114,16 @@
     c.prospect = JSON.parse(JSON.stringify(prev.prospect)); carry(c, prev);
     prev.closed = 'Continued in a new call'; CD.save(prev); CD.save(c); go('prep', c.id);
   }
-  // Start over: wipe everything captured on this call and go back to Prepare. If this desk had marked the
-  // appointment in HighLevel (showed / no-show), put it back to confirmed.
-  function restoreAppt(c) { if (c.apptId && c.apptStatus && c.apptStatus !== 'confirmed') setStatus(c, 'confirmed'); }
+  // Start over: wipe everything captured on this call and go back to Prepare.
+  // v6.8.1: a showed or no-show mark in HighLevel is only put back to confirmed while the call time is still
+  // ahead. Once the call time has passed the mark stays, because putting it back re-starts the booking
+  // texts and leaves a held or missed call looking unmarked (Datus Dec 3, Tami Dec 4, Jerald Dec 8).
+  function canUnmark(c) { var t = c.apptTime ? new Date(c.apptTime).getTime() : NaN; return !isNaN(t) && t > Date.now(); }
+  function restoreAppt(c) {
+    if (!(c.apptId && c.apptStatus && c.apptStatus !== 'confirmed')) return;
+    if (canUnmark(c)) return setStatus(c, 'confirmed');
+    CD.log(c, 'HighLevel kept as ' + c.apptStatus + ' (the call time has passed)');
+  }
   CD.resetCall = function (c) {
     if (c.enrolled) return CD.toast('This call has a logged enrollment. Reopen it from the Decide step instead.');
     var keep = { id: c.id, createdAt: c.createdAt, apptId: c.apptId, apptTime: c.apptTime, contactId: c.contactId, type: c.type, typeSet: c.typeSet, prevId: c.prevId, handoff: c.handoff, loaded: c.loaded, everSaved: c.everSaved, private: c.private, apptStatus: c.apptStatus };
@@ -124,17 +131,19 @@
     var fresh = CD.newCall(keep); fresh.prospect = p;
     var prev = fresh.prevId ? S.calls[fresh.prevId] : null; if (prev) carry(fresh, prev);
     delete CD.fin[c.id];
-    restoreAppt(fresh); CD.log(fresh, 'Call started over'); CD.save(fresh); go('prep', fresh.id); loadAppts(); CD.toast('Call reset');
+    var kept = fresh.apptId && fresh.apptStatus && fresh.apptStatus !== 'confirmed' && !canUnmark(fresh) ? fresh.apptStatus : '';
+    restoreAppt(fresh); CD.log(fresh, 'Call started over'); CD.save(fresh); go('prep', fresh.id); loadAppts();
+    CD.toast(kept ? 'Call reset. HighLevel still shows ' + (kept === 'noshow' ? 'no-show' : kept) + ' because the call time has passed.' : 'Call reset');
   };
   CD.deleteCall = function (c) {
     if (c.enrolled) return CD.toast('This call has a logged enrollment and cannot be deleted here.');
-    if (c.apptId && c.apptStatus && c.apptStatus !== 'confirmed') { // direct call: setStatus would save the call back after it is deleted
+    if (c.apptId && c.apptStatus && c.apptStatus !== 'confirmed' && canUnmark(c)) { // direct call: setStatus would save the call back after it is deleted. v6.8.1: only before the call time
       CD.api('/api/appointments/' + encodeURIComponent(c.apptId) + '/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'confirmed' }) })
         .then(function () { loadAppts(); }, function (e) { CD.toast('HighLevel was not updated: ' + e.message); });
     }
     var prev = c.prevId ? S.calls[c.prevId] : null; if (prev && prev.closed === 'Continued in a new call') { prev.closed = ''; CD.save(prev); }
     delete S.calls[c.id]; delete CD.fin[c.id]; CD.forget(c.id);
-    go('home', null); loadAppts(); CD.toast('Call cancelled and removed');
+    go('home', null); loadAppts(); CD.toast(c.apptId && c.apptStatus && c.apptStatus !== 'confirmed' && !canUnmark(c) ? 'Call removed. HighLevel keeps its ' + (c.apptStatus === 'noshow' ? 'no-show' : c.apptStatus) + ' mark because the call time has passed.' : 'Call cancelled and removed');
   };
   function armed(label, sure, cls, fn) { // two clicks, so nothing is wiped by accident
     var on = false, b = h('button', { class: 'btn sm ' + (cls || ''), onclick: function () { if (!on) { on = true; b.textContent = sure; setTimeout(function () { on = false; b.textContent = label; }, 4000); return; } fn(); } }, label);
@@ -176,7 +185,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.8.0</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.8.1</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
