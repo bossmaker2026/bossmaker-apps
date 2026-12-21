@@ -1,5 +1,11 @@
 # Closing Desk changelog
 
+## 6.8.2 (Dec 20, 2026)
+Same ask as 6.8.1. 6.8.1 stays on branch rollback-closing-desk-6.8.1.
+- When the desk marks a call showed, no-show or cancelled, it now tells HighLevel not to treat the change as a new booking (toNotify false). Before, HighLevel re-ran the booking workflow (WF2) on every desk mark. WF2 then set the call back to confirmed a few minutes later and, for Reginald Walton on Dec 17, re-sent his booking confirmation email and iMessage. That is how Joel Phillips (Dec 10) and Reginald (Dec 16) lost their marks.
+- The status workflows still run as before: the no-show follow-up, the outcome workflow and the tagging. Five calls marked this way on Dec 20 showed it: none went back into WF2, the outcome and tagging workflows ran.
+- Nothing else changes. Nothing is sent to the prospect.
+
 ## 6.8.1 (Dec 20, 2026)
 Errol, Dec 20 (call), on the nine calls that never showed as marked: "Maybe it's an issue with config. We need to figure that out." 6.8.0 stays on branch rollback-closing-desk-6.8.0.
 - Reset this call and Cancel this call no longer take a showed or no-show mark off a call whose time has passed. Before, both put the appointment back to confirmed in HighLevel every time. That is how Datus Murray (Dec 3), Tami Mann (Dec 4) and Jerald Jackson (Dec 8) lost their no-show marks, and putting a past call back to confirmed also re-started the booking texts.

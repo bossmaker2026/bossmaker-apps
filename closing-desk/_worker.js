@@ -125,7 +125,10 @@ export default {
         if (!STATUSES.has(status)) return json({ error: 'Status must be showed, noshow, cancelled or confirmed.' }, 400);
         await ghl(env, `/calendars/events/appointments/${enc(parts[2])}`, '2021-04-15', {
           method: 'PUT',
-          body: JSON.stringify({ appointmentStatus: status }),
+          // v6.8.2: toNotify false. Without it HighLevel treats a status mark as a new customer booking and
+          // re-runs WF2 (booking texts), which then set the call back to confirmed (Joel Dec 10, Reginald Dec 17).
+          // Status workflows (WF5 no-show follow-up, WF8 outcome, tagging) still run with it, as seen Dec 20.
+          body: JSON.stringify({ appointmentStatus: status, toNotify: false }),
         });
         return json({ ok: true, id: parts[2], status, by: user });
       }
