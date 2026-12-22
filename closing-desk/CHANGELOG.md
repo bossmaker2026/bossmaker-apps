@@ -1,5 +1,13 @@
 # Closing Desk changelog
 
+## 6.8.4 (Dec 22, 2026)
+Errol, Dec 22, on Daniel Allen's live call: "filled in already? 10 minutes in?" All seven pillars were green about six minutes after the desk started listening. 6.8.3 stays on branch rollback-closing-desk-6.8.3.
+- What happened: the listener ticked a pillar when its topic came up, not when the prospect gave the answer. Money went green on the closer's own funding question ("how would you typically fund an investment for yourself like this"; the prospect's answer was that it depends on the amount), Trust on the closer's question "Have you ever tried working for yourself before?", Support on a sentence about his job. The 6.8.3 Money word check passed because the closer's question has "fund" and "investment" in it. Fathom was not involved: the desk only looks for a recording after the call.
+- Every pillar now has a strict test like Money's: what counts, with examples, and what does not. The wording shown on the desk is unchanged.
+- A tick is dropped when the words quoted as proof are a question, when the model says the closer said them or is unsure who did, when the same words are offered for two pillars, or when they were already used for a pillar ticked earlier in the call.
+- The listener is told that the topic coming up is not enough, and that finding no new pillar is the normal answer early in a call.
+- Nothing changes for pillars ticked by hand, and an auto pillar the closer unticks is still never ticked again. Field filling ("Filled from the call") is unchanged.
+
 ## 6.8.3 (Dec 22, 2026)
 Errol, Dec 22: Fill from recording failed on Yolanda Brumfield's Fathom link ("Fathom answered 403 for that link"), and "tighten what counts for that pillar in Closing Desk" (the Money pillar). 6.8.2 stays on branch rollback-closing-desk-6.8.2.
 - Why the link failed: the link was fine. Since about Dec 17 Fathom answers 403 when the desk's server asks for a share page. The desk's code for reading the page had not changed since Dec 12, and links worked through Dec 16. Every scored call since Dec 18 was scored from a pasted transcript.
