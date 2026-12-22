@@ -1678,12 +1678,13 @@ const LIVE_MODEL = 'claude-haiku-5-5';
 // v6.8.3 (Errol, Dec 22: "tighten what counts for that pillar"): the Money pillar turned green on words that say nothing
 // about money ("I've decided and have been struggling with doing this", Yolanda Brumfield's call). Two checks, for this
 // pillar only; the other six are untouched and the wording shown on the desk (data.js) stays as it is.
-//   1. The rule below is added to the pillar's test in what the model reads.
-//   2. The words the model quotes as proof must themselves be about money (MONEY_WORDS), or the tick is dropped.
+//   1. The model reads the stricter test below in place of the pillar's one-line test. This exact text was run on six real
+//      calls from the desk's records with the live model on Dec 22: it ticked only on words about the prospect's own money.
+//   2. The words the model quotes as proof must themselves be about money or paying (MONEY_WORDS), or the tick is dropped.
 const PILLAR_RULES = {
-  money: 'Counts only if the prospect\'s own words say where the money stands: they have it or say how they would pay, they do not have it or cannot afford it, or money is not what stops them. Having decided, wanting it, struggling or timing does not count.',
+  money: "The prospect said how they would pay for THIS program, whether they can, or how much money they have. Counts: 'from savings', 'on a card', 'I'd need a loan', 'I only have about 2K', 'I can't do that today', 'money isn't the issue'. NOT: income goals, prices, business costs, wanting it, timing.",
 };
-const MONEY_WORDS = /\$\s?\d|\b\d+(?:\.\d+)?\s?k\b|\b(?:money|cash|funds?|funded|funding|afford\w*|pay|pays|paid|paying|payments?|savings?|saved|credit|cards?|amex|visa|loans?|borrow\w*|financ\w*|budget\w*|invest\w*|capital|401\s?k|dollars?|bucks|grand|bank|debts?|income|salary|paycheck|broke|price\w*|cost\w*|expens\w*|spend\w*|spent|resources?|pocket|deposit|installments?|tight)\b/i;
+const MONEY_WORDS = /\$\s?\d|\b\d+(?:\.\d+)?\s?k\b|\b(?:money|cash|funds?|funded|funding|afford\w*|pay|pays|paid|paying|payments?|savings?|saved|saving|credit|cards?|amex|visa|loans?|borrow\w*|financ\w*|budget\w*|invest\w*|capital|401\s?k|dollars?|bucks|grand|bank|debts?|income|salary|paycheck|broke|price\w*|cost\w*|expens\w*|spend\w*|spent|resources?|pocket|deposit|installments?|tight)\b|\bcan(?:'|no)?t do (?:that|it|this)\b/i;
 function pillarQuoteOk(id, quote) { return id !== 'money' || MONEY_WORDS.test(String(quote || '')); }
 async function live(request, env, parts, user) {
   if (request.method === 'GET' && parts[2] === 'caps') return json({ call: !!env.AI, assist: !!env.ANTHROPIC_API_KEY });
@@ -1701,7 +1702,7 @@ async function live(request, env, parts, user) {
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set.' }, 503);
     const b = await request.json().catch(() => ({}));
     const beliefs = (Array.isArray(b.beliefs) ? b.beliefs : []).slice(0, 12).map(x => ({ id: String(x.id).slice(0, 30), label: String(x.label).slice(0, 40), test: String(x.test).slice(0, 300) }))
-      .map(x => PILLAR_RULES[x.id] ? Object.assign(x, { test: x.test + ' ' + PILLAR_RULES[x.id] }) : x); // v6.8.3: stricter Money rule
+      .map(x => PILLAR_RULES[x.id] ? Object.assign(x, { test: PILLAR_RULES[x.id] }) : x); // v6.8.3: the model reads the stricter Money test
     const heard = new Set((b.heard || []).map(String)), skip = new Set((b.skip || []).map(String));
     const open = beliefs.filter(x => !heard.has(x.id));
     // v5.7.0 (Errol, Dec 15): fill the desk fields as the answers are heard, so everything is filled by the pitch.
