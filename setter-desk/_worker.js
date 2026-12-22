@@ -20,6 +20,8 @@
 //         removes the lead from the follow-up workflows). A manual send from the desk pauses automations too,
 //         and Sean skips paused leads (booking reminders still go).
 // v3.5.2 adds POST /voice/cc-read: a read-only relay the Command Center's server uses (key CC_RELAY_KEY, reads only).
+// v3.11.0 adds GET /voice/booking-alerts: Slack alerts when a text to a booked lead fails or a new booking has had
+//         no call in 60 minutes of shift time (see bookingAlertsSweep). It contacts no prospect.
 //
 // Settings (Pages > Settings > Variables and Secrets):
 //   GHL_TOKEN       (secret)  Private Integration "Setter Desk bridge", sub-account "The Boss Maker"
@@ -1217,6 +1219,348 @@ async function textFallbackRoute(request, env, url) {
   return json({ ran: r.ran, throttled: !!r.throttled, off: !!r.off, checked: r.checked, sent: r.sent, skipped: r.skipped, fast, hook });
 }
 
+// ---------- v3.11.0 (Errol, Dec 22, typed): "Configure - alert Slack if a confirmation text fails or nobody has
+// called in 60 minutes." ----------
+// GET /voice/booking-alerts runs two checks and posts to the team's booking alerts channel in Slack. A 5-minute timer
+// (the Cloudflare Worker bm-alerts-tick, source in alerts-tick/) calls it. The route answers counts only, never names
+// or words. It texts, emails and calls no prospect and changes nothing on a prospect's contact.
+//
+// 1. Nobody has called a new booking. Every live appointment on the consultation calendars (CALENDAR_IDS) that was
+//    booked in the last 8 days gets a 60-minute clock. The clock only counts minutes when Andrae is on shift
+//    (Monday to Friday, 9 AM to 6 PM Eastern, days off left out) AND it is 8 AM to 9 PM in the lead's own time, so a
+//    call booked at 8 PM or on a day off is due an hour into the next shift, not in the night. When the clock runs
+//    out the route looks for a call since the booking (or up to 2 hours before it, for a call booked on the phone):
+//    an outbound call on the HighLevel conversation, an inbound call that was answered, the desk's called-log, or
+//    the desk's call-log note. None found: one Slack alert for that booking, never a second.
+//    Left alone: follow-up bookings (title says follow-up, tag first-call-held, or an earlier call marked Showed),
+//    a call that starts before its 60 minutes run out, and a booking that was cancelled or has started.
+// 2. A text to someone with a call booked did not deliver. Any automatic text that HighLevel marks failed, sent to a
+//    contact with a live upcoming call, gets one Slack alert that says whether the SMS backup (textFallbackSweep
+//    above) got the same words to them. It waits 4 minutes after the failure so the backup can act first. A text
+//    sent within 30 minutes of the booking is called the booking confirmation text.
+//
+// How it posts: the team's alerts already reach Slack as emails from HighLevel to the channel's own Slack address.
+// This route sends the same kind of email through HighLevel to one contact that holds that address (secret
+// ALERT_SLACK_EMAIL; it must end in slack.com, and the contact is found or made once and remembered in D1).
+// Settings (Pages > Settings > Variables and Secrets):
+//   BOOKING_ALERTS       on = send alerts; off = do nothing; anything else or missing = go by the D1 switch
+//                        (bkalert_meta/mode {"mode":"on"} or "off"), and with no switch run in practice: it records
+//                        in D1 what it would have sent and sends nothing
+//   ALERT_SLACK_EMAIL    (secret) the Slack channel's email address
+//   ALERT_DAYS_OFF       comma list of Eastern dates with no shift (default 2026-12-24,2026-12-25,2026-12-26)
+//   ALERT_NO_CALL_MIN    minutes before the no-call alert (default 60)
+// D1: coll bkalert (one row per booking "call:<appointment id>" and per failed text "txt:<message id>") and
+// bkalert_meta (last run, counts, the Slack contact). A row {"want":true} at bkalert_meta/test makes the next run
+// send one alert marked TEST. Switch everything off: BOOKING_ALERTS=off. Rollback branch: rollback-setter-desk-3.10.0.
+const BKA_EVERY_MS = 4 * 60 * 1000;
+const BKA_LOOKBACK_MS = 8 * DAY;
+const BKA_ET = 'America/New_York';
+const BKA_SHIFT_OPEN = 9, BKA_SHIFT_CLOSE = 18;   // Andrae: Monday to Friday, 9 AM to 6 PM Eastern
+const BKA_LOCAL_OPEN = 8, BKA_LOCAL_CLOSE = 21;   // and only 8 AM to 9 PM in the lead's own time
+const BKA_DAYS_OFF_DEFAULT = '2026-12-24,2026-12-25,2026-12-26';
+const BKA_CALL_BEFORE_MS = 2 * 60 * 60 * 1000;
+const BKA_TEXT_MIN_AGE_MS = 4 * 60 * 1000, BKA_TEXT_WAIT_MS = 10 * 60 * 1000, BKA_TEXT_MAX_AGE_MS = 90 * 60 * 1000;
+const BKA_CONFIRM_WINDOW_MS = 30 * 60 * 1000;
+const BKA_MAX_NEW = 4, BKA_MAX_DUE = 2, BKA_MAX_TEXT = 2, BKA_MAX_TRIES = 5;
+const BKA_DEAD = ['cancelled', 'invalid', 'noshow', 'showed'];
+
+function bkaMode(env, meta) {
+  const v = String(env.BOOKING_ALERTS || '').trim().toLowerCase();
+  if (v === 'on' || v === 'off') return v;
+  const m = String((meta && meta.mode && meta.mode.mode) || '').toLowerCase(); // the D1 switch, when the setting is not on or off
+  return m === 'on' || m === 'off' ? m : 'dry';
+}
+function bkaTz(tz) {
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }).format(0); return tz; } catch { return BKA_ET; }
+}
+// The stretches of time, from `from` on, when the 60-minute clock runs: Andrae's shift on a working day, cut down to
+// 8 AM to 9 PM in the lead's time zone. Returns [[startMs, endMs], ...] in order, for the next 16 days.
+function bkaOpenTimes(from, tz, daysOff) {
+  tz = bkaTz(tz || BKA_ET);
+  const L = seanLocal(BKA_ET, from);
+  const out = [];
+  for (let k = 0; k < 16; k++) {
+    const day = new Date(Date.UTC(L.y, L.mo - 1, L.d + k));
+    const wd = day.getUTCDay();
+    const y = day.getUTCFullYear(), mo = day.getUTCMonth() + 1, d = day.getUTCDate();
+    const key = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    if (wd === 0 || wd === 6 || daysOff.has(key)) continue;
+    const s = seanAt(BKA_ET, y, mo, d, BKA_SHIFT_OPEN, 0), e = seanAt(BKA_ET, y, mo, d, BKA_SHIFT_CLOSE, 0);
+    // the lead's own day can differ from the Eastern one, so try the local date at both ends of the shift
+    const seen = new Set();
+    for (const at of [s, e - 60000]) {
+      const P = seanLocal(tz, at);
+      const dk = `${P.y}-${P.mo}-${P.d}`;
+      if (seen.has(dk)) continue;
+      seen.add(dk);
+      const a = Math.max(s, seanAt(tz, P.y, P.mo, P.d, BKA_LOCAL_OPEN, 0));
+      const b = Math.min(e, seanAt(tz, P.y, P.mo, P.d, BKA_LOCAL_CLOSE, 0));
+      if (b > a) out.push([a, b]);
+    }
+  }
+  return out.sort((p, q) => p[0] - q[0]);
+}
+// When `minutes` of open time have passed since `from`. null when the next 16 days hold too little open time.
+function bkaDueAt(from, tz, minutes, daysOff) {
+  let need = minutes * 60000;
+  for (const [s, e] of bkaOpenTimes(from, tz, daysOff)) {
+    if (e <= from) continue;
+    const a = Math.max(s, from);
+    if (e - a >= need) return a + need;
+    need -= e - a;
+  }
+  return null;
+}
+function bkaWhen(ms) {
+  return new Date(ms).toLocaleString('en-US', { timeZone: BKA_ET, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
+}
+function bkaClock(ms) {
+  return new Date(ms).toLocaleString('en-US', { timeZone: BKA_ET, hour: 'numeric', minute: '2-digit' }) + ' ET';
+}
+function bkaPhone(p) {
+  const d = String(p || '').replace(/\D+/g, '');
+  const ten = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+  return ten.length === 10 ? `(${ten.slice(0, 3)}) ${ten.slice(3, 6)}-${ten.slice(6)}` : String(p || '').trim();
+}
+function bkaName(c) {
+  return clip([c.firstName, c.lastName].filter(Boolean).join(' ') || c.contactName || c.name || 'Someone', 80);
+}
+function bkaLive(a) { return !BKA_DEAD.includes(String(a.appointmentStatus || a.status || '').toLowerCase()); }
+async function bkaPut(env, coll, id, data, by) {
+  await env.DB.prepare('INSERT INTO docs (coll, id, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+    .bind(coll, id, JSON.stringify(data), new Date().toISOString(), by || 'booking-alerts').run();
+}
+// The HighLevel contact that holds the Slack channel's address. Found or made once, then remembered.
+async function bkaDest(env, meta, create = true) {
+  const email = String(env.ALERT_SLACK_EMAIL || '').trim().toLowerCase();
+  const ok = /^[a-z0-9._+-]+@([a-z0-9-]+\.)*slack\.com$/.test(email);
+  const tail = ok ? String(email.length) + ':' + email.slice(0, 3) : '';
+  if (meta.dest && meta.dest.contactId && (!ok || meta.dest.tail === tail)) return meta.dest.contactId;
+  if (!ok) return '';
+  const dup = await ghl(env, `/contacts/search/duplicate?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, email })}`, '2021-07-28').catch(() => null);
+  let id = (dup && dup.contact && dup.contact.id) || '';
+  let made = false;
+  if (!id && !create) return '';
+  if (!id) {
+    const r = await ghl(env, '/contacts/', '2021-07-28', { method: 'POST', body: JSON.stringify({ locationId: env.GHL_LOCATION_ID, firstName: 'Slack', lastName: 'Booking Alerts', email, source: 'Setter Desk alerts', tags: ['internal-slack-alerts'] }) });
+    id = (r.contact && r.contact.id) || r.id || '';
+    made = true;
+  }
+  if (id) { meta.dest = { contactId: id, tail, made, at: new Date().toISOString() }; await bkaPut(env, 'bkalert_meta', 'dest', meta.dest); }
+  return id;
+}
+// One alert = one email from HighLevel to the Slack channel's address. Returns the HighLevel message id.
+async function bkaSend(env, meta, subject, text) {
+  const contactId = await bkaDest(env, meta);
+  if (!contactId) throw new Error('No Slack address set (ALERT_SLACK_EMAIL).');
+  const esc = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = `<p style="margin:0px; font-family:verdana,geneva,sans-serif; font-size:16px;">${esc}</p>`;
+  const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify({ type: 'Email', contactId, subject: clip(subject, 140), html, message: String(text) }) });
+  return r.messageId || r.id || 'sent';
+}
+// Has anyone called this person since `since`? -> { via, at } or null.
+async function bkaCalled(env, contactId, since) {
+  const row = await env.DB.prepare("SELECT data FROM docs WHERE coll = 'touches' AND id = ?").bind(contactId).first().catch(() => null);
+  if (row) {
+    try {
+      const hit = (JSON.parse(row.data).log || []).find(x => (Date.parse(x.at) || 0) >= since);
+      if (hit) return { via: 'desk log', at: hit.at };
+    } catch { /* a bad row is not a call */ }
+  }
+  const convs = await ghl(env, `/conversations/search?${new URLSearchParams({ locationId: env.GHL_LOCATION_ID, contactId, limit: '5' })}`, '2021-04-15');
+  const conv = (convs.conversations || [])[0];
+  if (conv && conv.id) {
+    const m = await ghl(env, `/conversations/${enc(conv.id)}/messages?limit=100`, '2021-04-15');
+    const box = (m && m.messages) || {};
+    const msgs = Array.isArray(box) ? box : (box.messages || []);
+    for (const msg of msgs) {
+      const at = Date.parse(msg.dateAdded || '') || 0;
+      if (at < since || String(msg.messageType || msg.type || '').toUpperCase().indexOf('CALL') === -1) continue;
+      const dir = String(msg.direction || '').toLowerCase();
+      if (dir === 'outbound') return { via: 'HighLevel call', at: msg.dateAdded };
+      if (dir === 'inbound' && callFacts(msg).missed === false) return { via: 'they called in', at: msg.dateAdded };
+    }
+  }
+  const notes = await ghl(env, `/contacts/${enc(contactId)}/notes`, '2021-07-28').catch(() => ({ notes: [] }));
+  for (const n of notes.notes || []) {
+    if ((Date.parse(n.dateAdded || '') || 0) >= since && /^\s*Call logged from /i.test(stripHtml(String(n.body || '')))) return { via: 'desk call note', at: n.dateAdded };
+  }
+  return null;
+}
+// A follow-up booking (the closer's second call) is not a new booking for the setter to call.
+async function bkaIsFollowUp(env, a, contact) {
+  if (FOLLOWUP_TITLE.test(String(a.title || ''))) return true;
+  if ((contact.tags || []).some(t => String(t).toLowerCase() === HELD_TAG)) return true;
+  const r = await ghl(env, `/contacts/${enc(a.contactId)}/appointments`, '2021-07-28').catch(() => null);
+  const evs = (r && (r.events || r.appointments)) || [];
+  return evs.some(e => e.id !== a.id && !e.deleted && String(e.appointmentStatus || e.status || '').toLowerCase() === 'showed');
+}
+
+async function bookingAlertsSweep(env, opts = {}) {
+  const out = { ran: false, mode: bkaMode(env), bookings: 0, fresh: 0, waiting: 0, called: 0, alerts: 0, textAlerts: 0, held: 0, skipped: 0, errors: 0 };
+  if (out.mode === 'off' || !env.DB || !env.GHL_TOKEN || !env.GHL_LOCATION_ID) return { ...out, off: true };
+  const now = opts.now || Date.now();
+  await tfbTable(env);
+  const meta = {};
+  const metaRows = await env.DB.prepare("SELECT id, data FROM docs WHERE coll = 'bkalert_meta'").all().catch(() => ({ results: [] }));
+  for (const r of metaRows.results || []) { try { meta[r.id] = JSON.parse(r.data); } catch { /* skip */ } }
+  const mode = out.mode = bkaMode(env, meta);
+  if (mode === 'off') return { ...out, off: true };
+  const live = mode === 'on';
+  if (!opts.force && meta.last && now - Number(meta.last.at || 0) < BKA_EVERY_MS) return { ...out, throttled: true };
+  await bkaPut(env, 'bkalert_meta', 'last', { at: now });
+  out.ran = true;
+  const minutes = Math.max(5, Math.min(600, Number(env.ALERT_NO_CALL_MIN) || 60));
+  const daysOff = new Set(String(env.ALERT_DAYS_OFF || BKA_DAYS_OFF_DEFAULT).split(',').map(s => s.trim()).filter(Boolean));
+  const notes = [];
+  // look for the Slack contact (a read; it is only made when the first alert is sent)
+  if (!(meta.dest && meta.dest.contactId)) await bkaDest(env, meta, false).catch(e => { notes.push('dest: ' + String(e.message || e).slice(0, 120)); });
+
+  // a test post, asked for by a row in D1 (never by the caller)
+  if (meta.test && meta.test.want) {
+    await env.DB.prepare("DELETE FROM docs WHERE coll = 'bkalert_meta' AND id = 'test'").run();
+    try {
+      const id = await bkaSend(env, meta, 'TEST ALERT, please ignore', `TEST ALERT, please ignore. This is a test of the two new booking alerts (a confirmation text that fails, and a new booking nobody has called in ${minutes} minutes). No prospect was contacted. Sent ${bkaWhen(now)}.`);
+      out.test = 'sent'; notes.push('test sent ' + id);
+    } catch (e) { out.test = 'failed'; out.errors++; notes.push('test failed: ' + String(e.message || e).slice(0, 160)); }
+  }
+
+  const ids = (env.CALENDAR_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const cals = await Promise.all(ids.map(id => events(env, id, now - 60 * 60000, now + 16 * DAY)));
+  const appts = cals.flat().filter(a => a && a.id && a.contactId && bkaLive(a) && !isNaN(Date.parse(a.startTime)));
+  out.bookings = appts.length;
+  const recs = new Map();
+  const recRows = await env.DB.prepare("SELECT id, data FROM docs WHERE coll = 'bkalert' AND updated_at >= ?").bind(new Date(now - 12 * DAY).toISOString()).all();
+  for (const r of recRows.results || []) { try { recs.set(r.id, JSON.parse(r.data)); } catch { /* skip */ } }
+
+  // ---- 1a. new bookings: start their clock ----
+  let fresh = 0;
+  for (const a of appts) {
+    const key = 'call:' + a.id;
+    const start = Date.parse(a.startTime), booked = Date.parse(a.dateAdded || a.createdAt || '') || 0;
+    if (recs.has(key) || !booked || start <= now || now - booked > BKA_LOOKBACK_MS) continue;
+    if (fresh >= BKA_MAX_NEW) { out.held++; continue; }
+    fresh++;
+    try {
+      const rec = { contactId: a.contactId, apptId: a.id, bookedAt: new Date(booked).toISOString(), startAt: new Date(start).toISOString(), state: 'pending' };
+      if (FOLLOWUP_TITLE.test(String(a.title || ''))) { rec.state = 'skipped'; rec.why = 'follow-up booking'; }
+      else {
+        const c = await ghl(env, `/contacts/${enc(a.contactId)}`, '2021-07-28').then(r => r.contact || r);
+        rec.tz = bkaTz(c.timezone || BKA_ET);
+        const due = bkaDueAt(booked, rec.tz, minutes, daysOff);
+        if (!due) { rec.state = 'skipped'; rec.why = 'no open hours found'; }
+        else { rec.dueAt = new Date(due).toISOString(); if (due >= start) { rec.state = 'skipped'; rec.why = 'the call starts before the clock runs out'; } }
+      }
+      await bkaPut(env, 'bkalert', key, rec);
+      recs.set(key, rec);
+      out.fresh++;
+      if (rec.state === 'skipped') out.skipped++;
+    } catch (e) { out.errors++; notes.push('new: ' + String(e.message || e).slice(0, 120)); }
+  }
+
+  // ---- 1b. bookings whose clock has run out ----
+  const dueList = [...recs.entries()].filter(([k, r]) => k.indexOf('call:') === 0 && r.state === 'pending' && r.dueAt && Date.parse(r.dueAt) <= now)
+    .sort((p, q) => String(p[1].dueAt).localeCompare(String(q[1].dueAt)));
+  out.waiting = [...recs.entries()].filter(([k, r]) => k.indexOf('call:') === 0 && r.state === 'pending').length - dueList.length;
+  let did = 0;
+  for (const [key, rec] of dueList) {
+    if (did >= BKA_MAX_DUE) { out.held++; continue; }
+    did++;
+    try {
+      const a = appts.find(x => x.id === rec.apptId);
+      if (!a || Date.parse(a.startTime) <= now) { rec.state = 'gone'; rec.why = a ? 'the call has started' : 'cancelled or moved off the calendar'; }
+      else {
+        const hit = await bkaCalled(env, rec.contactId, Date.parse(rec.bookedAt) - BKA_CALL_BEFORE_MS);
+        if (hit) { rec.state = 'called'; rec.via = hit.via; rec.calledAt = hit.at; out.called++; }
+        else {
+          const c = await ghl(env, `/contacts/${enc(rec.contactId)}`, '2021-07-28').then(r => r.contact || r);
+          if (await bkaIsFollowUp(env, a, c)) { rec.state = 'skipped'; rec.why = 'follow-up booking'; }
+          else {
+            const name = bkaName(c), phone = bkaPhone(c.phone);
+            const subject = `NO CALL IN ${minutes} MIN: ${name}${phone ? ' ' + phone : ''}`;
+            const text = `${name} booked a call for ${bkaWhen(Date.parse(a.startTime))} and nobody has called them yet. They booked ${bkaWhen(Date.parse(rec.bookedAt))}, and ${minutes} minutes of shift time have passed. Call them now, then log the call on the Setter Desk.${phone ? ' Phone: ' + phone : ' No phone number is on their contact.'}`;
+            if (live) { rec.emailId = await bkaSend(env, meta, subject, text); rec.state = 'alerted'; }
+            else rec.state = 'dry';
+            rec.alertedAt = new Date(now).toISOString();
+            out.alerts++;
+          }
+        }
+      }
+      if (rec.state === 'skipped' || rec.state === 'gone') out.skipped++;
+      await bkaPut(env, 'bkalert', key, rec);
+    } catch (e) {
+      out.errors++; notes.push('due: ' + String(e.message || e).slice(0, 120));
+      rec.tries = Number(rec.tries || 0) + 1;
+      if (rec.tries >= BKA_MAX_TRIES) { rec.state = 'error'; rec.why = String(e.message || e).slice(0, 160); }
+      await bkaPut(env, 'bkalert', key, rec).catch(() => null);
+    }
+  }
+
+  // ---- 2. automatic texts that failed, to people with a call booked ----
+  try {
+    const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, startDate: new Date(now - BKA_TEXT_MAX_AGE_MS).toISOString(), endDate: new Date(now + 60000).toISOString(), limit: '500', sortOrder: 'asc' });
+    const ex = await ghl(env, `/conversations/messages/export?${q}`, '2021-04-15');
+    const msgs = (ex.messages || []).filter(tfbIsText);
+    const bad = m => /fail|undeliver/i.test(String(m.status || ''));
+    let failed = msgs.filter(m => String(m.direction) === 'outbound' && bad(m) && String(m.source || '') !== 'app' && !recs.has('txt:' + m.id));
+    if (failed.length) {
+      const fb = new Map(), ours = new Set();
+      const fbRows = await env.DB.prepare("SELECT id, data FROM docs WHERE coll = 'textfb' AND updated_at >= ?").bind(new Date(now - 4 * BKA_TEXT_MAX_AGE_MS).toISOString()).all().catch(() => ({ results: [] }));
+      for (const r of fbRows.results || []) { try { const d = JSON.parse(r.data); fb.set(r.id, d); if (d.smsId) ours.add(d.smsId); } catch { /* skip */ } }
+      failed = failed.filter(m => !ours.has(m.id)); // our own SMS backups are reported with the text they stood in for
+      let sent = 0;
+      for (const m of failed) {
+        const key = 'txt:' + m.id;
+        const at = Date.parse(m.dateAdded) || now, age = now - at;
+        if (age < BKA_TEXT_MIN_AGE_MS) { out.held++; continue; }
+        // their next live call: one that is still ahead, or began in the last 15 minutes
+        const a = appts.filter(x => x.contactId === m.contactId && Date.parse(x.startTime) > now - 15 * 60000).sort((p, q2) => Date.parse(p.startTime) - Date.parse(q2.startTime))[0];
+        if (!a) { await bkaPut(env, 'bkalert', key, { contactId: m.contactId, failedAt: m.dateAdded, state: 'skipped', why: 'no upcoming call' }); out.skipped++; continue; }
+        const d = fb.get(m.id);
+        const sms = d && d.smsId ? msgs.find(x => x.id === d.smsId) : null;
+        if ((!d || d.state === 'sending') && age < BKA_TEXT_WAIT_MS) { out.held++; continue; }
+        if (sent >= BKA_MAX_TEXT) { out.held++; continue; }
+        sent++;
+        let backup = '', act = '';
+        if (d && d.state === 'sent' && sms && bad(sms)) { backup = 'The SMS backup with the same words failed too, so they have not had this text.'; act = 'Call or text them so they know about their call.'; }
+        else if (d && d.state === 'sent') backup = `The same words went out by SMS from ${bkaPhone(env.SMS_FROM_NUMBER || TFB_FROM_DEFAULT)}${sms ? ' at ' + bkaClock(Date.parse(sms.dateAdded) || now) : ''}.`;
+        else if (d && d.state === 'skipped' && /later text/i.test(String(d.why || ''))) backup = 'No SMS backup went out, because a later text did reach them.';
+        else if (d && d.state === 'skipped') { backup = `No SMS backup went out (${clip(String(d.why || 'skipped'), 80)}), so they have not had this text.`; act = 'Call or text them so they know about their call.'; }
+        else if (d && d.state === 'error') { backup = 'The SMS backup could not be sent, so they have not had this text.'; act = 'Call or text them so they know about their call.'; }
+        else { backup = 'The SMS backup has not picked it up, so they may not have had this text.'; act = 'Call or text them so they know about their call.'; }
+        const booked = Date.parse(a.dateAdded || a.createdAt || '') || 0;
+        const isConfirm = booked && at >= booked - 60000 && at - booked <= BKA_CONFIRM_WINDOW_MS;
+        const rec = { contactId: m.contactId, apptId: a.id, failedAt: m.dateAdded, kind: isConfirm ? 'confirmation' : 'text', backup: d ? d.state : 'none', smsFailed: !!(sms && bad(sms)) };
+        try {
+          const c = await ghl(env, `/contacts/${enc(m.contactId)}`, '2021-07-28').then(r => r.contact || r);
+          const name = bkaName(c), phone = bkaPhone(c.phone);
+          const subject = `${isConfirm ? 'CONFIRMATION TEXT FAILED' : 'TEXT TO BOOKED LEAD FAILED'}: ${name}${phone ? ' ' + phone : ''}`;
+          const words = clip(stripHtml(String(m.body || '')), 90);
+          const text = `${isConfirm ? 'The booking confirmation text' : 'An automatic text'} to ${name} did not deliver at ${bkaClock(at)}. ${backup}${act ? ' ' + act : ''} Their call is ${bkaWhen(Date.parse(a.startTime))}.${words ? ' The text began: "' + words + '"' : ''}${phone ? ' Phone: ' + phone : ''}`;
+          if (live) { rec.emailId = await bkaSend(env, meta, subject, text); rec.state = 'alerted'; }
+          else rec.state = 'dry';
+          rec.alertedAt = new Date(now).toISOString();
+          await bkaPut(env, 'bkalert', key, rec);
+          out.textAlerts++;
+        } catch (e) { out.errors++; notes.push('text: ' + String(e.message || e).slice(0, 120)); }
+      }
+    }
+  } catch (e) { out.errors++; notes.push('texts: ' + String(e.message || e).slice(0, 120)); }
+
+  await bkaPut(env, 'bkalert_meta', 'run', { ...out, at: new Date(now).toISOString(), dest: !!(meta.dest && meta.dest.contactId), notes: notes.slice(0, 6) });
+  return out;
+}
+// GET /voice/booking-alerts: runs the two checks (at most once every 4 minutes). Answers counts only.
+async function bookingAlertsRoute(request, env, url) {
+  let r;
+  try { r = await bookingAlertsSweep(env); }
+  catch (e) {
+    r = { ran: true, mode: bkaMode(env), failed: true };
+    if (env.DB) await bkaPut(env, 'bkalert_meta', 'run', { failed: true, at: new Date().toISOString(), notes: [String(e.message || e).slice(0, 200)] }).catch(() => null);
+  }
+  return json({ ran: !!r.ran, mode: r.mode, off: !!r.off, throttled: !!r.throttled, failed: !!r.failed, bookings: r.bookings || 0, fresh: r.fresh || 0, waiting: r.waiting || 0, called: r.called || 0, alerts: r.alerts || 0, textAlerts: r.textAlerts || 0, held: r.held || 0, skipped: r.skipped || 0, errors: r.errors || 0 });
+}
+
 async function guardedSend(env, contactId, body, user, opts = {}) {
   const channel = String(body.channel || '');
   if (channel === 'text') return textSend(env, contactId, body, user, opts);
@@ -2381,6 +2725,7 @@ async function voiceRoute(request, env, url) {
   if (which0 === 'postcall' || which0 === 'digest') return voiceLog(request, env, url, which0);
   if (which0 === 'dial') return voiceDial(request, env, url);
   if (which0 === 'text-fallback') return textFallbackRoute(request, env, url); // v3.2.0: SMS backup for blocked iMessages
+  if (which0 === 'booking-alerts') return bookingAlertsRoute(request, env, url); // v3.11.0: Slack alerts (failed text, no call in 60 minutes)
   if (which0 === 'inbound') return voiceInbound(request, env, url);
   if (which0 === 'reply') return voiceReply(request, env, url);
   if (which0 === 'cc-read') return ccRead(request, env); // v3.5.2: read-only HighLevel relay for the Command Center

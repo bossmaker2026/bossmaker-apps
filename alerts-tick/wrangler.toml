@@ -1,0 +1,9 @@
+# bm-alerts-tick: the 5-minute timer for the Setter Desk booking alerts. Deployed by hand (wrangler deploy, or the
+# Cloudflare API), not by a GitHub action. No bindings, no secrets.
+name = "bm-alerts-tick"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[triggers]
+crons = ["*/5 * * * *"]
