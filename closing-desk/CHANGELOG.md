@@ -1,5 +1,15 @@
 # Closing Desk changelog
 
+## 6.8.3 (Dec 22, 2026)
+Errol, Dec 22: Fill from recording failed on Yolanda Brumfield's Fathom link ("Fathom answered 403 for that link"), and "tighten what counts for that pillar in Closing Desk" (the Money pillar). 6.8.2 stays on branch rollback-closing-desk-6.8.2.
+- Why the link failed: the link was fine. Since about Dec 17 Fathom answers 403 when the desk's server asks for a share page. The desk's code for reading the page had not changed since Dec 12, and links worked through Dec 16. Every scored call since Dec 18 was scored from a pasted transcript.
+- A pasted share link is now read through Fathom's own API when the desk has the Fathom API key (Cloudflare secret FATHOM_API_KEY, from Fathom > Settings > API Access). The desk finds the recording that owns the link and reads its transcript there. With that key the desk also finds a call's recording by itself, as built in 6.0.0. Without the key the desk still tries the share page, and when Fathom refuses it says so plainly: the link is fine, paste the transcript.
+- A pasted transcript now wins over the link. Before, a transcript pasted while the link was still in the box was ignored and the same error came back. The link stays saved on the score.
+- "Paste a transcript instead" opens by itself when the link could not be read.
+- Write my follow-up no longer fails on the same 403: when Fathom will not give the recording, it is written from what the desk heard live.
+- Money pillar ("I know whether this is a cash issue or a decision."). Old rule: the model ticked it when it judged the prospect had covered that sentence, on any words. In the desk's records, all five real calls where it ticked itself did so on words with nothing about money in them, or only a price repeated back. New rule: it ticks only when the prospect's own words say where the money stands (they have it or say how they would pay, they do not have it or cannot afford it, or money is not what stops them), and the words quoted as proof must themselves be about money. Having decided, wanting it, struggling or timing does not count. The closer can still tick it by hand.
+- The other six pillars, their wording on the desk and the questions are unchanged. Nothing is sent to the prospect.
+
 ## 6.8.2 (Dec 20, 2026)
 Same ask as 6.8.1. 6.8.1 stays on branch rollback-closing-desk-6.8.1.
 - When the desk marks a call showed, no-show or cancelled, it now tells HighLevel not to treat the change as a new booking (toNotify false). Before, HighLevel re-ran the booking workflow (WF2) on every desk mark. WF2 then set the call back to confirmed a few minutes later and, for Reginald Walton on Dec 17, re-sent his booking confirmation email and iMessage. That is how Joel Phillips (Dec 10) and Reginald (Dec 16) lost their marks.

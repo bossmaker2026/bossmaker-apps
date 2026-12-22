@@ -448,7 +448,7 @@
     var tr = String(c.transcript || ''), url = c.recording && c.recording.url;
     if (!url && tr.length < 300) { CD.toast('Add the Fathom link in the Recording box first'); return; }
     c.fuBusy = true; c.fuErr = ''; CD.render();
-    var body = { url: url || '', transcript: url ? '' : tr, prospect: { name: c.prospect.name, background: c.prospect.background, role: c.prospect.role }, closer: c.closer || S.closer, closerPhone: myPhone(),
+    var body = { url: url || '', transcript: tr /* v6.8.3: always sent, so the follow-up can be written from what the desk heard when Fathom will not give the recording */, prospect: { name: c.prospect.name, background: c.prospect.background, role: c.prospect.role }, closer: c.closer || S.closer, closerPhone: myPhone(),
       outcome: c.outcomeLabel || c.outcome, objection: c.objection, nextStep: c.followUp && c.followUp.what, nextDate: c.followUp && c.followUp.date ? CD.fmtWhen(c.followUp.date) : '', desk: deskNotes(c), payLink: payLinkFor(c) };
     CD.api('/api/followup-draft', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
       c.fuDraft = { v: j.v || '', text: j.text || '', subject: j.subject || '', email: j.email || '', read: j.read || '', references: j.references || [], payLink: j.payLink || '', warnings: j.warnings || [], source: j.source || '', at: new Date().toISOString() };

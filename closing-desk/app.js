@@ -185,7 +185,7 @@
         item('Classic view (old desk)', 'The previous desk, everything on one screen', function () { setView('classic'); })) : null);
   }
   function header() {
-    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.8.2</span>' })];
+    var c = S.screen !== 'home' && S.screen !== 'results' && S.screen !== 'coach' && S.screen !== 'practice' ? CD.cur() : null, kids = [h('div', { class: 'brand', html: 'BOSS MAKER <span>CLOSING DESK</span> <span class="faint" style="font-weight:600">V6.8.3</span>' })];
     if (c && S.screen === 'live') {
       var t = h('span', { class: 'timer' }); var upd = function () { var ms = CD.elapsed(c), m = Math.floor(ms / 60000), s = Math.floor(ms / 1000) % 60; t.textContent = ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }; upd();
       clearInterval(CD._tick); CD._tick = setInterval(upd, 1000);
@@ -637,7 +637,7 @@
     if (!c.followUp.what) fields.push({ key: 'followUp.what', label: 'Agreed next step', kind: 'text' });
     if (!c.followUp.date) fields.push({ key: 'followUp.date', label: 'Follow-up call date and time', kind: 'datetime' });
     var body = { fields: fields, known: { Name: c.prospect.name, Background: c.prospect.background }, closer: c.closer, callType: c.type };
-    if (transcript) body.transcript = transcript; else body.url = c.recording.url;
+    if (transcript) { body.transcript = transcript; if (c.recording.url && !found) body.url = c.recording.url; /* v6.8.3: a pasted transcript wins over the link; the link is kept on the score */ } else body.url = c.recording.url;
     if (found) { body.url = found.url; body.title = found.title; body.date = found.date; }
     c.recBusy = true; c.recErr = ''; c.recNote = ''; R();
     return CD.api('/api/recording', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) {
@@ -675,8 +675,8 @@
       var rec = h('div', { class: 'card' }, h('div', { class: 'label', text: 'Recording' }), h('div', { class: 'small faint', text: f.off ? 'Paste the Fathom share link. The recording fills what is still blank and scores the call. You check each line before it is kept.' : 'The desk finds this call\'s Fathom recording by itself a few minutes after the call and fills what is still blank. You check each line before it is kept. You can also paste the share link.' }),
         !f.off && !f.done && !(c.recording.score) ? h('div', { class: 'row small', style: 'margin-top:6px' }, h('span', { class: 'muted', text: f.note || 'Not looked yet.' }), h('button', { class: 'btn sm', disabled: f.busy || c.recBusy, onclick: function () { fathomFind(c, true); } }, f.busy ? 'Looking…' : 'Find it now')) : f.done && f.note ? h('div', { class: 'small', style: 'margin-top:6px;color:var(--green)', text: f.note }) : null,
         h('div', { class: 'row', style: 'margin-top:8px' }, h('input', { style: 'flex:1;min-width:220px', value: c.recording.url || '', placeholder: 'https://fathom.video/share/…', oninput: function (e) { c.recording.url = e.target.value.trim(); CD.save(c); } }),
-          h('button', { class: 'btn primary', disabled: c.recBusy, onclick: function () { if (!c.recording.url && ta.value.trim().length < 200) { CD.toast('Add the link or paste the transcript'); return; } runRecording(c, c.recording.url ? '' : ta.value); } }, c.recBusy ? 'Reading…' : 'Fill from recording')),
-        h('details', null, h('summary', { text: 'Paste a transcript instead' }), h('div', { class: 'in' }, ta)),
+          h('button', { class: 'btn primary', disabled: c.recBusy, onclick: function () { var pasted = ta.value.trim().length >= 200; if (!c.recording.url && !pasted) { CD.toast('Add the link or paste the transcript'); return; } runRecording(c, pasted ? ta.value : ''); } }, c.recBusy ? 'Reading…' : 'Fill from recording')),
+        h('details', { open: !!c.recErr }, h('summary', { text: 'Paste a transcript instead' }), h('div', { class: 'in' }, ta)), // v6.8.3: opens by itself when the link could not be read
         c.recErr ? h('div', { class: 'banner red', style: 'margin-top:8px', text: c.recErr }) : null,
         !c.recErr && !c.recBusy && c.recNote ? h('div', { class: 'banner green', style: 'margin-top:8px', text: c.recNote }) : null);
       var keys = Object.keys(c.sug || {});

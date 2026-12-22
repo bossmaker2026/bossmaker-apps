@@ -10,6 +10,9 @@
 //   ALLOWED_EMAILS            comma list of people allowed to use the API, e.g. owner@example.com
 //   TIME_ZONE                 America/New_York  (which "day" the call list uses)
 //   ANTHROPIC_API_KEY (secret) for "Fill from recording" (reads a Fathom transcript, fills blank desk fields, scores the call)
+//   FATHOM_API_KEY  (secret, optional) Fathom > Settings > API Access. With it the desk finds a call's recording by itself
+//                   (v6.0.0) and reads a pasted share link through Fathom's API (v6.8.3). Without it a pasted link only
+//                   works while Fathom lets the desk's server open share pages, which it stopped doing around Dec 17, 2026.
 //   DB              (binding, optional) D1 database, same one as the Setter Desk (bm-setter-store): closer scores land in it
 //   AI              (binding, optional) Workers AI: transcribes the live call for the pillars (V5.1). Without it the desk
 //                   falls back to the browser's own speech recognition (the closer's mic only).
@@ -855,8 +858,14 @@ async function followupDraft(request, env, user) {
   if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set on this Pages project.' }, 500);
   const b = await request.json().catch(() => ({}));
   let source;
-  if (b.url && /fathom\.video\/share\//.test(String(b.url))) source = await fathomTranscript(String(b.url));
-  else if (b.transcript && String(b.transcript).trim().length > 300) source = { kind: 'text', title: '', date: '', text: String(b.transcript) };
+  // v6.8.3: when Fathom will not give the recording, the follow-up is written from what the desk heard live (sent along
+  // by the desk) instead of failing.
+  const heardText = b.transcript && String(b.transcript).trim().length > 300 ? String(b.transcript) : '';
+  if (b.url && /fathom\.video\/share\//.test(String(b.url))) {
+    try { source = await fathomTranscript(String(b.url), env); }
+    catch (e) { if (!heardText) throw e; source = { kind: 'text', title: '', date: '', text: heardText }; }
+  }
+  else if (heardText) source = { kind: 'text', title: '', date: '', text: heardText };
   else return json({ error: 'Add the Fathom link (or paste the transcript) first, so the follow-up is written from this call.' }, 400);
   const p = b.prospect || {}, desk = b.desk && typeof b.desk === 'object' ? b.desk : {};
   const first = String(p.name || '').trim().split(/\s+/)[0] || '';
@@ -1011,7 +1020,7 @@ async function fathomFind(request, env, url) {
   }
   if (!best) return json({ configured: true, found: false });
   const m = best.m;
-  const text = (m.transcript || []).map(t => (t.timestamp ? '[' + t.timestamp + '] ' : '') + ((t.speaker && t.speaker.display_name) || 'Speaker') + ': ' + t.text).join('\n');
+  const text = fathomLines(m.transcript);
   return json({ configured: true, found: true, match: ['', 'name', 'email', 'meet'][best.sc], url: m.share_url || m.url || '', title: m.title || m.meeting_title || '', date: m.recording_start_time || m.created_at || '', transcript: text, ready: text.length > 200 });
 }
 
@@ -1022,7 +1031,7 @@ async function recording(request, env, user) {
   const fields = Array.isArray(body.fields) ? body.fields.filter(f => f && f.key && f.label).slice(0, 80) : [];
   let source;
   if (body.url && body.transcript && String(body.transcript).trim().length > 200) source = { kind: 'fathom', title: String(body.title || ''), date: String(body.date || ''), text: String(body.transcript) }; // v6.0.0: found through the Fathom API
-  else if (body.url) source = await fathomTranscript(String(body.url));
+  else if (body.url) source = await fathomTranscript(String(body.url), env);
   else if (body.transcript && String(body.transcript).trim().length > 200) source = { kind: 'pasted', title: '', date: '', text: String(body.transcript) };
   else return json({ error: 'Send a Fathom share link or paste the transcript.' }, 400);
   const known = body.known && typeof body.known === 'object' ? body.known : {};
@@ -1095,7 +1104,7 @@ async function rescore(request, env, parts, user) {
     for (const r of results || []) { const d = JSON.parse(r.data); if (d.recording && d.recording.url === link) { callRow = { id: r.id, data: d }; break; } }
   } catch (e) { callRow = null; }
   let source;
-  try { source = await fathomTranscript(link); }
+  try { source = await fathomTranscript(link, env, { date: doc.date }); } // v6.8.3: through the Fathom API when the desk has the key
   catch (e) { return json({ id, status: 'error', error: e.message }, 200); }
   const typeHint = callRow ? callRow.data.type : '';
   const { input, data } = await askClaude(env, { fields: [], known: { Name: doc.prospect || '' }, closer: doc.closer, typeHint, source });
@@ -1127,15 +1136,76 @@ async function rescore(request, env, parts, user) {
   return json({ id, status, score: doc, call: callRow ? callRow.id : null });
 }
 
-// Fathom share page -> transcript text. The page carries a data-page JSON with copyTranscriptUrl; that URL returns
-// {html, plain_text} without a login as long as the share link is valid.
-async function fathomTranscript(link) {
-  const m = link.match(/https?:\/\/(?:www\.)?fathom\.video\/share\/([A-Za-z0-9_-]{8,})/);
-  if (!m) { const e = new Error('Only Fathom share links work here (https://fathom.video/share/...). For a Zoom recording, paste the transcript text instead.'); e.status = 400; throw e; }
-  const shareUrl = 'https://fathom.video/share/' + m[1];
-  const page = await fetch(shareUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) BossMakerDesk/1.0', Accept: 'text/html' } });
+// Fathom share link -> transcript text.
+// v6.8.3: since about Dec 17, 2026 Fathom answers 403 when the desk's server (Cloudflare) asks for a share page, so the
+// old way of reading the page stopped working for every link. Order now:
+//   1. With the secret FATHOM_API_KEY: find the recording that owns this share link through Fathom's own API and read its
+//      transcript there (fathomByShare). This is the route Fathom supports.
+//   2. Otherwise, or when the API does not know the link: read the share page as before (it still works when Fathom lets
+//      the desk's server in). The page carries a data-page JSON with copyTranscriptUrl; that URL returns {html, plain_text}.
+// When both fail the error says plainly that the link is fine and to paste the transcript.
+// hint: { date?: 'YYYY-MM-DD' of the call } narrows the API search for older calls (re-scoring).
+const FATHOM_API = 'https://api.fathom.ai/external/v1';
+const FATHOM_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+function fathomShareToken(link) {
+  const m = String(link || '').match(/https?:\/\/(?:www\.)?fathom\.video\/share\/([A-Za-z0-9_-]{8,})/);
+  return m ? m[1] : '';
+}
+function fathomLines(transcript) {
+  return (Array.isArray(transcript) ? transcript : []).map(t => (t.timestamp ? '[' + t.timestamp + '] ' : '') + ((t.speaker && t.speaker.display_name) || 'Speaker') + ': ' + (t.text || '')).join('\n');
+}
+// Looks through the account's recent meetings for the one whose share link is this one. Returns null when the API has no
+// such meeting or no transcript yet; throws only when Fathom refuses the key itself.
+async function fathomByShare(env, token, hint) {
+  const headers = { 'X-Api-Key': env.FATHOM_API_KEY };
+  const day = hint && /^\d{4}-\d{2}-\d{2}/.test(String(hint.date || '')) ? Date.parse(String(hint.date).slice(0, 10) + 'T00:00:00Z') : 0;
+  // first the likely days (the call's own day, or the last three days), then the last 90 days
+  const windows = day ? [[day - 2 * 86400000, day + 3 * 86400000], [Date.now() - 90 * 86400000, 0]] : [[Date.now() - 3 * 86400000, 0], [Date.now() - 90 * 86400000, 0]];
+  for (let w = 0; w < windows.length; w++) {
+    let cursor = '';
+    for (let page = 0; page < (w === 0 ? 3 : 12); page++) {
+      const q = new URLSearchParams({ created_after: new Date(windows[w][0]).toISOString() });
+      if (windows[w][1]) q.set('created_before', new Date(windows[w][1]).toISOString());
+      if (cursor) q.set('cursor', cursor);
+      const r = await fetch(FATHOM_API + '/meetings?' + q, { headers });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401 || r.status === 403) { const e = new Error('Fathom did not accept the desk\'s API key (' + r.status + ').'); e.status = 502; throw e; }
+      if (!r.ok) return null;
+      const hit = (d.items || []).find(m => fathomShareToken(m.share_url) === token);
+      if (hit) {
+        const tr = await fetch(FATHOM_API + '/recordings/' + encodeURIComponent(hit.recording_id) + '/transcript', { headers });
+        const tj = await tr.json().catch(() => ({}));
+        const text = tr.ok ? fathomLines(tj.transcript) : '';
+        if (text.length < 200) return { notReady: true, title: hit.title || hit.meeting_title || '' };
+        return { kind: 'fathom', via: 'api', title: hit.title || hit.meeting_title || '', date: String(hit.recording_start_time || hit.created_at || '').slice(0, 10), text };
+      }
+      cursor = d.next_cursor || '';
+      if (!cursor) break;
+    }
+  }
+  return null;
+}
+async function fathomTranscript(link, env, hint) {
+  const token = fathomShareToken(link);
+  if (!token) { const e = new Error('Only Fathom share links work here (https://fathom.video/share/...). For a Zoom recording, paste the transcript text instead.'); e.status = 400; throw e; }
+  const shareUrl = 'https://fathom.video/share/' + token;
+  let apiNote = '';
+  if (env && env.FATHOM_API_KEY) {
+    try {
+      const viaApi = await fathomByShare(env, token, hint);
+      if (viaApi && viaApi.text) return viaApi;
+      apiNote = viaApi && viaApi.notReady ? ' Fathom has the call but its transcript is not ready yet.' : ' The desk did not find this link among the Fathom recordings it can see.';
+    } catch (e) { apiNote = ' ' + e.message; }
+  }
+  const refused = status => {
+    const e = new Error(status === 403 || status === 429
+      ? `Fathom would not hand this recording to the desk (it answered ${status}). The link itself is fine.${apiNote} Paste the transcript instead: open "Paste a transcript instead", paste it, and press Fill from recording again.`
+      : `Fathom answered ${status} for that link. Is the share link still valid?${apiNote}`);
+    e.status = 502; e.fathomStatus = status; return e;
+  };
+  const page = await fetch(shareUrl, { headers: { 'User-Agent': FATHOM_UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' } });
   const html = await page.text();
-  if (!page.ok) { const e = new Error(`Fathom answered ${page.status} for that link. Is the share link still valid?`); e.status = 502; throw e; }
+  if (!page.ok) throw refused(page.status);
   const dp = html.match(/data-page="([^"]+)"/);
   let props = null;
   if (dp) { try { props = JSON.parse(decodeEntities(dp[1])).props; } catch { props = null; } }
@@ -1144,13 +1214,13 @@ async function fathomTranscript(link) {
     const cm = html.match(/https:\/\/fathom\.video\/calls\/\d+\/copy_transcript\?token=[A-Za-z0-9_-]+/);
     copyUrl = cm ? cm[0] : '';
   }
-  if (!copyUrl) { const e = new Error('Fathom page loaded but no transcript link was found (the share may need a sign-in).'); e.status = 502; throw e; }
-  const tr = await fetch(copyUrl, { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) BossMakerDesk/1.0', Referer: shareUrl } });
+  if (!copyUrl) { const e = new Error('Fathom page loaded but no transcript link was found (the share may need a sign-in).' + apiNote + ' Paste the transcript instead.'); e.status = 502; throw e; }
+  const tr = await fetch(copyUrl, { headers: { Accept: 'application/json', 'User-Agent': FATHOM_UA, Referer: shareUrl } });
   const tj = await tr.json().catch(() => ({}));
   const text = (tj.plain_text && String(tj.plain_text).trim()) || (tj.html ? stripHtml(String(tj.html)) : '');
   if (!tr.ok || text.length < 200) { const e = new Error(`Fathom transcript not available (${tr.status}). Open the share page, Transcript tab, copy it and paste it into the notes instead.`); e.status = 502; throw e; }
   const call = (props && props.call) || {};
-  return { kind: 'fathom', title: call.title || '', date: (call.started_at || '').slice(0, 10), text };
+  return { kind: 'fathom', via: 'page', title: call.title || '', date: (call.started_at || '').slice(0, 10), text };
 }
 
 function decodeEntities(s) {
@@ -1605,6 +1675,16 @@ function accessExp(request) {
 //                                    fields?:[{key,label,choices?}] }   (v5.7.0: the desk fields still open)
 //                            Returns { found:[{id, quote}], next: id, fill: {key: value} }.
 const LIVE_MODEL = 'claude-haiku-5-5';
+// v6.8.3 (Errol, Dec 22: "tighten what counts for that pillar"): the Money pillar turned green on words that say nothing
+// about money ("I've decided and have been struggling with doing this", Yolanda Brumfield's call). Two checks, for this
+// pillar only; the other six are untouched and the wording shown on the desk (data.js) stays as it is.
+//   1. The rule below is added to the pillar's test in what the model reads.
+//   2. The words the model quotes as proof must themselves be about money (MONEY_WORDS), or the tick is dropped.
+const PILLAR_RULES = {
+  money: 'Counts only if the prospect\'s own words say where the money stands: they have it or say how they would pay, they do not have it or cannot afford it, or money is not what stops them. Having decided, wanting it, struggling or timing does not count.',
+};
+const MONEY_WORDS = /\$\s?\d|\b\d+(?:\.\d+)?\s?k\b|\b(?:money|cash|funds?|funded|funding|afford\w*|pay|pays|paid|paying|payments?|savings?|saved|credit|cards?|amex|visa|loans?|borrow\w*|financ\w*|budget\w*|invest\w*|capital|401\s?k|dollars?|bucks|grand|bank|debts?|income|salary|paycheck|broke|price\w*|cost\w*|expens\w*|spend\w*|spent|resources?|pocket|deposit|installments?|tight)\b/i;
+function pillarQuoteOk(id, quote) { return id !== 'money' || MONEY_WORDS.test(String(quote || '')); }
 async function live(request, env, parts, user) {
   if (request.method === 'GET' && parts[2] === 'caps') return json({ call: !!env.AI, assist: !!env.ANTHROPIC_API_KEY });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -1620,7 +1700,8 @@ async function live(request, env, parts, user) {
   if (parts[2] === 'assist') {
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set.' }, 503);
     const b = await request.json().catch(() => ({}));
-    const beliefs = (Array.isArray(b.beliefs) ? b.beliefs : []).slice(0, 12).map(x => ({ id: String(x.id).slice(0, 30), label: String(x.label).slice(0, 40), test: String(x.test).slice(0, 300) }));
+    const beliefs = (Array.isArray(b.beliefs) ? b.beliefs : []).slice(0, 12).map(x => ({ id: String(x.id).slice(0, 30), label: String(x.label).slice(0, 40), test: String(x.test).slice(0, 300) }))
+      .map(x => PILLAR_RULES[x.id] ? Object.assign(x, { test: x.test + ' ' + PILLAR_RULES[x.id] }) : x); // v6.8.3: stricter Money rule
     const heard = new Set((b.heard || []).map(String)), skip = new Set((b.skip || []).map(String));
     const open = beliefs.filter(x => !heard.has(x.id));
     // v5.7.0 (Errol, Dec 15): fill the desk fields as the answers are heard, so everything is filled by the pitch.
@@ -1668,7 +1749,7 @@ async function live(request, env, parts, user) {
       use = { input: inp };
     }
     use.input = use.input || {};
-    const found = (Array.isArray(use.input.found) ? use.input.found : []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id)).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
+    const found = (Array.isArray(use.input.found) ? use.input.found : []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id) && pillarQuoteOk(f.id, f.quote)).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
     const fill = {}, got = use.input.fill || {};
     for (const f of fields) {
       const raw = got[f.key], v = (raw == null ? '' : typeof raw === 'object' ? Object.values(raw).filter(x => typeof x === 'string').join(' ') : String(raw)).trim().slice(0, 400); // v6.0.2: no more "[object Object]"
