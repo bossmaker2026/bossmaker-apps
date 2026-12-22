@@ -22,7 +22,7 @@ globalThis.fetch = async (u, init = {}) => {
   if (p === '/contacts/search/duplicate') return J({ contact: world.slackContact && url.searchParams.get('email') === SLACK ? { id: world.slackContact } : null });
   if (p === '/contacts/' && method === 'POST') { const b = JSON.parse(init.body); posts.push({ kind: 'contact', b }); world.slackContact = 'slackC'; return J({ contact: { id: 'slackC' } }); }
   if (p === '/conversations/messages/export') return J({ messages: world.exportMsgs });
-  if (p === '/conversations/messages' && method === 'POST') { posts.push({ kind: 'UNEXPECTED', method, p }); return J({ messageId: 'x' }); }
+  if (p === '/conversations/messages' && method === 'POST') { const b = JSON.parse(init.body); posts.push(b.type === 'Email' && b.contactId === 'slackC' ? { kind: 'backup', b } : { kind: 'UNEXPECTED', method, p }); return J({ messageId: 'x' }); }
   // custom fields, and the Slack contact with its relay tag (the fake workflow posts the two fields and takes the tag off)
   if (p === '/locations/loc/customFields' && method === 'GET') return J({ customFields: world.fields });
   if (p === '/locations/loc/customFields' && method === 'POST') { const b = JSON.parse(init.body); const f = { id: 'fld' + (world.fields.length + 1), name: b.name, dataType: b.dataType, fieldKey: 'contact.' + b.name.toLowerCase().replace(/ /g, '_') }; world.fields.push(f); posts.push({ kind: 'field', b }); return J({ customField: f }); }
@@ -243,11 +243,22 @@ ok('T10a first alert goes', emails().length === 1 && rec('call:a1').state === 'a
 world.events.calA.push(appt('b1', 'cB', 90, 24 * 60));
 r = await run(env, NOW + 1000);
 ok('T10b while the tag is still on the Slack contact the next alert waits, and it costs no try', emails().length === 1 && rec('call:b1').state === 'pending' && !rec('call:b1').tries && r.held === 1 && r.errors === 0, JSON.stringify(r) + JSON.stringify(rec('call:b1')));
-await DB.prepare("UPDATE docs SET data = ? WHERE coll = 'bkalert_meta' AND id = 'relay'").bind(JSON.stringify({ at: Date.now() - 5 * min, stuck: 0 })).run();
+const relayRow = () => JSON.parse(DB.raw.prepare("SELECT data FROM docs WHERE coll='bkalert_meta' AND id='relay'").get().data);
+const ageRelay = async () => { const x = relayRow(); x.at = Date.now() - 5 * min; await DB.prepare("UPDATE docs SET data = ? WHERE coll = 'bkalert_meta' AND id = 'relay'").bind(JSON.stringify(x)).run(); };
+const backups = () => posts.filter(x => x.kind === 'backup');
+ok('T10b2 the alert words are kept until the relay is seen to have run', relayRow().done === false && /Avery/.test(relayRow().subject));
+await ageRelay();
 r = await run(env, NOW + 2000);
-ok('T10c after 4 minutes it goes anyway, and the stuck count shows it', emails().length === 2 && rec('call:b1').state === 'alerted' && JSON.parse(DB.raw.prepare("SELECT data FROM docs WHERE coll='bkalert_meta' AND id='relay'").get().data).stuck === 1);
+ok('T10c after 4 minutes with the tag still on, the first alert goes again by backup email and says why', backups().length === 1 && /Avery/.test(backups()[0].b.subject) && /did not run/.test(backups()[0].b.message) && r.relay === 'email', JSON.stringify(r));
+ok('T10d the tag is cleared, so the waiting alert goes to the relay in the same run', emails().length === 2 && rec('call:b1').state === 'alerted' && /Blair/.test(relayRow().subject));
+world.relayStuck = false; world.slackTags = []; // the workflow works again
+await ageRelay();
+r = await run(env, NOW + 3000);
+ok('T10e tag gone after 4 minutes: marked as run, no backup email, words dropped', r.relay === 'ran' && backups().length === 1 && relayRow().done === true && !relayRow().text, JSON.stringify(r) + JSON.stringify(relayRow()));
+r = await run(env, NOW + 4000);
+ok('T10f a finished relay is not checked again', !r.relay && backups().length === 1);
 
 // ---- T8: nothing in any run touched a prospect ----
-ok('T8 every write to HighLevel in all runs was on the Slack contact (its two fields and its relay tag) or making that contact or the two fields', !posts.some(x => x.kind === 'UNEXPECTED') && posts.every(x => x.kind === 'contact' || x.kind === 'field' || (x.kind === 'message' && x.b.type === 'Relay' && x.b.contactId === 'slackC')));
+ok('T8 every write to HighLevel in all runs was on the Slack contact (its two fields, its relay tag, a backup email to it) or making that contact or the two fields', !posts.some(x => x.kind === 'UNEXPECTED') && posts.every(x => x.kind === 'contact' || x.kind === 'field' || (x.kind === 'backup' && x.b.contactId === 'slackC') || (x.kind === 'message' && x.b.type === 'Relay' && x.b.contactId === 'slackC')));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

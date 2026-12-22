@@ -1350,12 +1350,14 @@ async function bkaDest(env, meta, create = true) {
   if (id) { meta.dest = { contactId: id, tail, made, at: new Date().toISOString() }; await bkaPut(env, 'bkalert_meta', 'dest', meta.dest); }
   return id;
 }
-// v3.12.0: how an alert reaches Slack. An email sent through HighLevel's API stays "Pending" on this account and never
-// arrives (seen Dec 22 on two test posts), so the alert goes the way the workflow alerts go: the server writes the
+// v3.12.0: how an alert reaches Slack. An email sent through HighLevel's API sits as "Pending" on this account for
+// about 10 minutes before it goes out (seen Dec 22 on two test posts), so the alert goes the way the workflow alerts go: the server writes the
 // alert's subject and words into two custom fields on the Slack contact (Slack Alert Subject, Slack Alert Body), then
 // adds the tag slack-alert-send. The HighLevel workflow "BM | Slack Alert Relay (Setter Desk)" starts on that tag,
 // emails those two fields to the channel's Slack address, and takes the tag off again. One relay at a time: while the
 // tag is still on the contact from the last alert (under 4 minutes), the next alert waits for the next run.
+// v3.12.1: 4 minutes after each alert the server looks once. If the tag is still on, the workflow did not run, so the
+// same alert goes out as a plain HighLevel email (it reaches Slack about 10 minutes later) and the tag is cleared.
 const BKA_RELAY_TAG = 'slack-alert-send';
 const BKA_FIELD_NAMES = { subject: 'Slack Alert Subject', body: 'Slack Alert Body' };
 const BKA_RELAY_BUSY_MS = 4 * 60 * 1000;
@@ -1389,11 +1391,50 @@ async function bkaSend(env, meta, subject, text) {
   const tagged = (c.tags || []).some(t => String(t).toLowerCase() === BKA_RELAY_TAG);
   const lastAt = Number((meta.relay && meta.relay.at) || 0);
   if (tagged && Date.now() - lastAt < BKA_RELAY_BUSY_MS) throw new BkaBusy('The Slack relay is still sending the last alert.');
-  await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ customFields: [{ id: f.subject, field_value: clip(subject, 140) }, { id: f.body, field_value: String(text).slice(0, 4000) }] }) });
+  subject = clip(subject, 140); text = String(text).slice(0, 4000);
+  await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ customFields: [{ id: f.subject, field_value: subject }, { id: f.body, field_value: text }] }) });
   await retag(env, contactId, BKA_RELAY_TAG);
-  meta.relay = { at: Date.now(), stuck: tagged ? Number((meta.relay && meta.relay.stuck) || 0) + 1 : 0 };
+  // v3.12.1: the words are kept until the relay is seen to have run, so a stuck relay can be sent again by email
+  meta.relay = { at: Date.now(), done: false, subject, text };
   await bkaPut(env, 'bkalert_meta', 'relay', meta.relay);
   return 'relay ' + new Date().toISOString();
+}
+// v3.12.1 backup. The plain HighLevel email (v3.11) does reach Slack, about 10 minutes after it is sent.
+async function bkaEmail(env, contactId, subject, text) {
+  const esc = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = `<p style="margin:0px; font-family:verdana,geneva,sans-serif; font-size:16px;">${esc}</p>`;
+  const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify({ type: 'Email', contactId, subject: clip(subject, 140), html, message: String(text) }) });
+  return r.messageId || r.id || 'sent';
+}
+// v3.12.1: 4 minutes after an alert went to the relay, look once. Tag gone = the workflow ran. Tag still on = the
+// workflow did not run (unpublished, changed, HighLevel slow): send the same alert by plain email and clear the tag.
+async function bkaRelayCheck(env, meta, now, notes) {
+  const r = meta.relay;
+  if (!r || r.done || !r.at || Date.now() - Number(r.at) < BKA_RELAY_BUSY_MS) return '';
+  const contactId = meta.dest && meta.dest.contactId;
+  if (!contactId) return '';
+  let state = 'ran';
+  try {
+    const c = await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28').then(x => x.contact || x);
+    const tagged = (c.tags || []).some(t => String(t).toLowerCase() === BKA_RELAY_TAG);
+    if (tagged) {
+      state = 'stuck';
+      if (r.subject && r.text) {
+        const id = await bkaEmail(env, contactId, r.subject, r.text + ' (Sent by backup email, because the HighLevel workflow "BM | Slack Alert Relay (Setter Desk)" did not run. Check that it is still published.)');
+        notes.push('relay stuck, backup email ' + id);
+        state = 'email';
+      }
+      await ghl(env, `/contacts/${enc(contactId)}/tags`, '2021-07-28', { method: 'DELETE', body: JSON.stringify({ tags: [BKA_RELAY_TAG] }) }).catch(() => null);
+    }
+  } catch (e) {
+    const tries = Number(r.tries || 0) + 1;
+    notes.push('relay check: ' + String(e.message || e).slice(0, 120));
+    if (tries < 3) { meta.relay = { ...r, tries }; await bkaPut(env, 'bkalert_meta', 'relay', meta.relay); return 'retry'; }
+    state = 'gave up';
+  }
+  meta.relay = { at: r.at, done: true, via: state, checked: now };
+  await bkaPut(env, 'bkalert_meta', 'relay', meta.relay);
+  return state;
 }
 // Has anyone called this person since `since`? -> { via, at } or null.
 async function bkaCalled(env, contactId, since) {
@@ -1454,6 +1495,10 @@ async function bookingAlertsSweep(env, opts = {}) {
   // look for the Slack contact (a read; it is only made when the first alert is sent)
   if (!(meta.dest && meta.dest.contactId)) await bkaDest(env, meta, false).catch(e => { notes.push('dest: ' + String(e.message || e).slice(0, 120)); });
   if (!(meta.fields && meta.fields.body)) await bkaFields(env, meta).catch(e => { notes.push('fields: ' + String(e.message || e).slice(0, 120)); });
+
+  // did the last alert's relay run? (v3.12.1)
+  const relayState = await bkaRelayCheck(env, meta, now, notes);
+  if (relayState) out.relay = relayState;
 
   // a test post, asked for by a row in D1 (never by the caller)
   if (meta.test && meta.test.want) {
