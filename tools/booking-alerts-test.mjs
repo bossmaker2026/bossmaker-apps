@@ -12,7 +12,7 @@ let DB = mkDB();
 const SLACK = 'booking-test-abc123@example-team.slack.com';
 const baseEnv = () => ({ DB, GHL_TOKEN: 't', GHL_LOCATION_ID: 'loc', CALENDAR_IDS: 'calA,calB', BOOKING_ALERTS: 'on', ALERT_SLACK_EMAIL: SLACK, SMS_FROM_NUMBER: '+13478010920' });
 let world, posts, calls;
-const reset = () => { world = { events: { calA: [], calB: [] }, contacts: {}, notes: {}, history: {}, msgs: {}, exportMsgs: [], slackContact: null }; posts = []; calls = []; };
+const reset = () => { world = { events: { calA: [], calB: [] }, contacts: {}, notes: {}, history: {}, msgs: {}, exportMsgs: [], slackContact: null, fields: [], slackTags: [], slackFields: {}, relayStuck: false }; posts = []; calls = []; };
 reset();
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (u, init = {}) => {
@@ -22,7 +22,20 @@ globalThis.fetch = async (u, init = {}) => {
   if (p === '/contacts/search/duplicate') return J({ contact: world.slackContact && url.searchParams.get('email') === SLACK ? { id: world.slackContact } : null });
   if (p === '/contacts/' && method === 'POST') { const b = JSON.parse(init.body); posts.push({ kind: 'contact', b }); world.slackContact = 'slackC'; return J({ contact: { id: 'slackC' } }); }
   if (p === '/conversations/messages/export') return J({ messages: world.exportMsgs });
-  if (p === '/conversations/messages' && method === 'POST') { const b = JSON.parse(init.body); posts.push({ kind: 'message', b }); return J({ messageId: 'em' + posts.length }); }
+  if (p === '/conversations/messages' && method === 'POST') { posts.push({ kind: 'UNEXPECTED', method, p }); return J({ messageId: 'x' }); }
+  // custom fields, and the Slack contact with its relay tag (the fake workflow posts the two fields and takes the tag off)
+  if (p === '/locations/loc/customFields' && method === 'GET') return J({ customFields: world.fields });
+  if (p === '/locations/loc/customFields' && method === 'POST') { const b = JSON.parse(init.body); const f = { id: 'fld' + (world.fields.length + 1), name: b.name, dataType: b.dataType, fieldKey: 'contact.' + b.name.toLowerCase().replace(/ /g, '_') }; world.fields.push(f); posts.push({ kind: 'field', b }); return J({ customField: f }); }
+  if (p === '/contacts/slackC' && method === 'GET') return J({ contact: { id: 'slackC', tags: world.slackTags.slice() } });
+  if (p === '/contacts/slackC' && method === 'PUT') { const b = JSON.parse(init.body); for (const cf of b.customFields || []) { const f = world.fields.find(x => x.id === cf.id); world.slackFields[f ? f.name : cf.id] = cf.field_value; } return J({}); }
+  if (p === '/contacts/slackC/tags' && method === 'DELETE') { const b = JSON.parse(init.body); world.slackTags = world.slackTags.filter(t => !b.tags.includes(t)); return J({}); }
+  if (p === '/contacts/slackC/tags' && method === 'POST') {
+    const b = JSON.parse(init.body);
+    if (b.tags.length !== 1 || b.tags[0] !== 'slack-alert-send') { posts.push({ kind: 'UNEXPECTED', method, p }); return J({}); }
+    posts.push({ kind: 'message', b: { type: 'Relay', contactId: 'slackC', subject: world.slackFields['Slack Alert Subject'], message: world.slackFields['Slack Alert Body'] } });
+    if (world.relayStuck) world.slackTags.push('slack-alert-send');
+    return J({});
+  }
   if (p === '/conversations/search') { const id = url.searchParams.get('contactId'); return J({ conversations: [{ id: 'cv-' + id }] }); }
   let m;
   if ((m = p.match(/^\/conversations\/cv-([^/]+)\/messages$/))) return J({ messages: { messages: world.msgs[m[1]] || [] } });
@@ -109,9 +122,9 @@ ok('T3j answered inbound call counts', st('j1') === 'called' && rec('call:j1').v
 ok('T3k missed inbound call and an old outbound call do not count -> alerted', st('k1') === 'alerted', st('k1'));
 ok('T3l cancelled appointment never gets a clock', rec('call:x1') === null);
 const em = emails();
-ok('T3m exactly two alert emails, both to the Slack contact only', em.length === 2 && em.every(x => x.b.type === 'Email' && x.b.contactId === 'slackC'), JSON.stringify(em.map(x => x.b.contactId)));
+ok('T3m exactly two alert emails, both to the Slack contact only', em.length === 2 && em.every(x => x.b.type === 'Relay' && x.b.contactId === 'slackC'), JSON.stringify(em.map(x => x.b.contactId)));
 ok('T3n subject and words', em[0].b.subject.startsWith('NO CALL IN 60 MIN: Avery Practice (555) 010-1000') && /nobody has called them yet/.test(em[0].b.message) && /Wed, Dec 23, 3:00 PM ET/.test(em[0].b.message) && !/[\u2014\u2013]/.test(em[0].b.message + em[0].b.subject), em[0].b.subject + ' | ' + em[0].b.message);
-ok('T3n2 every alert email names its sender', em.every(x => x.b.emailFrom === 'The Boss Maker Team <hello@thebossmaker.com>'));
+ok('T3n2 the two custom fields were made once', posts.filter(x => x.kind === 'field').length === 2 && world.fields.map(f => f.name).join('|') === 'Slack Alert Subject|Slack Alert Body' && world.fields[1].dataType === 'LARGE_TEXT');
 ok('T3o Slack contact made once', posts.filter(x => x.kind === 'contact').length === 1 && posts.find(x => x.kind === 'contact').b.email === SLACK);
 const before = emails().length;
 for (let i = 0; i < 3; i++) await run(env, NOW + 10 * min + i * 1000);
@@ -164,21 +177,22 @@ for (const a of world.events.calA) await DB.prepare("INSERT OR REPLACE INTO docs
 for (let i = 0; i < 3; i++) r = await run(env, NOW + i * 1000);
 const te = emails();
 const bySub = (s) => te.find(x => x.b.subject.indexOf(s) === 0 && true);
-ok('T4a three text alerts, all to Slack only', te.length === 3 && te.every(x => x.b.contactId === 'slackC' && x.b.type === 'Email'), JSON.stringify(te.map(x => x.b.subject)));
-const tP = te.find(x => /Parker/.test(x.b.subject)), tQ = te.find(x => /Quinn/.test(x.b.subject)), tV = te.find(x => /Val /.test(x.b.subject));
-ok('T4b text right after booking is called the confirmation; says SMS went out', tP && tP.b.subject.startsWith('CONFIRMATION TEXT FAILED: Parker Practice') && /same words went out by SMS from \(347\) 801-0920 at 2:55 PM ET/.test(tP.b.message), tP && tP.b.message);
-ok('T4c later text, backup skipped -> tells the team to reach them', tQ && tQ.b.subject.startsWith('TEXT TO BOOKED LEAD FAILED: Quinn') && /No SMS backup went out \(outside 8 AM to 9 PM their time\)/.test(tQ.b.message) && /Call or text them/.test(tQ.b.message), tQ && tQ.b.message);
-ok('T4d SMS backup failed too -> says so', tV && /SMS backup with the same words failed too/.test(tV.b.message), tV && tV.b.message);
-ok('T4e no upcoming call -> recorded, no alert', rec('txt:tr').state === 'skipped' && !te.some(x => /Riley/.test(x.b.subject)));
+const all = () => emails().map(x => x.b.subject + ' || ' + x.b.message).join(' ## ');
+ok('T4a three text alerts in two posts (two found in the same run share one post), all to Slack only', te.length === 2 && te.every(x => x.b.contactId === 'slackC' && x.b.type === 'Relay') && ['tp', 'tq', 'tv'].every(k => rec('txt:' + k).state === 'alerted'), JSON.stringify(te.map(x => x.b.subject)));
+ok('T4a2 the shared post names both people in its subject and numbers the alerts', te[0].b.subject === '2 BOOKING ALERTS: Parker Practice, Quinn Practice' && /^1\) CONFIRMATION TEXT FAILED: Parker Practice .*   2\) TEXT TO BOOKED LEAD FAILED: Quinn Practice /.test(te[0].b.message), te[0].b.subject + ' | ' + te[0].b.message);
+ok('T4b text right after booking is called the confirmation; says SMS went out', /The booking confirmation text to Parker Practice did not deliver at 2:54 PM ET\. The same words went out by SMS from \(347\) 801-0920 at 2:55 PM ET/.test(all()), all());
+ok('T4c later text, backup skipped -> tells the team to reach them', /An automatic text to Quinn Practice did not deliver.*No SMS backup went out \(outside 8 AM to 9 PM their time\).*Call or text them/.test(te[0].b.message), te[0].b.message);
+ok('T4d SMS backup failed too -> says so', te[1].b.subject.startsWith('TEXT TO BOOKED LEAD FAILED: Val Practice') && /SMS backup with the same words failed too/.test(te[1].b.message), te[1].b.message);
+ok('T4e no upcoming call -> recorded, no alert', rec('txt:tr').state === 'skipped' && !/Riley/.test(all()));
 ok('T4f too fresh, waiting on the backup, and hand sends: nothing yet', rec('txt:ts') === null && rec('txt:tt') === null && rec('txt:tu') === null);
 ok('T4g our own failed SMS backup is not alerted on its own', rec('txt:smsV') === null && rec('txt:smsP') === null);
 ok('T4h no long dashes in any alert', !te.some(x => /[\u2014\u2013]/.test(x.b.subject + x.b.message)));
 r = await run(env, NOW + 5 * min);
-ok('T4i five minutes later: the one with no backup alerts (11 min old); the fresh one still waits for the backup', emails().length === 4 && /has not picked it up/.test(emails().find(x => /Tatum/.test(x.b.subject)).b.message), JSON.stringify(emails().map(x => x.b.subject)));
+ok('T4i five minutes later: the one with no backup alerts (11 min old); the fresh one still waits for the backup', emails().length === 3 && /has not picked it up/.test(emails().find(x => /Tatum/.test(x.b.subject)).b.message), JSON.stringify(emails().map(x => x.b.subject)));
 r = await run(env, NOW + 10 * min);
-ok('T4j ten minutes later the fresh one alerts as well', emails().length === 5 && emails().some(x => /Sage/.test(x.b.subject)));
+ok('T4j ten minutes later the fresh one alerts as well', emails().length === 4 && emails().some(x => /Sage/.test(x.b.subject)));
 r = await run(env, NOW + 15 * min);
-ok('T4k nothing is alerted twice', emails().length === 5);
+ok('T4k nothing is alerted twice', emails().length === 4);
 
 // ---- T5: where alerts may go ----
 reset(); DB = mkDB(); person('cA', 'Avery'); world.events.calA = [appt('a1', 'cA', 90, 24 * 60)];
@@ -220,7 +234,20 @@ world.events.calA.push(appt('b1', 'cB', 90, 24 * 60));
 r = await run({ ...env, BOOKING_ALERTS: 'off' }, NOW + 1000);
 ok('T9b the setting off beats the D1 switch', r.off === true && emails().length === 1 && rec('call:b1') === null, JSON.stringify(r));
 
+// ---- T10: one relay at a time ----
+reset(); DB = mkDB(); env = baseEnv(); world.slackContact = 'slackC'; world.relayStuck = true; // the fake workflow leaves the tag on
+person('cA', 'Avery'); person('cB', 'Blair');
+world.events.calA = [appt('a1', 'cA', 90, 24 * 60)];
+r = await run(env);
+ok('T10a first alert goes', emails().length === 1 && rec('call:a1').state === 'alerted');
+world.events.calA.push(appt('b1', 'cB', 90, 24 * 60));
+r = await run(env, NOW + 1000);
+ok('T10b while the tag is still on the Slack contact the next alert waits, and it costs no try', emails().length === 1 && rec('call:b1').state === 'pending' && !rec('call:b1').tries && r.held === 1 && r.errors === 0, JSON.stringify(r) + JSON.stringify(rec('call:b1')));
+await DB.prepare("UPDATE docs SET data = ? WHERE coll = 'bkalert_meta' AND id = 'relay'").bind(JSON.stringify({ at: Date.now() - 5 * min, stuck: 0 })).run();
+r = await run(env, NOW + 2000);
+ok('T10c after 4 minutes it goes anyway, and the stuck count shows it', emails().length === 2 && rec('call:b1').state === 'alerted' && JSON.parse(DB.raw.prepare("SELECT data FROM docs WHERE coll='bkalert_meta' AND id='relay'").get().data).stuck === 1);
+
 // ---- T8: nothing in any run touched a prospect ----
-ok('T8 every write to HighLevel in all runs was an email to the Slack contact or making that contact', !posts.some(x => x.kind === 'UNEXPECTED') && posts.every(x => x.kind === 'contact' || (x.kind === 'message' && x.b.type === 'Email' && x.b.contactId === 'slackC')));
+ok('T8 every write to HighLevel in all runs was on the Slack contact (its two fields and its relay tag) or making that contact or the two fields', !posts.some(x => x.kind === 'UNEXPECTED') && posts.every(x => x.kind === 'contact' || x.kind === 'field' || (x.kind === 'message' && x.b.type === 'Relay' && x.b.contactId === 'slackC')));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

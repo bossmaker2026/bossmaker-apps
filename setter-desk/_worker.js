@@ -1239,9 +1239,10 @@ async function textFallbackRoute(request, env, url) {
 //    above) got the same words to them. It waits 4 minutes after the failure so the backup can act first. A text
 //    sent within 30 minutes of the booking is called the booking confirmation text.
 //
-// How it posts: the team's alerts already reach Slack as emails from HighLevel to the channel's own Slack address.
-// This route sends the same kind of email through HighLevel to one contact that holds that address (secret
-// ALERT_SLACK_EMAIL; it must end in slack.com, and the contact is found or made once and remembered in D1).
+// How it posts: the team's alerts already reach Slack as emails from HighLevel workflows to the channel's own Slack
+// address, logged on one contact that holds that address. This route finds that contact (secret ALERT_SLACK_EMAIL; it
+// must end in slack.com; remembered in D1), writes the alert into two custom fields on it and adds the tag
+// slack-alert-send. The workflow "BM | Slack Alert Relay (Setter Desk)" emails the fields to the channel (see bkaSend).
 // Settings (Pages > Settings > Variables and Secrets):
 //   BOOKING_ALERTS       on = send alerts; off = do nothing; anything else or missing = go by the D1 switch
 //                        (bkalert_meta/mode {"mode":"on"} or "off"), and with no switch run in practice: it records
@@ -1249,7 +1250,6 @@ async function textFallbackRoute(request, env, url) {
 //   ALERT_SLACK_EMAIL    (secret) the Slack channel's email address
 //   ALERT_DAYS_OFF       comma list of Eastern dates with no shift (default 2026-12-24,2026-12-25,2026-12-26)
 //   ALERT_NO_CALL_MIN    minutes before the no-call alert (default 60)
-//   ALERT_FROM           the alert email's sender (default: The Boss Maker Team, the hello@ address)
 // D1: coll bkalert (one row per booking "call:<appointment id>" and per failed text "txt:<message id>") and
 // bkalert_meta (last run, counts, the Slack contact). A row {"want":true} at bkalert_meta/test makes the next run
 // send one alert marked TEST. Switch everything off: BOOKING_ALERTS=off. Rollback branch: rollback-setter-desk-3.10.0.
@@ -1264,7 +1264,6 @@ const BKA_TEXT_MIN_AGE_MS = 4 * 60 * 1000, BKA_TEXT_WAIT_MS = 10 * 60 * 1000, BK
 const BKA_CONFIRM_WINDOW_MS = 30 * 60 * 1000;
 const BKA_MAX_NEW = 4, BKA_MAX_DUE = 2, BKA_MAX_TEXT = 2, BKA_MAX_TRIES = 5;
 const BKA_DEAD = ['cancelled', 'invalid', 'noshow', 'showed'];
-const BKA_FROM_DEFAULT = 'The Boss Maker Team <hello@thebossmaker.com>'; // the sender the workflow alerts in that channel use
 
 function bkaMode(env, meta) {
   const v = String(env.BOOKING_ALERTS || '').trim().toLowerCase();
@@ -1351,16 +1350,50 @@ async function bkaDest(env, meta, create = true) {
   if (id) { meta.dest = { contactId: id, tail, made, at: new Date().toISOString() }; await bkaPut(env, 'bkalert_meta', 'dest', meta.dest); }
   return id;
 }
-// One alert = one email from HighLevel to the Slack channel's address. Returns the HighLevel message id.
+// v3.12.0: how an alert reaches Slack. An email sent through HighLevel's API stays "Pending" on this account and never
+// arrives (seen Dec 22 on two test posts), so the alert goes the way the workflow alerts go: the server writes the
+// alert's subject and words into two custom fields on the Slack contact (Slack Alert Subject, Slack Alert Body), then
+// adds the tag slack-alert-send. The HighLevel workflow "BM | Slack Alert Relay (Setter Desk)" starts on that tag,
+// emails those two fields to the channel's Slack address, and takes the tag off again. One relay at a time: while the
+// tag is still on the contact from the last alert (under 4 minutes), the next alert waits for the next run.
+const BKA_RELAY_TAG = 'slack-alert-send';
+const BKA_FIELD_NAMES = { subject: 'Slack Alert Subject', body: 'Slack Alert Body' };
+const BKA_RELAY_BUSY_MS = 4 * 60 * 1000;
+async function bkaFields(env, meta) {
+  if (meta.fields && meta.fields.subject && meta.fields.body) return meta.fields;
+  const defs = await customFieldNames(env);
+  const out = {};
+  for (const k of ['subject', 'body']) {
+    let id = Object.keys(defs).find(x => defs[x] === BKA_FIELD_NAMES[k]);
+    if (!id) {
+      const r = await ghl(env, `/locations/${enc(env.GHL_LOCATION_ID)}/customFields`, '2021-07-28', { method: 'POST', body: JSON.stringify({ name: BKA_FIELD_NAMES[k], dataType: k === 'body' ? 'LARGE_TEXT' : 'TEXT', model: 'contact' }) });
+      const f = r.customField || r;
+      id = (f && f.id) || '';
+      if (f && f.fieldKey) out[k + 'Key'] = String(f.fieldKey).slice(0, 80);
+      fieldCache = null;
+    }
+    if (!id) throw new Error('Could not find or make the field ' + BKA_FIELD_NAMES[k]);
+    out[k] = id;
+  }
+  meta.fields = out;
+  await bkaPut(env, 'bkalert_meta', 'fields', out);
+  return out;
+}
+class BkaBusy extends Error {}
+// One alert = the two fields written on the Slack contact, then the tag that starts the relay workflow.
 async function bkaSend(env, meta, subject, text) {
   const contactId = await bkaDest(env, meta);
   if (!contactId) throw new Error('No Slack address set (ALERT_SLACK_EMAIL).');
-  const esc = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const html = `<p style="margin:0px; font-family:verdana,geneva,sans-serif; font-size:16px;">${esc}</p>`;
-  // v3.11.1: HighLevel sends an API email with an empty From unless emailFrom is given, and Slack never gets it.
-  const emailFrom = String(env.ALERT_FROM || BKA_FROM_DEFAULT).trim();
-  const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify({ type: 'Email', contactId, emailFrom, subject: clip(subject, 140), html, message: String(text) }) });
-  return r.messageId || r.id || 'sent';
+  const f = await bkaFields(env, meta);
+  const c = await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28').then(r => r.contact || r);
+  const tagged = (c.tags || []).some(t => String(t).toLowerCase() === BKA_RELAY_TAG);
+  const lastAt = Number((meta.relay && meta.relay.at) || 0);
+  if (tagged && Date.now() - lastAt < BKA_RELAY_BUSY_MS) throw new BkaBusy('The Slack relay is still sending the last alert.');
+  await ghl(env, `/contacts/${enc(contactId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ customFields: [{ id: f.subject, field_value: clip(subject, 140) }, { id: f.body, field_value: String(text).slice(0, 4000) }] }) });
+  await retag(env, contactId, BKA_RELAY_TAG);
+  meta.relay = { at: Date.now(), stuck: tagged ? Number((meta.relay && meta.relay.stuck) || 0) + 1 : 0 };
+  await bkaPut(env, 'bkalert_meta', 'relay', meta.relay);
+  return 'relay ' + new Date().toISOString();
 }
 // Has anyone called this person since `since`? -> { via, at } or null.
 async function bkaCalled(env, contactId, since) {
@@ -1417,8 +1450,10 @@ async function bookingAlertsSweep(env, opts = {}) {
   const minutes = Math.max(5, Math.min(600, Number(env.ALERT_NO_CALL_MIN) || 60));
   const daysOff = new Set(String(env.ALERT_DAYS_OFF || BKA_DAYS_OFF_DEFAULT).split(',').map(s => s.trim()).filter(Boolean));
   const notes = [];
+  const outbox = []; // this run's alerts; they go to Slack as one post at the end
   // look for the Slack contact (a read; it is only made when the first alert is sent)
   if (!(meta.dest && meta.dest.contactId)) await bkaDest(env, meta, false).catch(e => { notes.push('dest: ' + String(e.message || e).slice(0, 120)); });
+  if (!(meta.fields && meta.fields.body)) await bkaFields(env, meta).catch(e => { notes.push('fields: ' + String(e.message || e).slice(0, 120)); });
 
   // a test post, asked for by a row in D1 (never by the caller)
   if (meta.test && meta.test.want) {
@@ -1483,15 +1518,13 @@ async function bookingAlertsSweep(env, opts = {}) {
             const name = bkaName(c), phone = bkaPhone(c.phone);
             const subject = `NO CALL IN ${minutes} MIN: ${name}${phone ? ' ' + phone : ''}`;
             const text = `${name} booked a call for ${bkaWhen(Date.parse(a.startTime))} and nobody has called them yet. They booked ${bkaWhen(Date.parse(rec.bookedAt))}, and ${minutes} minutes of shift time have passed. Call them now, then log the call on the Setter Desk.${phone ? ' Phone: ' + phone : ' No phone number is on their contact.'}`;
-            if (live) { rec.emailId = await bkaSend(env, meta, subject, text); rec.state = 'alerted'; }
-            else rec.state = 'dry';
-            rec.alertedAt = new Date(now).toISOString();
-            out.alerts++;
+            if (live) outbox.push({ key, rec, subject, text, short: name, call: true });
+            else { rec.state = 'dry'; rec.alertedAt = new Date(now).toISOString(); out.alerts++; }
           }
         }
       }
       if (rec.state === 'skipped' || rec.state === 'gone') out.skipped++;
-      await bkaPut(env, 'bkalert', key, rec);
+      if (rec.state !== 'pending') await bkaPut(env, 'bkalert', key, rec);
     } catch (e) {
       out.errors++; notes.push('due: ' + String(e.message || e).slice(0, 120));
       rec.tries = Number(rec.tries || 0) + 1;
@@ -1541,17 +1574,38 @@ async function bookingAlertsSweep(env, opts = {}) {
           const subject = `${isConfirm ? 'CONFIRMATION TEXT FAILED' : 'TEXT TO BOOKED LEAD FAILED'}: ${name}${phone ? ' ' + phone : ''}`;
           const words = clip(stripHtml(String(m.body || '')), 90);
           const text = `${isConfirm ? 'The booking confirmation text' : 'An automatic text'} to ${name} did not deliver at ${bkaClock(at)}. ${backup}${act ? ' ' + act : ''} Their call is ${bkaWhen(Date.parse(a.startTime))}.${words ? ' The text began: "' + words + '"' : ''}${phone ? ' Phone: ' + phone : ''}`;
-          if (live) { rec.emailId = await bkaSend(env, meta, subject, text); rec.state = 'alerted'; }
-          else rec.state = 'dry';
-          rec.alertedAt = new Date(now).toISOString();
-          await bkaPut(env, 'bkalert', key, rec);
-          out.textAlerts++;
+          if (live) outbox.push({ key, rec, subject, text, short: name, call: false });
+          else { rec.state = 'dry'; rec.alertedAt = new Date(now).toISOString(); await bkaPut(env, 'bkalert', key, rec); out.textAlerts++; }
         } catch (e) { out.errors++; notes.push('text: ' + String(e.message || e).slice(0, 120)); }
       }
     }
   } catch (e) { out.errors++; notes.push('texts: ' + String(e.message || e).slice(0, 120)); }
 
-  await bkaPut(env, 'bkalert_meta', 'run', { ...out, at: new Date(now).toISOString(), dest: !!(meta.dest && meta.dest.contactId), notes: notes.slice(0, 6) });
+  // ---- send this run's alerts as one post ----
+  if (outbox.length) {
+    const one = outbox.length === 1;
+    const subject = one ? outbox[0].subject : `${outbox.length} BOOKING ALERTS: ${outbox.map(o => o.short).join(', ')}`;
+    const text = one ? outbox[0].text : outbox.map((o, i) => `${i + 1}) ${o.subject}. ${o.text}`).join('   ');
+    try {
+      const id = await bkaSend(env, meta, subject, text);
+      for (const o of outbox) {
+        o.rec.state = 'alerted'; o.rec.emailId = id; o.rec.alertedAt = new Date(now).toISOString();
+        await bkaPut(env, 'bkalert', o.key, o.rec);
+        if (o.call) out.alerts++; else out.textAlerts++;
+      }
+    } catch (e) {
+      const busy = e instanceof BkaBusy;
+      if (busy) out.held += outbox.length; else { out.errors++; notes.push('send: ' + String(e.message || e).slice(0, 120)); }
+      for (const o of outbox) {
+        if (!o.call || busy) continue; // a failed text is picked up again on the next run; a busy relay costs no try
+        o.rec.tries = Number(o.rec.tries || 0) + 1;
+        if (o.rec.tries >= BKA_MAX_TRIES) { o.rec.state = 'error'; o.rec.why = String(e.message || e).slice(0, 160); }
+        await bkaPut(env, 'bkalert', o.key, o.rec).catch(() => null);
+      }
+    }
+  }
+
+  await bkaPut(env, 'bkalert_meta', 'run', { ...out, at: new Date(now).toISOString(), dest: !!(meta.dest && meta.dest.contactId), fields: !!(meta.fields && meta.fields.body), notes: notes.slice(0, 6) });
   return out;
 }
 // GET /voice/booking-alerts: runs the two checks (at most once every 4 minutes). Answers counts only.
