@@ -1683,9 +1683,38 @@ const LIVE_MODEL = 'claude-haiku-5-5';
 //   2. The words the model quotes as proof must themselves be about money or paying (MONEY_WORDS), or the tick is dropped.
 const PILLAR_RULES = {
   money: "The prospect said how they would pay for THIS program, whether they can, or how much money they have. Counts: 'from savings', 'on a card', 'I'd need a loan', 'I only have about 2K', 'I can't do that today', 'money isn't the issue'. NOT: income goals, prices, business costs, wanting it, timing.",
+  // v6.8.4 (Errol, Dec 22, Daniel Allen's call: 7 of 7 green about six minutes into listening, "filled in already? 10 minutes in?").
+  // The other six pillars now get the same kind of test as Money: what counts, with examples, and what does not.
+  desire: "The prospect named the income they want (a number or range, or 'replace my salary') or the work life they want (hours, leaving the job, what a week looks like), as their own goal. Counts: 'ten thousand a month', 'twenty hours a week'. NOT: wanting a business or clients, disliking the job, why they booked.",
+  pain: "The prospect named a specific problem they have now and how it hits them (money, time, stress, being stuck). Counts: 'my pay has been frozen two years while the workload grows', 'I only get clients by referral, nothing consistent'. NOT: a topic, their job or background, a wish.",
+  doubt: "The prospect admitted that what they do now, or have tried, will not reliably get them to the outcome. Counts: 'what I've tried hasn't worked', 'I can't get past zero clients on my own', 'I don't know how to do this myself'. NOT: trouble at their employer, the job being unstable, wanting a change.",
+  cost: "The prospect described what happens to them if they wait or nothing changes: a consequence, a deadline or a dollar loss. Counts: 'in six months I could be out of a job with nothing set up', 'another year stuck at this salary'. NOT: being frustrated, what is wrong today, why they booked.",
+  trust: "The prospect said what they need to see, understand or check to feel confident in this program. Counts: 'I'd want to see results from people like me', 'I need to understand how the process works', 'I got burned before, so I'd need a guarantee'. NOT: their background, past attempts at business, anything the closer asked.",
+  support: "The prospect said who else, if anyone, is part of this decision. Counts: 'it's just me', 'I'd need to talk to my wife', 'my partner decides with me', 'not now, maybe later'. NOT: anything about their job, their team at work or their clients.",
 };
 const MONEY_WORDS = /\$\s?\d|\b\d+(?:\.\d+)?\s?k\b|\b(?:money|cash|funds?|funded|funding|afford\w*|pay|pays|paid|paying|payments?|savings?|saved|saving|credit|cards?|amex|visa|loans?|borrow\w*|financ\w*|budget\w*|invest\w*|capital|401\s?k|dollars?|bucks|grand|bank|debts?|income|salary|paycheck|broke|price\w*|cost\w*|expens\w*|spend\w*|spent|resources?|pocket|deposit|installments?|tight)\b|\bcan(?:'|no)?t do (?:that|it|this)\b/i;
-function pillarQuoteOk(id, quote) { return id !== 'money' || MONEY_WORDS.test(String(quote || '')); }
+// v6.8.4: checks on the words the model quotes as proof, for every pillar. A tick is dropped when
+//   - the quote is a question (the closer asking is never the prospect answering; on Daniel Allen's call Money went green on
+//     "how would you typically fund an investment for yourself like this" and Trust on "Have you ever tried working for yourself before?"),
+//   - the model says the closer said it, or is unsure who did (tab audio has both voices, unlabeled),
+//   - the same words are offered for two pillars at once, or were already used for a pillar ticked earlier in this call
+//     (on Yolanda Brumfield's call one sentence turned five pillars green),
+//   - for Money, the words are not about money or paying (6.8.3).
+const ASK_LEAD = '(?:(?:so|and|okay|ok|well|now|right|yeah|um|uh|alright|all right|got it)[\\s,.]+)*';
+const ASK_AUX = '(?:do|did|does|would|will|can|could|are|is|were|was|have|has|should)';
+// A question the closer would ask: "how would you ...", "have you ever ...", "is anyone else ...", "what about the ad ...", "what you want ... look like".
+// A statement that only opens with such a word ("what I've tried hasn't worked", "if nothing changes I'm out of a job") is not one.
+const ASK_START = new RegExp('^' + ASK_LEAD + '(?:' + ASK_AUX + '\\s+(?:you|your|anyone|anybody|there|it|that|this)\\b|(?:how|what|why|where|who|which)\\s+(?:you|your|about|kind|sort|else|made|exactly|specifically)\\b|tell me\\b|walk me\\b)', 'i');
+const ASK_ANY = new RegExp('\\b(?:how|what|why|when|where|who|which)\\b[^.!]{0,24}?\\b' + ASK_AUX + '\\s+(?:you|your)\\b', 'i');
+function quoteKey(q) { return String(q || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function looksLikeQuestion(q) { const t = String(q || '').trim(); return /\?/.test(t) || ASK_START.test(t) || ASK_ANY.test(t); }
+function sameQuote(a, b) { a = quoteKey(a); b = quoteKey(b); if (a.length < 12 || b.length < 12) return a === b; return a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0; }
+function pillarQuoteOk(id, quote) { return !looksLikeQuestion(quote) && quoteKey(quote).split(' ').length >= 3 && (id !== 'money' || MONEY_WORDS.test(String(quote || ''))); }
+// found: what the model reported. used: quotes behind pillars ticked earlier in this call. micOnly: only the closer is heard.
+function pillarFilter(found, used, micOnly) {
+  const ok = (Array.isArray(found) ? found : []).filter(f => f && pillarQuoteOk(f.id, f.quote) && (f.who === 'prospect' || (micOnly && f.who === 'closer')));
+  return ok.filter(f => !ok.some(g => g !== f && g.id !== f.id && sameQuote(g.quote, f.quote)) && !(used || []).some(u => sameQuote(u, f.quote)));
+}
 async function live(request, env, parts, user) {
   if (request.method === 'GET' && parts[2] === 'caps') return json({ call: !!env.AI, assist: !!env.ANTHROPIC_API_KEY });
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -1702,7 +1731,7 @@ async function live(request, env, parts, user) {
     if (!env.ANTHROPIC_API_KEY) return json({ error: 'ANTHROPIC_API_KEY is not set.' }, 503);
     const b = await request.json().catch(() => ({}));
     const beliefs = (Array.isArray(b.beliefs) ? b.beliefs : []).slice(0, 12).map(x => ({ id: String(x.id).slice(0, 30), label: String(x.label).slice(0, 40), test: String(x.test).slice(0, 300) }))
-      .map(x => PILLAR_RULES[x.id] ? Object.assign(x, { test: PILLAR_RULES[x.id] }) : x); // v6.8.3: the model reads the stricter Money test
+      .map(x => PILLAR_RULES[x.id] ? Object.assign(x, { test: PILLAR_RULES[x.id] }) : x); // v6.8.3 Money, v6.8.4 all seven: the model reads the stricter tests
     const heard = new Set((b.heard || []).map(String)), skip = new Set((b.skip || []).map(String));
     const open = beliefs.filter(x => !heard.has(x.id));
     // v5.7.0 (Errol, Dec 15): fill the desk fields as the answers are heard, so everything is filled by the pitch.
@@ -1716,7 +1745,7 @@ async function live(request, env, parts, user) {
       ? { type: 'string', enum: f.choices.concat(['']), description: f.label + '. The option the prospect\'s answer fits, or "" if not heard yet.' }
       : { type: 'string', description: f.label + '. One short sentence, in the prospect\'s own words where possible, or "" if not heard yet.' };
     const props = {
-      found: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', enum: open.length ? open.map(x => x.id) : [''] }, quote: { type: 'string', description: 'The prospect\'s own words that show it, under 20 words.' } }, required: ['id', 'quote'] } },
+      found: { type: 'array', items: { type: 'object', properties: { id: { type: 'string', enum: open.length ? open.map(x => x.id) : [''] }, quote: { type: 'string', description: 'The exact words from the transcript that show it, under 20 words. A statement, never a question.' }, who: { type: 'string', enum: ['prospect', 'closer', 'unsure'], description: 'Who said the quoted words.' } }, required: ['id', 'quote', 'who'] } },
       next: { type: 'string', enum: open.map(x => x.id).concat(['']), description: 'The open pillar that fits best as the next question right now ("" if none are open).' },
     };
     if (fields.length) props.fill = { type: 'object', properties: fillProps, additionalProperties: false, description: 'Desk fields the prospect has now answered. Leave out or "" any field not answered yet.' };
@@ -1729,7 +1758,9 @@ async function live(request, env, parts, user) {
     const system = (micOnly ? 'Only the CLOSER\'s microphone is heard on this call, not the prospect. Treat the closer repeating back or summarising what the prospect said (for example "so you want 5K a month", "you said it is all you") as the prospect having said it. ' : '') +
       'You listen along to a live Boss Maker sales consultation (the transcript has both people, unlabeled, and may have transcription errors). ' +
       'The closer must hear the prospect cover each pillar below. Mark a pillar found only when the PROSPECT clearly said something that meets its test. ' +
-      'The closer asking about it is not enough. If unsure, leave it out. Then pick the open pillar that would be the most natural next question given where the conversation is (current step: ' + String(b.stage || 'unknown').slice(0, 40) + '). ' +
+      'The closer asking about it is not enough, and neither is the topic coming up: the prospect must have given the answer the test describes. ' +
+      'Each test lists what counts and what does NOT count; follow both. One sentence proves at most one pillar. Never quote a question. ' +
+      'Most checks find no new pillar, and that is the expected answer early in a call. If unsure, leave it out. Then pick the open pillar that would be the most natural next question given where the conversation is (current step: ' + String(b.stage || 'unknown').slice(0, 40) + '). ' +
       'Also fill each desk field the prospect has now answered, using only what they said; never guess or invent numbers, names or dates. A field that shows a current value was filled earlier in this call: give a better value only if the prospect has since said more, otherwise leave it out.';
     const msg = 'Open pillars:\n' + (open.map(x => `- ${x.id} (${x.label}): ${x.test}`).join('\n') || '(none)') +
       (fields.length ? '\n\nDesk fields still open:\n' + fields.map(f => `- ${f.key}: ${f.label}` + (f.choices ? ` (one of: ${f.choices.join(' | ')})` : '') + (f.now ? ` [current: ${f.now}]` : '')).join('\n') : '') +
@@ -1750,7 +1781,8 @@ async function live(request, env, parts, user) {
       use = { input: inp };
     }
     use.input = use.input || {};
-    const found = (Array.isArray(use.input.found) ? use.input.found : []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id) && pillarQuoteOk(f.id, f.quote)).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
+    const used = (Array.isArray(b.used) ? b.used : []).slice(0, 12).map(x => String(x || '').slice(0, 200)); // v6.8.4: quotes behind pillars already ticked on this call
+    const found = pillarFilter((Array.isArray(use.input.found) ? use.input.found : []).filter(f => f && open.some(x => x.id === f.id) && !skip.has(f.id)), used, micOnly).map(f => ({ id: f.id, quote: String(f.quote || '').slice(0, 200) }));
     const fill = {}, got = use.input.fill || {};
     for (const f of fields) {
       const raw = got[f.key], v = (raw == null ? '' : typeof raw === 'object' ? Object.values(raw).filter(x => typeof x === 'string').join(' ') : String(raw)).trim().slice(0, 400); // v6.0.2: no more "[object Object]"
