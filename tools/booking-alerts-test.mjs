@@ -111,6 +111,7 @@ ok('T3l cancelled appointment never gets a clock', rec('call:x1') === null);
 const em = emails();
 ok('T3m exactly two alert emails, both to the Slack contact only', em.length === 2 && em.every(x => x.b.type === 'Email' && x.b.contactId === 'slackC'), JSON.stringify(em.map(x => x.b.contactId)));
 ok('T3n subject and words', em[0].b.subject.startsWith('NO CALL IN 60 MIN: Avery Practice (555) 010-1000') && /nobody has called them yet/.test(em[0].b.message) && /Wed, Dec 23, 3:00 PM ET/.test(em[0].b.message) && !/[\u2014\u2013]/.test(em[0].b.message + em[0].b.subject), em[0].b.subject + ' | ' + em[0].b.message);
+ok('T3n2 every alert email names its sender', em.every(x => x.b.emailFrom === 'The Boss Maker Team <hello@thebossmaker.com>'));
 ok('T3o Slack contact made once', posts.filter(x => x.kind === 'contact').length === 1 && posts.find(x => x.kind === 'contact').b.email === SLACK);
 const before = emails().length;
 for (let i = 0; i < 3; i++) await run(env, NOW + 10 * min + i * 1000);

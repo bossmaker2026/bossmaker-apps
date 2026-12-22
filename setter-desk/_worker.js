@@ -1249,6 +1249,7 @@ async function textFallbackRoute(request, env, url) {
 //   ALERT_SLACK_EMAIL    (secret) the Slack channel's email address
 //   ALERT_DAYS_OFF       comma list of Eastern dates with no shift (default 2026-12-24,2026-12-25,2026-12-26)
 //   ALERT_NO_CALL_MIN    minutes before the no-call alert (default 60)
+//   ALERT_FROM           the alert email's sender (default: The Boss Maker Team, the hello@ address)
 // D1: coll bkalert (one row per booking "call:<appointment id>" and per failed text "txt:<message id>") and
 // bkalert_meta (last run, counts, the Slack contact). A row {"want":true} at bkalert_meta/test makes the next run
 // send one alert marked TEST. Switch everything off: BOOKING_ALERTS=off. Rollback branch: rollback-setter-desk-3.10.0.
@@ -1263,6 +1264,7 @@ const BKA_TEXT_MIN_AGE_MS = 4 * 60 * 1000, BKA_TEXT_WAIT_MS = 10 * 60 * 1000, BK
 const BKA_CONFIRM_WINDOW_MS = 30 * 60 * 1000;
 const BKA_MAX_NEW = 4, BKA_MAX_DUE = 2, BKA_MAX_TEXT = 2, BKA_MAX_TRIES = 5;
 const BKA_DEAD = ['cancelled', 'invalid', 'noshow', 'showed'];
+const BKA_FROM_DEFAULT = 'The Boss Maker Team <hello@thebossmaker.com>'; // the sender the workflow alerts in that channel use
 
 function bkaMode(env, meta) {
   const v = String(env.BOOKING_ALERTS || '').trim().toLowerCase();
@@ -1355,7 +1357,9 @@ async function bkaSend(env, meta, subject, text) {
   if (!contactId) throw new Error('No Slack address set (ALERT_SLACK_EMAIL).');
   const esc = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const html = `<p style="margin:0px; font-family:verdana,geneva,sans-serif; font-size:16px;">${esc}</p>`;
-  const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify({ type: 'Email', contactId, subject: clip(subject, 140), html, message: String(text) }) });
+  // v3.11.1: HighLevel sends an API email with an empty From unless emailFrom is given, and Slack never gets it.
+  const emailFrom = String(env.ALERT_FROM || BKA_FROM_DEFAULT).trim();
+  const r = await ghl(env, '/conversations/messages', '2021-04-15', { method: 'POST', body: JSON.stringify({ type: 'Email', contactId, emailFrom, subject: clip(subject, 140), html, message: String(text) }) });
   return r.messageId || r.id || 'sent';
 }
 // Has anyone called this person since `since`? -> { via, at } or null.
