@@ -48,9 +48,23 @@
     if (day(d) === day(now)) return ['Due today', 'amber'];
     return [CD.fmtDay(c.followUp.date), ''];
   }
+  // v6.9.0 (Errol, Dec 24: "We need to be able to look at closer or GHL and see it's a follow up"): what kind of
+  // booking this is, worked out by the server from the person's own bookings in HighLevel (kind on each appointment).
+  var KIND_TONE = { followup: 'blue', noshow: 'red', unmarked: 'amber', rescheduled: 'amber' };
+  function kindBadge(kd, always) {
+    if (!kd || !kd.key || (kd.key === 'first' && !always)) return null;
+    return h('span', { class: 'badge ' + (KIND_TONE[kd.key] || ''), title: kd.line || '', text: kd.label || kd.key });
+  }
   function openCall(a) {
     var c = callForAppt(a);
     if (!c) { c = CD.newCall({ apptId: a.id, apptTime: a.startTime, contactId: a.contactId }); c.prospect.name = apptName(a); CD.save(c); }
+    // v6.9.0: keep the booking's kind on the call. A follow-up opens as a follow-up call even when this desk has no
+    // record of the first call. A type the closer picked by hand is never changed, and neither is a started call.
+    if (a.kind && JSON.stringify(c.kind || null) !== JSON.stringify(a.kind)) {
+      c.kind = a.kind;
+      if (a.kind.key === 'followup' && !c.typeSet && c.type === 'first' && c.status === 'prep') c.type = 'followup';
+      CD.save(c);
+    }
     if (a.meetLink && c.meetLink !== a.meetLink) { c.meetLink = a.meetLink; CD.save(c); }
     if (a.startTime && c.apptTime !== a.startTime && c.status === 'prep') { c.apptTime = a.startTime; CD.save(c); } // v5.9.1: moved elsewhere
     // v6.7.0: how the booking was made (booking page, DM chat with Sean, the team), for the "Where they came from" lines
@@ -88,6 +102,7 @@
       c.info = j.info || {};
       c.info.app = [['Problems they solve', f['App: Problems Solved']], ['Decision makers', f['App: Decision Makers']], ['Can attend 45 minutes', f['App: Can Attend 45 Min']], ['Payment answer', f['App: Payment Option After FAQ'] || f['App: Payment Option'] || f['App: Current Payment Answer']]].filter(function (r) { return r[1]; });
       c.touches = j.touches || [];
+      c.lastOutcome = f['Last Call Outcome'] ? f['Last Call Outcome'] + (f['Last Call Outcome Date'] ? ', ' + f['Last Call Outcome Date'] : '') : ''; // v6.9.0
       c.imp = now; c.loaded = true; c.loadErr = ''; c.loadedAt = Date.now();
       var prev = CD.prevCalls(c)[0];
       if (prev && !c.typeSet) { c.prevId = prev.id; c.type = (prev.outcome === 'Payment pending' || prev.outcome === 'Reserved with deposit') ? 'payment' : 'followup'; carry(c, prev); }
@@ -349,14 +364,15 @@
     }))));
     if (next) {
       var nc = callForAppt(next);
-      k.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('span', { class: 'label', text: 'Next appointment' }), h('span', { class: 'badge ' + (next.status === 'confirmed' ? 'green' : ''), text: next.status || 'booked' })),
+      k.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('span', { class: 'label', text: 'Next appointment' }), h('span', { class: 'badge ' + (next.status === 'confirmed' ? 'green' : ''), text: next.status || 'booked' }), kindBadge(next.kind)),
         h('h2', { style: 'margin-top:6px', text: CD.fmtTime(next.startTime) + ' — ' + apptName(next) }), h('div', { class: 'muted', text: nc ? TYPES[nc.type] : 'Opens with the application and setter notes' }),
+        next.kind && next.kind.key !== 'first' && next.kind.line ? h('div', { class: 'small', style: 'margin-top:4px', text: next.kind.label + '. ' + next.kind.line }) : null,
         h('button', { class: 'btn primary big', style: 'margin-top:12px', onclick: function () { openCall(next); } }, nc && nc.status === 'live' ? 'Resume call' : 'Prepare for this call')));
     } else if (S.appts) k.push(h('div', { class: 'card muted', text: appts.length ? 'No more calls on this day.' : 'No calls booked on this day.' }));
     var later = appts.filter(function (a) { return a !== next; });
     if (later.length) k.push(h('div', { class: 'card' }, h('h2', { text: isToday ? 'Also today' : 'Also this day' }), h('div', { class: 'list', style: 'margin-top:6px' }, later.map(function (a) {
       var c = callForAppt(a);
-      return h('div', { class: 'item' }, h('div', { class: 't', text: CD.fmtTime(a.startTime) }), h('div', { class: 'n' }, h('b', { text: apptName(a) }), h('div', { class: 'small muted', text: c && c.status === 'done' ? (c.outcomeLabel || c.outcome) : c ? TYPES[c.type] : (a.status || '') })), h('button', { class: 'btn sm', onclick: function () { openCall(a); } }, c && c.status === 'done' ? 'View' : 'Open'));
+      return h('div', { class: 'item' }, h('div', { class: 't', text: CD.fmtTime(a.startTime) }), h('div', { class: 'n' }, h('div', { class: 'row' }, h('b', { text: apptName(a) }), kindBadge(a.kind)), h('div', { class: 'small muted', text: c && c.status === 'done' ? (c.outcomeLabel || c.outcome) : c ? TYPES[c.type] : (a.status || '') })), h('button', { class: 'btn sm', onclick: function () { openCall(a); } }, c && c.status === 'done' ? 'View' : 'Open'));
     }))));
     var shown = S.fuAll ? q : q.slice(0, 6);
     k.push(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { text: 'Follow-ups' }), h('span', { class: 'small muted', text: q.length ? q.length + ' people, soonest first' : '' })), q.length ? h('div', { class: 'list', style: 'margin-top:6px' }, shown.map(function (c) {
@@ -481,6 +497,17 @@
     k.push(h('div', { class: 'card' }, h('div', { class: 'label', text: 'What kind of call is this?' }), h('div', { class: 'chips', style: 'margin-top:8px' }, Object.keys(TYPES).map(function (t) {
       return h('button', { class: 'chip' + (c.type === t ? ' on' : ''), onclick: function () { c.type = t; c.typeSet = true; if (t === 'payment') c.decide = 'enroll'; CD.save(c); R(); } }, TYPES[t]);
     })), h('div', { class: 'small faint', style: 'margin-top:6px', text: c.type === 'first' ? 'Full call: discover, recommend, close. About 45 minutes.' : c.type === 'followup' ? 'Recap, resolve what is open, decide. About 20 minutes.' : 'Confirm the terms, take the payment, log it. About 10 minutes.' })));
+    // v6.9.0: their earlier bookings and how each ended, from HighLevel. Shown for anything but a plain first call.
+    var kd = c.kind || ((S.appts || []).filter(function (x) { return x.id === c.apptId; })[0] || {}).kind;
+    if (kd && !c.practice && (kd.key !== 'first' || (kd.earlier && kd.earlier.length) || kd.line)) k.push(h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('span', { class: 'label', text: 'Call history' }), kindBadge(kd, true)),
+      kd.line ? h('p', { style: 'margin:8px 0 0;font-weight:600', text: kd.line }) : null,
+      kd.earlier && kd.earlier.length ? h('dl', { class: 'kv', style: 'margin:8px 0 0' }, kd.earlier.map(function (e) {
+        var what = String(e.statusLabel || '').replace(/^./, function (ch) { return ch.toUpperCase(); }) + (/follow[\s-]*up/i.test(e.title || '') ? ' (follow-up call)' : /strategy/i.test(e.title || '') ? ' (strategy session)' : '');
+        return [h('dt', { text: e.when }), h('dd', { text: what })];
+      })) : null,
+      c.lastOutcome ? h('div', { class: 'small muted', style: 'margin-top:8px', text: 'Last outcome written to HighLevel: ' + c.lastOutcome }) : null,
+      h('div', { class: 'small faint', style: 'margin-top:8px', text: 'From their bookings in HighLevel. The contact there carries the same label as a tag that starts with "call type:".' })));
     if (prev) k.push(h('div', { class: 'card' }, h('div', { class: 'label', text: 'Last call · ' + CD.fmtDay(prev.updatedAt) }), h('dl', { class: 'kv', style: 'margin:8px 0 0' },
       [['Outcome', prev.outcomeLabel || prev.outcome], ['Open objection', prev.objection], ['Agreed next step', prev.followUp.what], ['Their outcome', prev.w.outcome], ['Why now', prev.w.whyNow]].filter(function (r) { return r[1]; }).map(function (r) { return [h('dt', { text: r[0] }), h('dd', { text: r[1] })]; }))));
     k.push(h('div', { class: 'card' }, CD.briefBody(c),

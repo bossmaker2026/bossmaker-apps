@@ -22,6 +22,8 @@
 // v3.5.2 adds POST /voice/cc-read: a read-only relay the Command Center's server uses (key CC_RELAY_KEY, reads only).
 // v3.11.0 adds GET /voice/booking-alerts: Slack alerts when a text to a booked lead fails or a new booking has had
 //         no call in 60 minutes of shift time (see bookingAlertsSweep). It contacts no prospect.
+// v3.13.0 adds the call type tag and note on booked contacts (follow-up, rebooked after no-show, rescheduled): see
+//         callKind and callLabelSweep, GET /voice/call-labels. It contacts no prospect.
 //
 // Settings (Pages > Settings > Variables and Secrets):
 //   GHL_TOKEN       (secret)  Private Integration "Setter Desk bridge", sub-account "The Boss Maker"
@@ -1661,7 +1663,255 @@ async function bookingAlertsRoute(request, env, url) {
     r = { ran: true, mode: bkaMode(env), failed: true };
     if (env.DB) await bkaPut(env, 'bkalert_meta', 'run', { failed: true, at: new Date().toISOString(), notes: [String(e.message || e).slice(0, 200)] }).catch(() => null);
   }
+  // v3.13.0: the same timer keeps the call type tags current (callLabelSweep below). Its own switch, its own throttle;
+  // a failure there never touches the alerts' answer.
+  try { await callLabelSweep(env); }
+  catch (e) { if (env.DB) await bkaPut(env, 'calllabel_meta', 'run', { failed: true, at: new Date().toISOString(), notes: [String(e.message || e).slice(0, 200)] }, 'call-labels').catch(() => null); }
   return json({ ran: !!r.ran, mode: r.mode, off: !!r.off, throttled: !!r.throttled, failed: !!r.failed, bookings: r.bookings || 0, fresh: r.fresh || 0, waiting: r.waiting || 0, called: r.called || 0, alerts: r.alerts || 0, textAlerts: r.textAlerts || 0, held: r.held || 0, skipped: r.skipped || 0, errors: r.errors || 0 });
+}
+
+// ---------- call type: first call, follow-up, rebooked after a no-show, rescheduled ----------
+// Errol, Dec 24, 2026: "We need to be able to look at closer or GHL and see it's a follow up so it's tagged properly
+// and provides needed context when troubleshooting." (Outda Blu's second call read as a first call.)
+// Worked out from the person's own bookings in HighLevel, never from tags: a follow-up is normally booked during the
+// first call, before that call is marked Showed, so the tag first-call-held is not on the contact yet at that moment.
+//   followup     an earlier call was marked Showed (or the booking's title says follow-up)
+//   noshow       no earlier call was held, and at least one earlier call was marked No-show
+//   unmarked     no earlier call was held or missed, and an earlier call's time has passed with no mark on it
+//                (nobody can tell yet whether this is a follow-up or a rebook; marking that call settles it)
+//   rescheduled  an earlier booking was cancelled before it happened, or this booking was moved to a new time
+//   first        none of the above
+// THE SAME BLOCK is in closing-desk/_worker.js and setter-desk/_worker.js. Change both together.
+const CK_LABEL = { first: 'First call', followup: 'Follow-up', noshow: 'Rebooked after no-show', unmarked: 'Booked again, earlier call not marked', rescheduled: 'Rescheduled' };
+const CK_STATUS = { showed: 'showed', noshow: 'no-show', cancelled: 'cancelled', invalid: 'cancelled' };
+const CK_TITLE = /follow[\s-]*up/i;
+const CK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CK_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function ckSt(e) { return String((e && (e.appointmentStatus || e.appoinmentStatus || e.status)) || '').toLowerCase(); }
+// HighLevel's list of one contact's appointments gives times as text in the account's own zone with no offset
+// ("2026-12-21 12:00:00", Eastern). ckText puts any time in that form, so both kinds compare and print the same way.
+function ckText(t, tz) {
+  const s = String(t === undefined || t === null ? '' : t);
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) return s.slice(0, 16);
+  const d = new Date(typeof t === 'number' ? t : s);
+  if (!s || isNaN(d)) return '';
+  const p = {};
+  for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d)) p[x.type] = x.value;
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+function ckWhen(text, withTime, thisYear) { // "2026-12-21 12:00" -> "Mon, Dec 21" or "Mon, Dec 21, 12:00 PM ET"
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(String(text || ''));
+  if (!m) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  let out = CK_DAYS[d.getUTCDay()] + ', ' + CK_MONTHS[+m[2] - 1] + ' ' + (+m[3]) + (thisYear && String(thisYear) !== m[1] ? ', ' + m[1] : '');
+  if (withTime && m[4] !== undefined) { const h = +m[4]; out += ', ' + ((h % 12) || 12) + ':' + m[5] + ' ' + (h >= 12 ? 'PM' : 'AM') + ' ET'; }
+  return out;
+}
+// me: the booking in question ({ id, startTime, title }). events: every appointment of the same contact.
+// opts: nowText (now, in ckText form), movedAt (this booking's rescheduledAt from the calendar list), tz.
+function callKind(me, events, opts = {}) {
+  const tz = opts.tz || 'America/New_York';
+  const now = opts.nowText || ckText(Date.now(), tz);
+  const yr = now.slice(0, 4);
+  const list = Array.isArray(events) ? events.filter(Boolean) : [];
+  const mine = list.find(e => e.id === me.id);
+  const myStart = ckText((mine && mine.startTime) || me.startTime, tz);
+  const title = String(me.title || (mine && mine.title) || '');
+  const earlier = list.filter(e => e.id !== me.id && !e.deleted)
+    .map(e => ({ id: e.id, at: ckText(e.startTime, tz), st: ckSt(e), title: String(e.title || '').slice(0, 100) }))
+    .filter(e => e.at && myStart && e.at < myStart)
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const held = earlier.filter(e => e.st === 'showed');
+  const missed = earlier.filter(e => e.st === 'noshow');
+  const dropped = earlier.filter(e => e.st === 'cancelled' || e.st === 'invalid');
+  const open = earlier.filter(e => !CK_STATUS[e.st]);
+  const unmarked = open.filter(e => e.at <= now); // its time has come and nobody marked it
+  const ahead = open.filter(e => e.at > now);     // another booking that is still to come, before this one
+  const moved = opts.movedAt ? ckText(opts.movedAt, tz) : '';
+  const last = a => a[a.length - 1];
+  const w = (t, time) => ckWhen(t, time, yr);
+  let key = 'first', line = '';
+  if (held.length) {
+    key = 'followup';
+    line = 'Call ' + (held.length + 1) + '. ' + (held.length === 1 ? 'First call held ' : 'Last call held ') + w(last(held).at) + '.';
+    const after = earlier.filter(e => e.at > last(held).at && e.st === 'noshow');
+    if (after.length) line += ' Missed a follow-up on ' + w(last(after).at) + ' since then.';
+  } else if (CK_TITLE.test(title)) {
+    key = 'followup';
+    line = 'Booked as a follow-up. No earlier held call is on this contact in HighLevel.';
+  } else if (missed.length) {
+    key = 'noshow';
+    line = (missed.length === 1 ? 'Missed an earlier call on ' : 'Missed ' + missed.length + ' earlier calls, the last on ') + w(last(missed).at) + '. No call held yet.';
+  } else if (unmarked.length) {
+    key = 'unmarked';
+    line = 'The earlier call on ' + w(last(unmarked).at) + ' has no outcome marked in HighLevel, so this is either a follow-up or a rebook. Marking that call settles it.';
+  } else if (dropped.length) {
+    key = 'rescheduled';
+    line = 'The earlier booking for ' + w(last(dropped).at) + ' was cancelled before it happened. No call held yet.';
+  } else if (moved) {
+    key = 'rescheduled';
+    line = 'This booking was moved to a new time on ' + w(moved) + '. No call held yet.';
+  }
+  if (moved && key !== 'first' && !(key === 'rescheduled' && !dropped.length)) line += ' This booking was also moved to a new time on ' + w(moved) + '.';
+  if (ahead.length) line += (line ? ' ' : '') + 'They also have a booking on ' + w(ahead[0].at, true) + '.';
+  return {
+    key, label: CK_LABEL[key], line, start: myStart, moved, held: held.length, missed: missed.length, unmarkedAt: unmarked.length ? last(unmarked).at : '',
+    earlier: earlier.map(e => ({ at: e.at, when: w(e.at, true), status: e.st || 'open', statusLabel: CK_STATUS[e.st] || (e.at <= now ? 'not marked' : 'still to come'), title: e.title })),
+  };
+}
+
+// ---------- v3.13.0: call type tag and note in HighLevel (callLabelSweep) ----------
+// Errol, Dec 24, 2026: "You said Outda booked again. We need to be able to look at closer or GHL and see it's a follow
+// up so it's tagged properly and provides needed context when troubleshooting."
+// Every upcoming live booking on the consultation calendars (CALENDAR_IDS, next 60 days) gets its kind worked out from
+// that person's own bookings (callKind above). Anything but a plain first call is written on the contact in HighLevel:
+//   - one tag: "call type: follow-up", "call type: rebooked after no-show", "call type: rescheduled" or
+//     "call type: booked again (earlier call unmarked)". A contact carries at most one of the four: the kind of their
+//     newest upcoming booking. After that call the tag stays as the record of what that booking was.
+//   - one note per booking: the kind, this booking's time, each earlier booking with how it ended, and the last
+//     outcome the Closing Desk wrote. The same note is rewritten when the kind changes, never a second one.
+// It runs on the 5-minute timer, right after the booking alerts (bookingAlertsRoute), and from GET /voice/call-labels
+// (counts only, never names; ?dry=1 works everything out and writes nothing to HighLevel). A booking is looked at when
+// it is new, when it moved, every run while an earlier call is still unmarked, and otherwise every 6 hours, so a
+// follow-up booked during the first call turns from "earlier call unmarked" into "follow-up" within minutes of the
+// first call being marked Showed. A booking made while the earlier call started under 3 hours ago is left unwritten
+// until that call is marked or the 3 hours pass (the call may still be going on).
+// It texts, emails and calls nobody. It changes no workflow. The tags are new names that no workflow listens for.
+// Per run: at most 12 history reads and 3 contacts written, so it stays inside the subrequest limit beside the alerts.
+// Settings: CALL_LABELS = on / off (missing = go by the D1 switch calllabel_meta/mode {"mode":"off"}; no switch = on).
+// D1: calllabel_meta/state (one row: every upcoming booking's kind, tag and note id), calllabel_meta/run (last run's
+// counts), calllabel_meta/dry (last practice run's plan). Stop it: CALL_LABELS=off, or the D1 switch.
+const CL_EVERY_MS = 4 * 60 * 1000, CL_DRY_EVERY_MS = 60 * 1000, CL_AHEAD_MS = 60 * DAY, CL_RECHECK_MS = 6 * 60 * 60 * 1000, CL_HOLD_MS = 3 * 60 * 60 * 1000;
+const CL_MAX_READS = 12, CL_MAX_WRITES = 3;
+const CL_TAGS = { followup: 'call type: follow-up', noshow: 'call type: rebooked after no-show', unmarked: 'call type: booked again (earlier call unmarked)', rescheduled: 'call type: rescheduled' };
+const CL_ALL_TAGS = Object.values(CL_TAGS);
+async function clGet(env, id) {
+  const r = await env.DB.prepare('SELECT data FROM docs WHERE coll = ? AND id = ?').bind('calllabel_meta', id).first();
+  try { return r ? JSON.parse(r.data) : null; } catch { return null; }
+}
+function clMode(env, sw) {
+  const v = String(env.CALL_LABELS || '').trim().toLowerCase();
+  if (v === 'on' || v === 'off') return v;
+  return sw && String(sw.mode || '').toLowerCase() === 'off' ? 'off' : 'on';
+}
+function clNote(ev, kind, tag, outcome, nowText) {
+  const yr = String(nowText || '').slice(0, 4);
+  const lines = ['Call type: ' + String(kind.label || '').toUpperCase()];
+  const booked = ev.dateAdded ? ckWhen(ckText(ev.dateAdded), true, yr) : '';
+  lines.push('This booking: ' + ckWhen(kind.start, true, yr) + (booked ? ' (booked ' + booked + ')' : '') + '.');
+  if (kind.line) lines.push(kind.line);
+  if (kind.earlier.length) {
+    lines.push('Earlier bookings:');
+    for (const e of kind.earlier) lines.push('- ' + e.when + ': ' + e.statusLabel + (CK_TITLE.test(e.title || '') ? ' (follow-up call)' : /strategy/i.test(e.title || '') ? ' (strategy session)' : ''));
+  }
+  if (outcome) lines.push('Last outcome written by the Closing Desk: ' + outcome + '.');
+  lines.push(tag ? 'Tag on this contact: ' + tag + '.' : 'No call type tag: this now reads as a first call.');
+  lines.push('Written by the Setter Desk from the HighLevel calendar. It rewrites itself when an earlier call is marked or this booking moves.');
+  return lines.join('\n');
+}
+async function callLabelSweep(env, opts = {}) {
+  const dry = !!opts.dry;
+  const out = { ran: false, mode: 'on', dry, bookings: 0, checked: 0, written: 0, waiting: 0, held: 0, same: 0, errors: 0, kinds: { first: 0, followup: 0, noshow: 0, unmarked: 0, rescheduled: 0 } };
+  if (!env.DB || !env.GHL_TOKEN || !env.GHL_LOCATION_ID) return { ...out, off: true };
+  const now = opts.now || Date.now();
+  const docId = dry ? 'dry' : 'state';
+  const [sw, st0] = await Promise.all([clGet(env, 'mode'), clGet(env, docId)]);
+  out.mode = clMode(env, sw);
+  if (out.mode === 'off' && !dry) return { ...out, off: true }; // a practice run still works while it is switched off
+  const lastAt = st0 && st0.at ? Date.parse(st0.at) || 0 : 0;
+  if (!opts.force && lastAt && now - lastAt < (dry ? CL_DRY_EVERY_MS : CL_EVERY_MS)) return { ...out, throttled: true };
+  const state = !dry && st0 && st0.appts && typeof st0.appts === 'object' ? st0 : { appts: {} };
+  await bkaPut(env, 'calllabel_meta', docId, { ...(st0 || {}), appts: (st0 && st0.appts) || {}, at: new Date(now).toISOString() }, 'call-labels'); // claims the run
+  out.ran = true;
+  const nowText = ckText(now), holdText = ckText(now - CL_HOLD_MS);
+  const notes = [], plan = [], keep = {};
+  // every upcoming live booking; a calendar that cannot be read stops the run, so nothing is dropped from the record
+  const ids = (env.CALENDAR_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const evs = [];
+  for (const calendarId of ids) {
+    const q = new URLSearchParams({ locationId: env.GHL_LOCATION_ID, calendarId, startTime: String(now), endTime: String(now + CL_AHEAD_MS) });
+    const data = await ghl(env, `/calendars/events?${q}`, '2021-04-15');
+    for (const ev of data.events || []) if (ev && ev.id && ev.contactId && !ev.deleted && bkaLive(ev) && (Date.parse(ev.startTime) || 0) > now) evs.push(ev);
+  }
+  evs.sort((a, b) => (Date.parse(a.startTime) || 0) - (Date.parse(b.startTime) || 0));
+  out.bookings = evs.length;
+  let reads = 0, writes = 0;
+  for (const ev of evs) {
+    const s = state.appts[ev.id] || null;
+    const start = ckText(ev.startTime), moved = ev.rescheduledAt ? ckText(ev.rescheduledAt) : '';
+    const due = !s || s.start !== start || (s.moved || '') !== moved || s.hold || s.retry || s.key === 'unmarked' || now - (s.checkedAt || 0) > CL_RECHECK_MS;
+    if (!due) { keep[ev.id] = s; continue; }
+    if (reads >= CL_MAX_READS) { out.waiting++; if (s) keep[ev.id] = s; continue; }
+    let kind;
+    try {
+      reads++;
+      const r = await ghl(env, `/contacts/${enc(ev.contactId)}/appointments`, '2021-07-28');
+      kind = callKind({ id: ev.id, startTime: ev.startTime, title: ev.title }, (r && (r.events || r.appointments)) || [], { nowText, movedAt: ev.rescheduledAt });
+    } catch (e) { out.errors++; notes.push('history ' + ev.id + ': ' + String(e.message || e).slice(0, 120)); if (s) keep[ev.id] = s; continue; }
+    out.checked++; out.kinds[kind.key] = (out.kinds[kind.key] || 0) + 1;
+    const sig = [kind.key, kind.start, kind.moved, kind.earlier.map(e => e.at + '=' + e.status).join(',')].join('|');
+    const rec = { contactId: ev.contactId, start, moved, key: kind.key, sig, tag: (s && s.tag) || '', noteId: (s && s.noteId) || '', checkedAt: now, appliedAt: (s && s.appliedAt) || 0 };
+    // the earlier call started under 3 hours ago: it may still be going on or about to be marked, so nothing is written yet
+    if (kind.key === 'unmarked' && kind.unmarkedAt > holdText) {
+      out.held++; plan.push({ apptId: ev.id, contactId: ev.contactId, key: kind.key, held: true });
+      keep[ev.id] = { ...rec, key: (s && s.key) || '', sig: (s && s.sig) || '', hold: true };
+      continue;
+    }
+    if (s && s.sig === sig && !s.retry) { out.same++; keep[ev.id] = { ...s, start, moved, checkedAt: now, hold: false }; continue; }
+    const want = CL_TAGS[kind.key] || '';
+    if (!want && !rec.tag && !rec.noteId) { keep[ev.id] = rec; continue; } // a plain first call: nothing to write
+    plan.push({ apptId: ev.id, contactId: ev.contactId, key: kind.key, line: kind.line, earlier: kind.earlier.length });
+    if (dry) continue;
+    if (writes >= CL_MAX_WRITES) { out.waiting++; if (s) keep[ev.id] = { ...s, retry: true }; continue; } // next run
+    writes++;
+    try {
+      const c = await ghl(env, `/contacts/${enc(ev.contactId)}`, '2021-07-28');
+      const contact = c.contact || c;
+      const have = (contact.tags || []).map(t => String(t).toLowerCase());
+      const stale = CL_ALL_TAGS.filter(t => t !== want && have.includes(t));
+      if (stale.length) await ghl(env, `/contacts/${enc(ev.contactId)}/tags`, '2021-07-28', { method: 'DELETE', body: JSON.stringify({ tags: stale }) });
+      if (want && !have.includes(want)) await ghl(env, `/contacts/${enc(ev.contactId)}/tags`, '2021-07-28', { method: 'POST', body: JSON.stringify({ tags: [want] }) });
+      rec.tag = want;
+      let outcome = '';
+      try {
+        const f = fieldsOf(contact, await customFieldNames(env));
+        if (f['Last Call Outcome']) outcome = clip(f['Last Call Outcome'], 120) + (f['Last Call Outcome Date'] ? ', ' + clip(f['Last Call Outcome Date'], 20) : '');
+      } catch (e) { /* the note still says the rest */ }
+      const body = clNote(ev, kind, want, outcome, nowText);
+      let noteDone = false;
+      if (rec.noteId) {
+        noteDone = await ghl(env, `/contacts/${enc(ev.contactId)}/notes/${enc(rec.noteId)}`, '2021-07-28', { method: 'PUT', body: JSON.stringify({ body }) }).then(() => true, () => false);
+      }
+      if (!noteDone) {
+        const n = await ghl(env, `/contacts/${enc(ev.contactId)}/notes`, '2021-07-28', { method: 'POST', body: JSON.stringify({ body }) });
+        rec.noteId = String((n && ((n.note && n.note.id) || n.id)) || '');
+      }
+      rec.appliedAt = now; out.written++;
+      keep[ev.id] = rec;
+    } catch (e) {
+      out.errors++; notes.push('write ' + ev.id + ': ' + String(e.message || e).slice(0, 120));
+      keep[ev.id] = { ...rec, sig: (s && s.sig) || '', retry: true };
+    }
+  }
+  const at = new Date(now).toISOString();
+  if (dry) await bkaPut(env, 'calllabel_meta', 'dry', { at, out, plan }, 'call-labels');
+  else {
+    await bkaPut(env, 'calllabel_meta', 'state', { at, appts: keep }, 'call-labels');
+    await bkaPut(env, 'calllabel_meta', 'run', { ...out, at, plan: plan.slice(0, 20), notes: notes.slice(0, 6) }, 'call-labels');
+  }
+  return out;
+}
+// GET /voice/call-labels: runs the call type check (at most once every 4 minutes; ?dry=1 writes nothing to HighLevel).
+// Answers counts only.
+async function callLabelsRoute(request, env, url) {
+  const dry = url.searchParams.get('dry') === '1';
+  let r;
+  try { r = await callLabelSweep(env, { dry }); }
+  catch (e) {
+    r = { ran: true, failed: true, dry };
+    if (env.DB) await bkaPut(env, 'calllabel_meta', dry ? 'dryfail' : 'run', { failed: true, at: new Date().toISOString(), notes: [String(e.message || e).slice(0, 200)] }, 'call-labels').catch(() => null);
+  }
+  return json({ ran: !!r.ran, mode: r.mode || '', off: !!r.off, throttled: !!r.throttled, failed: !!r.failed, dry: !!r.dry, bookings: r.bookings || 0, checked: r.checked || 0, written: r.written || 0, waiting: r.waiting || 0, held: r.held || 0, same: r.same || 0, errors: r.errors || 0, kinds: r.kinds || {} });
 }
 
 async function guardedSend(env, contactId, body, user, opts = {}) {
@@ -2829,6 +3079,7 @@ async function voiceRoute(request, env, url) {
   if (which0 === 'dial') return voiceDial(request, env, url);
   if (which0 === 'text-fallback') return textFallbackRoute(request, env, url); // v3.2.0: SMS backup for blocked iMessages
   if (which0 === 'booking-alerts') return bookingAlertsRoute(request, env, url); // v3.11.0: Slack alerts (failed text, no call in 60 minutes)
+  if (which0 === 'call-labels') return callLabelsRoute(request, env, url); // v3.13.0: call type tag and note (follow-up, no-show rebook, rescheduled)
   if (which0 === 'inbound') return voiceInbound(request, env, url);
   if (which0 === 'reply') return voiceReply(request, env, url);
   if (which0 === 'cc-read') return ccRead(request, env); // v3.5.2: read-only HighLevel relay for the Command Center

@@ -3,6 +3,9 @@
 // Serves the Closing Desk (index.html) and a small /api/* that talks to HighLevel with a
 // Private Integration token kept in an encrypted Pages secret. The token never reaches the browser.
 //
+// v6.9.0: every booking on the day's list carries its kind (first call, follow-up, rebooked after a no-show,
+//         rescheduled), worked out from the person's own bookings in HighLevel (callKind, markKinds). Reads only.
+//
 // Required settings (Pages > Settings > Variables and Secrets):
 //   GHL_TOKEN       (secret)  HighLevel Private Integration token, sub-account "The Boss Maker"
 //   GHL_LOCATION_ID           WvkHlM6U3y7H35pOKYLg
@@ -277,11 +280,121 @@ async function listAppointments(env, date) {
         bookedBy: (ev.createdBy && ev.createdBy.source) || '', // v6.7.0: how the booking was made (booking page, DM chat, team)
         bookedAt: ev.dateAdded || '',
         bookedHow: bookedHow((ev.createdBy && ev.createdBy.source) || '', ev.title || ''),
+        movedAt: ev.rescheduledAt || '', // v6.9.0: set by HighLevel when a booking is moved to a new time
       });
     }
   }
   out.sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
+  // v6.9.0: first call, follow-up, rebooked after a no-show or rescheduled, from each person's own bookings
+  try { await markKinds(env, out, tz); } catch (e) { /* the list still works without the call type */ }
   return { date: day, timeZone: tz, appointments: out, calendarsFailed: failed };
+}
+
+// ---------- call type: first call, follow-up, rebooked after a no-show, rescheduled ----------
+// Errol, Dec 24, 2026: "We need to be able to look at closer or GHL and see it's a follow up so it's tagged properly
+// and provides needed context when troubleshooting." (Outda Blu's second call read as a first call.)
+// Worked out from the person's own bookings in HighLevel, never from tags: a follow-up is normally booked during the
+// first call, before that call is marked Showed, so the tag first-call-held is not on the contact yet at that moment.
+//   followup     an earlier call was marked Showed (or the booking's title says follow-up)
+//   noshow       no earlier call was held, and at least one earlier call was marked No-show
+//   unmarked     no earlier call was held or missed, and an earlier call's time has passed with no mark on it
+//                (nobody can tell yet whether this is a follow-up or a rebook; marking that call settles it)
+//   rescheduled  an earlier booking was cancelled before it happened, or this booking was moved to a new time
+//   first        none of the above
+// THE SAME BLOCK is in closing-desk/_worker.js and setter-desk/_worker.js. Change both together.
+const CK_LABEL = { first: 'First call', followup: 'Follow-up', noshow: 'Rebooked after no-show', unmarked: 'Booked again, earlier call not marked', rescheduled: 'Rescheduled' };
+const CK_STATUS = { showed: 'showed', noshow: 'no-show', cancelled: 'cancelled', invalid: 'cancelled' };
+const CK_TITLE = /follow[\s-]*up/i;
+const CK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CK_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function ckSt(e) { return String((e && (e.appointmentStatus || e.appoinmentStatus || e.status)) || '').toLowerCase(); }
+// HighLevel's list of one contact's appointments gives times as text in the account's own zone with no offset
+// ("2026-12-21 12:00:00", Eastern). ckText puts any time in that form, so both kinds compare and print the same way.
+function ckText(t, tz) {
+  const s = String(t === undefined || t === null ? '' : t);
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) return s.slice(0, 16);
+  const d = new Date(typeof t === 'number' ? t : s);
+  if (!s || isNaN(d)) return '';
+  const p = {};
+  for (const x of new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d)) p[x.type] = x.value;
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+function ckWhen(text, withTime, thisYear) { // "2026-12-21 12:00" -> "Mon, Dec 21" or "Mon, Dec 21, 12:00 PM ET"
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(String(text || ''));
+  if (!m) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  let out = CK_DAYS[d.getUTCDay()] + ', ' + CK_MONTHS[+m[2] - 1] + ' ' + (+m[3]) + (thisYear && String(thisYear) !== m[1] ? ', ' + m[1] : '');
+  if (withTime && m[4] !== undefined) { const h = +m[4]; out += ', ' + ((h % 12) || 12) + ':' + m[5] + ' ' + (h >= 12 ? 'PM' : 'AM') + ' ET'; }
+  return out;
+}
+// me: the booking in question ({ id, startTime, title }). events: every appointment of the same contact.
+// opts: nowText (now, in ckText form), movedAt (this booking's rescheduledAt from the calendar list), tz.
+function callKind(me, events, opts = {}) {
+  const tz = opts.tz || 'America/New_York';
+  const now = opts.nowText || ckText(Date.now(), tz);
+  const yr = now.slice(0, 4);
+  const list = Array.isArray(events) ? events.filter(Boolean) : [];
+  const mine = list.find(e => e.id === me.id);
+  const myStart = ckText((mine && mine.startTime) || me.startTime, tz);
+  const title = String(me.title || (mine && mine.title) || '');
+  const earlier = list.filter(e => e.id !== me.id && !e.deleted)
+    .map(e => ({ id: e.id, at: ckText(e.startTime, tz), st: ckSt(e), title: String(e.title || '').slice(0, 100) }))
+    .filter(e => e.at && myStart && e.at < myStart)
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const held = earlier.filter(e => e.st === 'showed');
+  const missed = earlier.filter(e => e.st === 'noshow');
+  const dropped = earlier.filter(e => e.st === 'cancelled' || e.st === 'invalid');
+  const open = earlier.filter(e => !CK_STATUS[e.st]);
+  const unmarked = open.filter(e => e.at <= now); // its time has come and nobody marked it
+  const ahead = open.filter(e => e.at > now);     // another booking that is still to come, before this one
+  const moved = opts.movedAt ? ckText(opts.movedAt, tz) : '';
+  const last = a => a[a.length - 1];
+  const w = (t, time) => ckWhen(t, time, yr);
+  let key = 'first', line = '';
+  if (held.length) {
+    key = 'followup';
+    line = 'Call ' + (held.length + 1) + '. ' + (held.length === 1 ? 'First call held ' : 'Last call held ') + w(last(held).at) + '.';
+    const after = earlier.filter(e => e.at > last(held).at && e.st === 'noshow');
+    if (after.length) line += ' Missed a follow-up on ' + w(last(after).at) + ' since then.';
+  } else if (CK_TITLE.test(title)) {
+    key = 'followup';
+    line = 'Booked as a follow-up. No earlier held call is on this contact in HighLevel.';
+  } else if (missed.length) {
+    key = 'noshow';
+    line = (missed.length === 1 ? 'Missed an earlier call on ' : 'Missed ' + missed.length + ' earlier calls, the last on ') + w(last(missed).at) + '. No call held yet.';
+  } else if (unmarked.length) {
+    key = 'unmarked';
+    line = 'The earlier call on ' + w(last(unmarked).at) + ' has no outcome marked in HighLevel, so this is either a follow-up or a rebook. Marking that call settles it.';
+  } else if (dropped.length) {
+    key = 'rescheduled';
+    line = 'The earlier booking for ' + w(last(dropped).at) + ' was cancelled before it happened. No call held yet.';
+  } else if (moved) {
+    key = 'rescheduled';
+    line = 'This booking was moved to a new time on ' + w(moved) + '. No call held yet.';
+  }
+  if (moved && key !== 'first' && !(key === 'rescheduled' && !dropped.length)) line += ' This booking was also moved to a new time on ' + w(moved) + '.';
+  if (ahead.length) line += (line ? ' ' : '') + 'They also have a booking on ' + w(ahead[0].at, true) + '.';
+  return {
+    key, label: CK_LABEL[key], line, start: myStart, moved, held: held.length, missed: missed.length, unmarkedAt: unmarked.length ? last(unmarked).at : '',
+    earlier: earlier.map(e => ({ at: e.at, when: w(e.at, true), status: e.st || 'open', statusLabel: CK_STATUS[e.st] || (e.at <= now ? 'not marked' : 'still to come'), title: e.title })),
+  };
+}
+
+// v6.9.0: adds kind ({ key, label, line, earlier: [...] }) to each of the day's bookings. One HighLevel read per person,
+// at most 15 people a day. Reads only: the HighLevel tag and note are written by the Setter Desk (callLabelSweep).
+const KIND_MAX = 15;
+async function markKinds(env, appts, tz) {
+  const rows = appts.filter(a => a.contactId && a.id);
+  const ids = [...new Set(rows.map(a => a.contactId))].slice(0, KIND_MAX);
+  if (!ids.length) return;
+  const hist = new Map();
+  await Promise.all(ids.map(id => ghl(env, `/contacts/${enc(id)}/appointments`, '2021-07-28')
+    .then(r => { hist.set(id, (r && (r.events || r.appointments)) || []); }).catch(() => null)));
+  const nowText = ckText(Date.now(), tz);
+  for (const a of rows) {
+    if (!hist.has(a.contactId)) continue;
+    a.kind = callKind({ id: a.id, startTime: a.startTime, title: a.title }, hist.get(a.contactId), { nowText, movedAt: a.movedAt, tz });
+  }
 }
 
 async function getContact(env, contactId, bookedBy) {
